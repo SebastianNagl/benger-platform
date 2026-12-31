@@ -601,17 +601,14 @@ async def root():
 
 # Default config endpoints (minimal implementation to avoid breaking UI)
 from fastapi import Depends, HTTPException, status  # noqa: E402
-from sqlalchemy.orm import Session  # noqa: E402
 
 from auth_module import User, require_user  # noqa: E402
-from database import get_db  # noqa: E402
 
 
 @app.get("/api/defaults/config/{task_type}")
 async def get_default_config(
     task_type: str,
     current_user: User = Depends(require_user),
-    db: Session = Depends(get_db),
 ):
     """
     Get default configuration for a specific task type.
@@ -639,9 +636,7 @@ async def get_default_config(
 
 
 @app.get("/api/defaults/config")
-async def get_all_default_configs(
-    current_user: User = Depends(require_user), db: Session = Depends(get_db)
-):
+async def get_all_default_configs(current_user: User = Depends(require_user)):
     """
     Get default configurations for all task types.
 

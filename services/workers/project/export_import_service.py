@@ -450,6 +450,7 @@ def import_project_impl(
                     "job_id": job_id,
                     "error": "storage connection removed",
                 }
+            db.expunge(source_connection)
 
         job.status = JobStatus.RUNNING.value
         db.commit()
@@ -484,6 +485,7 @@ def import_project_impl(
             from feature_flags.worker import flag_enabled_or_default
 
             provenance_on = flag_enabled_or_default(db, requested_by, VARIANT_EXPERIMENTS)
+            db.rollback()
             if provenance_on:
                 payload_sha256, byte_size = provenance.hash_fileobj(spooled)
             else:

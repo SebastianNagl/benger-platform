@@ -27,8 +27,11 @@ router = APIRouter()
 
 def _notify_project_deleted_sync(**kwargs) -> None:
     """Run the sync ``notify_project_deleted`` on a fresh short-lived sync
-    session so the async handler never hands its ``AsyncSession`` to the sync
-    notification path (which queries + commits on ``db``)."""
+    session, for ``run_in_threadpool``. The notification path does Redis and
+    Celery broker I/O besides its queries and commit, so it must run in a
+    worker thread, not on the event loop through ``AsyncSession.run_sync``;
+    its own session also keeps its commit and rollback away from the
+    request's pending changes."""
     sync_db = SessionLocal()
     try:
         notify_project_deleted(db=sync_db, **kwargs)
@@ -38,7 +41,7 @@ def _notify_project_deleted_sync(**kwargs) -> None:
 
 def _notify_project_archived_sync(**kwargs) -> None:
     """Run the sync ``notify_project_archived`` on a fresh short-lived sync
-    session (see :func:`_notify_project_deleted_sync`)."""
+    session in a worker thread (see :func:`_notify_project_deleted_sync`)."""
     sync_db = SessionLocal()
     try:
         notify_project_archived(db=sync_db, **kwargs)
@@ -112,9 +115,9 @@ async def bulk_delete_projects(
             deleted_count += 1
             logger.info(f"Successfully deleted project {project_id}")
 
-            # Send notification about project deletion (sync-only path; run on a
-            # short-lived sync session off the event loop). Failures don't fail
-            # the deletion.
+            # Send notification about project deletion (sync-only path with
+            # Redis and broker I/O; runs on a short-lived sync session in a
+            # worker thread). Failures don't fail the deletion.
             try:
                 await run_in_threadpool(
                     _notify_project_deleted_sync,
@@ -254,8 +257,9 @@ async def bulk_archive_projects(
             )
         ).scalar_one_or_none()
 
-        # Send notification about project archival (sync-only path; run on a
-        # short-lived sync session off the event loop).
+        # Send notification about project archival (sync-only path with
+        # Redis and broker I/O; runs on a short-lived sync session in a
+        # worker thread).
         try:
             await run_in_threadpool(
                 _notify_project_archived_sync,

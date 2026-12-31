@@ -37,26 +37,22 @@ def _env_int(name: str, default: int) -> int:
 #
 # application_name: tells the worker lane apart in pg_stat_activity, next to
 #   the API's "benger-api" / "benger-api-async".
-# idle_in_transaction_session_timeout (30 min): Postgres ends a backend that
+# idle_in_transaction_session_timeout (60 s): Postgres ends a backend that
 #   sits in an open transaction without running a statement for this long, so
 #   a stuck task can no longer hold AccessShareLocks that block a migration
 #   indefinitely (the 2026-10-15 "ALTER users never gets its lock" incident).
-#   The platform LLM paths (evaluation cells, generation) now end their read
-#   transaction before the provider call and write in a short transaction
-#   afterwards. The extended worker tasks (bewertungsbogen, flashcard,
-#   synthetic, falloesung) still hold a transaction across provider calls
-#   whose SDK timeout is 600 s with retries, so a 10 minute limit could kill
-#   a live grading; 30 minutes stays above that and still frees a stuck
-#   session long before the next deploy window. A session idle longer than
-#   this loses its connection and fails at its next statement. Override with
-#   WORKER_IDLE_IN_TX_TIMEOUT_MS (0 disables it).
+#   Worker tasks therefore end their transaction before any slow call (LLM
+#   and OCR provider calls, HTTP, object storage, long CPU work such as the
+#   analysis fits) and write the result in a short transaction afterwards. A
+#   session idle longer than this loses its connection and fails at its next
+#   statement. Override with WORKER_IDLE_IN_TX_TIMEOUT_MS (0 disables it).
 # lock_timeout (30 s): a worker statement waiting for a lock fails instead of
 #   queueing indefinitely (and queueing everybody behind it).
 # statement_timeout is deliberately not set: bulk exports, project deletes and
 #   the summary aggregation run single statements whose duration grows with
 #   project size, and no bound has been measured that is safe for all of them.
 WORKER_APPLICATION_NAME = "benger-workers"
-IDLE_IN_TX_TIMEOUT_MS = _env_int("WORKER_IDLE_IN_TX_TIMEOUT_MS", 30 * 60 * 1000)
+IDLE_IN_TX_TIMEOUT_MS = _env_int("WORKER_IDLE_IN_TX_TIMEOUT_MS", 60 * 1000)
 LOCK_TIMEOUT_MS = _env_int("WORKER_LOCK_TIMEOUT_MS", 30 * 1000)
 
 # TCP keepalives prevent K8s/NAT from dropping idle connections during

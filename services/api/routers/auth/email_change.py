@@ -10,6 +10,7 @@ import asyncio
 from fastapi import Request
 
 from auth_module import email_change as email_change_service
+from database import commit_keeping_loaded
 from schemas.auth_schemas import EmailChangeConfirmRequest, EmailChangeResendRequest
 from services import auth_rate_limit
 
@@ -64,7 +65,8 @@ async def resend_email_change(
         _enforce_email_change_mail_limits, request, db_user, db_user.pending_email
     )
     token = email_change_service.stage_email_change(db_user, db_user.pending_email)
-    await asyncio.to_thread(db.commit)
+    await asyncio.to_thread(commit_keeping_loaded, db)
+    # sync-db-ok: commits via asyncio.to_thread
     await email_change_service.send_email_change_mail(
         db, db_user, token, host=_request_host(request), language=body.language
     )

@@ -26,6 +26,7 @@ class TestEmailVerificationURL:
         """Create a mock database session"""
         db = MagicMock(spec=Session)
         db.commit = MagicMock()
+        db.expire_on_commit = True
         return db
 
     @pytest.fixture

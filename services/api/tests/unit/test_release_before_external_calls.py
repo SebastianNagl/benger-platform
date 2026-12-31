@@ -3,9 +3,10 @@
 A request session that loaded rows (``require_user`` alone does) and then
 awaits a provider API, a bucket or a long stream sits idle in transaction;
 Postgres kills that backend after ``idle_in_transaction_session_timeout``.
-Each handler here must release the request's sync session (the cached
-``get_db`` session ``require_user`` used) and, where it read through it, the
-async session BEFORE the external call. The handlers are called directly with
+``require_user`` ends the transaction of its own lookup before the handler
+runs (``tests/integration/test_auth_session_lane.py``), and these handlers no
+longer take a sync session at all; each must release the async session,
+where it read through it, BEFORE the external call. The handlers are called directly with
 recording sessions and a mocked external call, and the recorded order is
 asserted.
 """
@@ -21,13 +22,6 @@ from sqlalchemy.orm import Session
 @pytest.fixture
 def log():
     return []
-
-
-@pytest.fixture
-def sync_db(log):
-    db = MagicMock(spec=Session)
-    db.close.side_effect = lambda: log.append("release:sync")
-    return db
 
 
 @pytest.fixture
@@ -60,7 +54,7 @@ USER = SimpleNamespace(id="user-1", username="user-1", is_superadmin=True)
 
 class TestUserApiKeys:
     @pytest.mark.asyncio
-    async def test_set_key_releases_auth_session_before_validation(self, log, sync_db, async_db):
+    async def test_set_key_holds_no_session_across_validation(self, log, async_db):
         from routers import api_keys
 
         svc = api_keys.user_api_key_service
@@ -72,15 +66,14 @@ class TestUserApiKeys:
                 {"api_key": "sk-test-openai-key-1234567890"},
                 current_user=USER,
                 db=async_db,
-                request_db=sync_db,
             )
 
-        assert log == ["release:sync", "external", "write"]
+        assert log == ["external", "write"]
         # The async session is untouched until the write; nothing to release.
         async_db.close.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_test_key_releases_auth_session_first(self, log, sync_db):
+    async def test_test_key_holds_no_session_across_the_probe(self, log):
         from routers import api_keys
 
         with patch.object(
@@ -89,14 +82,14 @@ class TestUserApiKeys:
             _step(log, "external", (True, "ok", None)),
         ):
             result = await api_keys.test_user_api_key(
-                "openai", {"api_key": "sk-x"}, current_user=USER, request_db=sync_db
+                "openai", {"api_key": "sk-x"}, current_user=USER
             )
 
         assert result["status"] == "success"
-        assert log == ["release:sync", "external"]
+        assert log == ["external"]
 
     @pytest.mark.asyncio
-    async def test_test_saved_key_releases_both_sessions_first(self, log, sync_db, async_db):
+    async def test_test_saved_key_releases_its_session_first(self, log, async_db):
         from routers import api_keys
 
         svc = api_keys.user_api_key_service
@@ -104,10 +97,10 @@ class TestUserApiKeys:
             svc, "validate_api_key", _step(log, "external", (True, "ok", None))
         ):
             await api_keys.test_saved_user_api_key(
-                "openai", current_user=USER, db=async_db, request_db=sync_db
+                "openai", current_user=USER, db=async_db
             )
 
-        assert log == ["read", "release:sync", "release:async", "external"]
+        assert log == ["read", "release:async", "external"]
 
 
 class TestOrgApiKeys:
@@ -130,7 +123,7 @@ class TestOrgApiKeys:
             yield
 
     @pytest.mark.asyncio
-    async def test_test_unsaved_releases_first(self, log, sync_db, async_db, gates, external):
+    async def test_test_unsaved_releases_first(self, log, async_db, gates, external):
         from routers import org_api_keys
 
         await org_api_keys.test_org_api_key(
@@ -140,13 +133,12 @@ class TestOrgApiKeys:
             group_id=None,
             current_user=USER,
             db=async_db,
-            request_db=sync_db,
         )
 
-        assert log == ["read", "read", "release:sync", "release:async", "external"]
+        assert log == ["read", "read", "release:async", "external"]
 
     @pytest.mark.asyncio
-    async def test_test_saved_releases_first(self, log, sync_db, async_db, gates, external):
+    async def test_test_saved_releases_first(self, log, async_db, gates, external):
         from routers import org_api_keys
 
         with patch.object(
@@ -158,15 +150,14 @@ class TestOrgApiKeys:
                 group_id=None,
                 current_user=USER,
                 db=async_db,
-                request_db=sync_db,
             )
 
-        assert log == ["read", "read", "read", "release:sync", "release:async", "external"]
+        assert log == ["read", "read", "read", "release:async", "external"]
 
 
 class TestCustomModels:
     @pytest.mark.asyncio
-    async def test_unsaved_endpoint_probe_releases_first(self, log, sync_db):
+    async def test_unsaved_endpoint_probe_releases_first(self, log):
         from routers import custom_models
 
         with patch.object(custom_models, "_enforce_test_rate_limit", AsyncMock()), patch.object(
@@ -180,14 +171,13 @@ class TestCustomModels:
                 custom_models.EndpointTestRequest(base_url="https://llm.example/v1", api_key="k"),
                 request=Mock(),
                 current_user=USER,
-                request_db=sync_db,
             )
 
-        assert log == ["release:sync", "external"]
+        assert log == ["external"]
 
     @pytest.mark.asyncio
     async def test_saved_model_probe_releases_first_and_keeps_model_name(
-        self, log, sync_db, async_db
+        self, log, async_db
     ):
         from routers import custom_models
         from routers.model_access import CustomModelAccess
@@ -212,10 +202,9 @@ class TestCustomModels:
                 request=Mock(),
                 access=access,
                 db=async_db,
-                request_db=sync_db,
             )
 
-        assert log == ["read", "release:sync", "release:async", "external", "external:chat"]
+        assert log == ["read", "release:async", "external", "external:chat"]
         chat_ping.assert_awaited_once_with("https://llm.example/v1", "m-1", "k")
 
 
@@ -232,7 +221,7 @@ class TestOrgStorageConnections:
             yield r
 
     @pytest.mark.asyncio
-    async def test_unsaved_test_releases_first(self, log, sync_db, async_db, gates):
+    async def test_unsaved_test_releases_first(self, log, async_db, gates):
         r = gates
         with patch.object(
             r.storage_conn_service,
@@ -244,13 +233,12 @@ class TestOrgStorageConnections:
                 {"bucket": "b", "access_key": "a", "secret_key": "s"},
                 current_user=USER,
                 db=async_db,
-                request_db=sync_db,
             )
 
-        assert log == ["read", "read", "release:sync", "release:async", "external"]
+        assert log == ["read", "read", "release:async", "external"]
 
     @pytest.mark.asyncio
-    async def test_saved_test_releases_first(self, log, sync_db, async_db, gates):
+    async def test_saved_test_releases_first(self, log, async_db, gates):
         r = gates
         with patch.object(
             r.storage_conn_service,
@@ -258,13 +246,13 @@ class TestOrgStorageConnections:
             _sync_step(log, "external", {"ok": True, "message": "ok"}),
         ):
             await r.test_saved_storage_connection(
-                "org-1", "conn-1", current_user=USER, db=async_db, request_db=sync_db
+                "org-1", "conn-1", current_user=USER, db=async_db
             )
 
-        assert log == ["read", "read", "read", "release:sync", "release:async", "external"]
+        assert log == ["read", "read", "read", "release:async", "external"]
 
     @pytest.mark.asyncio
-    async def test_browse_releases_first(self, log, sync_db, async_db, gates):
+    async def test_browse_releases_first(self, log, async_db, gates):
         r = gates
         with patch.object(
             r.storage_conn_service, "list_objects", _sync_step(log, "external", {"objects": []})
@@ -277,10 +265,9 @@ class TestOrgStorageConnections:
                 max_results=100,
                 current_user=USER,
                 db=async_db,
-                request_db=sync_db,
             )
 
-        assert log == ["read", "read", "read", "release:sync", "release:async", "external"]
+        assert log == ["read", "read", "read", "release:async", "external"]
 
 
 class _CountingUser:

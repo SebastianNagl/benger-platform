@@ -44,7 +44,7 @@ Idempotent: a second run finds nothing left to remove. Downgrade is a no-op:
 the removed values are still in the columns.
 
 Revision ID: 203_task_evaluation_judge_output_dedup
-Revises: 202_lti_grade_sync_claim
+Revises: 202_bug_report_delivery_claim
 Create Date: 2026-12-31
 """
 
@@ -55,7 +55,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision = "203_task_evaluation_judge_output_dedup"
-down_revision = "202_lti_grade_sync_claim"
+down_revision = "202_bug_report_delivery_claim"
 branch_labels = None
 depends_on = None
 

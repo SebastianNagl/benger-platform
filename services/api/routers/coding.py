@@ -36,7 +36,6 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
@@ -45,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import seb
 from auth_module import require_user
 from celery_client import send_task_safe
-from database import get_async_db
+from database import get_async_db, run_sync_on_session
 from feature_flags.deps import require_variant_experiments
 from models import CodeValidation, CodingProject, Generation, ResponseGeneration
 from project_models import Project, Task
@@ -270,15 +269,11 @@ async def _draw(
     return drawn
 
 
-def _refresh_summary_sync(project_id: str) -> None:
+def _refresh_summary_sync(sync_db, project_id: str) -> None:
+    """``refresh_project_summary`` for ``run_sync_on_session``."""
     from aggregate_summaries import refresh_project_summary
-    from database import SessionLocal
 
-    sync_db = SessionLocal()
-    try:
-        refresh_project_summary(sync_db, project_id)
-    finally:
-        sync_db.close()
+    refresh_project_summary(sync_db, project_id)
 
 
 def serialize_coding_project(row: CodingProject, project: Optional[Project] = None, tasks: Optional[int] = None) -> Dict[str, Any]:
@@ -386,11 +381,12 @@ async def create_coding_project(
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    created = serialize_coding_project(row, project, len(drawn))
     try:
-        await run_in_threadpool(_refresh_summary_sync, new_id)
+        await run_sync_on_session(db, _refresh_summary_sync, new_id)
     except Exception as exc:  # noqa: BLE001 - the hourly recompute catches up
         logger.warning("coding project %s: summary refresh failed: %s", new_id, exc)
-    return serialize_coding_project(row, project, len(drawn))
+    return created
 
 
 @router.get("/api/projects/{project_id}/coding-projects")

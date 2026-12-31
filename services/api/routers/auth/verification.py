@@ -2,8 +2,8 @@
 import asyncio
 
 from account_activation import mask_email
-from sqlalchemy import func
 
+from auth_module.user_service import get_user_by_email
 from services import auth_rate_limit
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
@@ -62,10 +62,8 @@ async def resend_verification_email(
     submitted address (429 ``rate_limited``), counted whether or not the
     address exists.
     """
-    from models import User as DBUser
-
     # This handler stays async (it awaits the mail coroutine): the blocking
-    # limiter calls run in a worker thread.
+    # limiter calls and the user lookup run in a worker thread.
     await asyncio.to_thread(
         auth_rate_limit.enforce_ip_limit, request, auth_rate_limit.VERIFICATION_MAIL
     )
@@ -77,11 +75,7 @@ async def resend_verification_email(
         auth_rate_limit.MAIL_ACCOUNT_LIMIT,
     )
 
-    user = (
-        db.query(DBUser)
-        .filter(func.lower(DBUser.email) == resend_request.email.strip().lower())
-        .first()
-    )
+    user = await asyncio.to_thread(get_user_by_email, db, resend_request.email)
 
     # Always return success to prevent email enumeration
     if not user:
@@ -105,6 +99,7 @@ async def resend_verification_email(
             if request
             else None
         )
+        # sync-db-ok: commits via asyncio.to_thread
         success = await email_verification_service.send_verification_email(
             db=db, user=user, language=resend_request.language, host=resend_host
         )

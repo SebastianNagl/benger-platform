@@ -3666,3 +3666,58 @@ sync row, for the overlay's grade-push worker.
     resend so a retry after an unknown outcome is an idempotent re-post) and
     `attempt_hash` (the hash of the payload that attempt carried). Only the
     overlay sets them; the platform never writes them.
+
+2.139 (2026-12-31): an authenticated request takes connections from one
+database pool only, and no `async def` route runs sync session I/O on the
+event loop.
+
+  - `require_user`, `get_current_user` and `optional_user` are `async def`
+    dependencies that take both request sessions (`get_db` and
+    `get_async_db`; neither opens a connection before its first query). The
+    lookup runs on the session the route itself uses
+    (`auth_module.dependencies.request_db_lane`): a route on `get_async_db`,
+    or on no database at all, is authenticated on the event loop through its
+    `AsyncSession`; a route that takes `get_db` and not `get_async_db`, as
+    before, in a worker thread through its sync session. The read
+    transaction of the lookup is still ended before the handler runs, on
+    either lane. `require_superadmin` is `async def` too.
+  - Sync callers that resolved the caller by hand use the new
+    `auth_module.require_user_sync(request, db)` and
+    `auth_module.get_current_user_sync(request, db)` (the former bodies, on
+    a sync session). Calling `require_user(request, db)` directly now
+    returns a coroutine.
+  - `auth_module.auth_dependency` marks an overlay's own dependency that
+    wraps `require_user` and takes a session only for the lookup, so that
+    session does not count as the route's database.
+  - Test setups: an app that overrides `get_db` but not `get_async_db` (the
+    `client` fixture with `test_db`) keeps the sync lookup on every route,
+    so a caller seeded in the sync test transaction is found as before.
+    With `async_test_client` and a user seeded in `async_test_db`, async
+    routes now authenticate without a `require_user` override.
+  - `app.core.async_route_guard` (stdlib only): `find_blocking_async_routes(paths)`
+    returns every `async def` route under `paths` that uses a
+    `Depends(get_db)` session on the event loop (other than handing it to
+    `run_in_threadpool`/`asyncio.to_thread`/`anyio.to_thread.run_sync` or
+    `release_db_sessions`) or opens `SessionLocal()`/`get_db()` there; a
+    `# sync-db-ok: <reason>` comment accepts one use. The platform runs it
+    in `tests/unit/test_async_route_guard.py` and the Python Lint job;
+    overlays run the same check on their packages, for example
+    `assert find_blocking_async_routes(["benger_extended"]) == []`, or
+    `python services/api/app/core/async_route_guard.py <path>`.
+  - `database.run_sync_on_session(db, fn, *args, **kwargs)` runs a sync-only
+    service on the request's `AsyncSession` connection (`run_sync`, rolled
+    back when `fn` raises), the replacement for a `SessionLocal()` in a
+    worker thread inside an async route. `run_sync` runs `fn` on the event
+    loop thread, so it suits services that do database I/O only; a service
+    with other blocking I/O (Redis, the Celery broker, as the notification
+    helpers have) stays on its own `SessionLocal()` in a worker thread.
+  - `database.keep_loaded_on_commit(db)` (context manager) and
+    `database.commit_keeping_loaded(db)`: commit a sync session without
+    expiring its loaded objects, so reading them afterwards, for example in
+    a mail call after the commit ran in a worker thread, needs no refresh
+    SELECT and leaves no transaction open.
+  - `services.usage_limits.enforce_bearer_rate_limit_async`, the event-loop
+    twin of `enforce_bearer_rate_limit`.
+  - `services.project_access.websocket_may_watch_project(db, user_id,
+    project_id)`, the websocket progress channels' access check (sync, for a
+    worker thread; closes `db`).

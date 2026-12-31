@@ -683,3 +683,47 @@ def test_frame_hash_of_an_owner_with_the_flag_off_is_not_computed(db_conn, seede
     tasks.hash_analysis_frame.apply(args=[check.id]).get()
     check = _reload_hash(db_conn, check.id)
     assert check.status == "failed" and check.error_message == FEATURE_DISABLED_MESSAGE
+
+
+def test_no_transaction_is_open_while_the_frame_is_built_fitted_and_uploaded(db_conn, seeded, monkeypatch):
+    """The worker connection ends a session idle in a transaction for over
+    60 s, so the CPU-bound frame build, the fits and the upload must run with
+    the run's session between transactions."""
+    import analysis.frame as frame_module
+    import analysis.runner as runner_module
+    import analysis_jobs.service as service
+    from database import SessionLocal
+    from storage.object_storage import object_storage
+
+    project, user, _ = seeded
+    run = _new_run(db_conn, project, user)
+    sessions = []
+
+    def factory():
+        session = SessionLocal()
+        sessions.append(session)
+        return session
+
+    open_at = {}
+
+    def watch(name, real):
+        def wrapper(*args, **kwargs):
+            open_at[name] = [s.in_transaction() for s in sessions]
+            return real(*args, **kwargs)
+
+        return wrapper
+
+    class WatchedStorage:
+        def upload_file(self, *args, **kwargs):
+            open_at["upload"] = [s.in_transaction() for s in sessions]
+            return object_storage.upload_file(*args, **kwargs)
+
+        def delete_file(self, key):
+            return object_storage.delete_file(key)
+
+    monkeypatch.setattr(frame_module, "build_frame", watch("build_frame", frame_module.build_frame))
+    monkeypatch.setattr(runner_module, "run_spec", watch("run_spec", runner_module.run_spec))
+    out = service.run_analysis_impl(run.id, session_factory=factory, storage=WatchedStorage())
+    assert out["status"] == "completed"
+    assert set(open_at) == {"build_frame", "run_spec", "upload"}
+    assert open_at == {name: [False] for name in open_at}

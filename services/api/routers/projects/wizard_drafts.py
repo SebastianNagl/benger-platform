@@ -49,7 +49,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from auth_module import require_user
 from auth_module.models import User as AuthUser
-from database import get_async_db
+from database import get_async_db, run_sync_on_session
 from models import Organization, User
 from project_models import (
     Project,
@@ -442,8 +442,8 @@ async def create_wizard_draft(
     from routers.projects.crud import _create_initial_report_draft_sync
 
     try:
-        await run_in_threadpool(
-            _create_initial_report_draft_sync, project_id, current_user.id
+        await run_sync_on_session(
+            db, _create_initial_report_draft_sync, project_id, current_user.id
         )
     except Exception as e:
         logger.error(f"Failed to create initial report draft: {e}")

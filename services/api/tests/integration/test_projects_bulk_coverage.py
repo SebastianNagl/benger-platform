@@ -29,6 +29,7 @@ import_export router, not here — they are covered in
 ``test_projects_import_export_coverage.py``.
 """
 
+import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -499,6 +500,55 @@ class TestBulkArchive:
         assert kwargs["project_id"] == pid
         assert kwargs["archived_by_user_id"] == admin.id
         assert kwargs["organization_id"] == org.id
+
+    @pytest.mark.asyncio
+    async def test_archive_notification_runs_off_the_event_loop(
+        self, async_test_client, async_test_db
+    ):
+        """The notification does Redis and broker I/O besides its queries, so
+        it runs in a worker thread, never on the event loop thread."""
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        project = await _make_project(async_test_db, created_by=admin.id)
+        pid = project.id
+        await async_test_db.commit()
+
+        loop_thread = threading.get_ident()
+        threads = []
+        with _as_user(admin), patch(
+            "routers.projects.bulk._notify_project_archived_sync",
+            side_effect=lambda **kwargs: threads.append(threading.get_ident()),
+        ):
+            resp = await async_test_client.post(
+                "/api/projects/bulk-archive", json={"project_ids": [pid]}
+            )
+        assert resp.status_code == 200, resp.text
+        assert threads and loop_thread not in threads
+
+    @pytest.mark.asyncio
+    async def test_failing_notification_keeps_every_archive(
+        self, async_test_client, async_test_db
+    ):
+        """A notification that fails for every project still leaves each
+        archived project archived, matching the reported count."""
+        admin = await _make_user(async_test_db, is_superadmin=True)
+        first = await _make_project(async_test_db, created_by=admin.id)
+        second = await _make_project(async_test_db, created_by=admin.id)
+        pids = [first.id, second.id]
+        await async_test_db.commit()
+
+        with _as_user(admin), patch(
+            "routers.projects.bulk._notify_project_archived_sync",
+            side_effect=RuntimeError("broker down"),
+        ):
+            resp = await async_test_client.post(
+                "/api/projects/bulk-archive", json={"project_ids": pids}
+            )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["archived"] == 2
+        for pid in pids:
+            row = await _get_project(async_test_db, pid)
+            await async_test_db.refresh(row)
+            assert row.is_archived is True
 
 
 # ---------------------------------------------------------------------------

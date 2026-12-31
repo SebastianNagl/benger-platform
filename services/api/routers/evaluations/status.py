@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
 from auth_module import User, require_user
-from database import get_async_db, get_db
+from database import get_async_db, get_db, release_db_sessions
 from evaluation_run_models import without_moverscore_corpora
 from models import EvaluationRun as DBEvaluationRun
 from models import EvaluationType as DBEvaluationType
@@ -79,6 +79,7 @@ async def get_evaluation_status(
 async def stream_evaluation_status(
     evaluation_id: str,
     current_user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_async_db),
 ):
     """
     Stream evaluation status updates via Server-Sent Events.
@@ -96,31 +97,35 @@ async def stream_evaluation_status(
     Authentication:
     - Uses cookie-based authentication (withCredentials: true from EventSource)
 
-    Session lifecycle: each poll iteration opens and closes its own DB
-    session instead of holding one across `await`. Holding a session for
-    the SSE lifetime would leave the connection IDLE IN TRANSACTION between
-    polls and drain the pool — see 2026-05-18 postmortem.
+    Session lifecycle: the request's ``AsyncSession`` (the one
+    ``require_user`` used) is released after the access check and after each
+    poll, so no connection is held across `await`. Holding it for the SSE
+    lifetime would leave the connection IDLE IN TRANSACTION between polls
+    and drain the pool — see 2026-05-18 postmortem.
     """
-    # One-shot session for the up-front access check.
-    db = next(get_db())
-    try:
-        evaluation = db.query(DBEvaluationRun).filter(DBEvaluationRun.id == evaluation_id).first()
-        if evaluation and not check_project_accessible(db, current_user, evaluation.project_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have access to this evaluation's project",
-            )
-    finally:
-        db.close()
+    evaluation = (
+        await db.execute(select(DBEvaluationRun).where(DBEvaluationRun.id == evaluation_id))
+    ).scalar_one_or_none()
+    if evaluation and not await check_project_accessible_async(
+        db, current_user, evaluation.project_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have access to this evaluation's project",
+        )
+    await release_db_sessions(db)
 
     logger.info(f"SSE stream started for evaluation {evaluation_id} by user {current_user.id}")
 
-    def _snapshot() -> Optional[dict]:
-        """Open a short-lived session, return the current status dict (or
-        None if the evaluation has been deleted)."""
-        s = next(get_db())
+    async def _snapshot() -> Optional[dict]:
+        """The current status dict (or None if the evaluation has been
+        deleted); the session is released again before returning."""
         try:
-            ev = s.query(DBEvaluationRun).filter(DBEvaluationRun.id == evaluation_id).first()
+            ev = (
+                await db.execute(
+                    select(DBEvaluationRun).where(DBEvaluationRun.id == evaluation_id)
+                )
+            ).scalar_one_or_none()
             if not ev:
                 return None
             return {
@@ -129,7 +134,7 @@ async def stream_evaluation_status(
                 "error_message": ev.error_message,
             }
         finally:
-            s.close()
+            await release_db_sessions(db)
 
     # Set by sse-starlette when the server shuts down; the generator then has
     # shutdown_grace_period seconds to send its retry hint and return before
@@ -154,7 +159,7 @@ async def stream_evaluation_status(
                 break
 
             try:
-                snapshot = _snapshot()
+                snapshot = await _snapshot()
                 if snapshot is None:
                     yield {"event": "error", "data": json.dumps({"error": "Evaluation not found"})}
                     break

@@ -13,9 +13,10 @@ bound ``handle_exit`` is the installed SIGTERM handler.
 
 import asyncio
 import signal
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import AppStatus, ServerSentEvent
 
 from services import server_shutdown
@@ -156,14 +157,14 @@ class TestEvaluationStream:
         from routers.evaluations import status as status_module
 
         evaluation = Mock(status="running", samples_evaluated=1, error_message=None, project_id="p1")
+        self.db = MagicMock(spec=AsyncSession)
+        self.db.execute = AsyncMock(
+            return_value=Mock(scalar_one_or_none=Mock(return_value=evaluation))
+        )
+        self.db.close = AsyncMock()
 
-        def _session():
-            db = Mock()
-            db.query.return_value.filter.return_value.first.return_value = evaluation
-            return iter([db])
-
-        with patch.object(status_module, "get_db", side_effect=_session), patch.object(
-            status_module, "check_project_accessible", return_value=True
+        with patch.object(
+            status_module, "check_project_accessible_async", AsyncMock(return_value=True)
         ):
             yield
 
@@ -171,7 +172,7 @@ class TestEvaluationStream:
         from routers.evaluations import status as status_module
 
         response = await status_module.stream_evaluation_status(
-            evaluation_id="eval-1", current_user=Mock(id="user-1")
+            evaluation_id="eval-1", current_user=Mock(id="user-1"), db=self.db
         )
         body = response.body_iterator
         first = await body.__anext__()

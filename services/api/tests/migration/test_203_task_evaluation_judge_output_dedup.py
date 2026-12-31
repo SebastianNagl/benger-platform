@@ -127,9 +127,9 @@ CALL_METADATA = {
 }
 
 
-def test_revision_chains_after_202():
+def test_revision_chains_after_202_bug_report_delivery_claim():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_revision(REVISION).down_revision == "202_lti_grade_sync_claim"
+    assert scripts.get_revision(REVISION).down_revision == "202_bug_report_delivery_claim"
 
 
 def test_copies_of_the_columns_are_removed_and_the_rest_kept(connection):
