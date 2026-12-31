@@ -1,38 +1,37 @@
 #!/usr/bin/env python3
-"""End-to-end test of the backup CronJob (templates/cronjob-backup.yaml).
+"""Tests of the backup CronJob (templates/cronjob-backup.yaml).
 
-Renders the chart with helm and runs every container of the job's pod, in
-pod order, with Docker against PostgreSQL 18 and two MinIO servers (the
-release's object store and an offsite bucket). Each container gets the env,
-command, volumes and security settings the rendered pod spec gives it; the
-pod's volumes become directories of one scratch tree. Then the test decrypts
-what the job wrote with the age private key and checks it against what was
-seeded:
+Two groups:
 
-- the database dump replays into an empty database with the seeded rows;
-- the object archive holds exactly the durable objects (exports/, imports/,
-  temp/ left out, a look-alike prefix kept), byte for byte;
-- the run is a Sunday the 1st (a `date` shim in the dump step): database
-  archives get weekly/ and monthly/ copies, object archives do not;
-- object retention keeps only the 2 newest object archives, the database
-  archives keep their age-based policy;
-- the offsite bucket holds the same bytes under <namespace>/{daily,...}/;
-- the node-exporter textfile metric reports the run;
-- with encryption on and no recipient Secret the job fails and writes
-  nothing, not even the metric.
+- template: `helm template` assertions (what renders for which values, and
+  which values the chart refuses);
+- run: the rendered job, end to end. Every container of the rendered pod spec
+  runs in order with Docker, with the env, volumes, command and security
+  settings the pod would get (secrets resolved from a fake secret store,
+  hostPath volumes as directories Docker creates as root, like the kubelet's
+  DirectoryOrCreate), against a real PostgreSQL 18, a MinIO source bucket and
+  a second MinIO as the offsite store. The archives are then decrypted with
+  the test's age key and checked against what was seeded. A run on a Sunday
+  the 1st promotes database archives to weekly/ and monthly/, never object
+  archives; object retention keeps the newest objectStorage.retention.daily.
 
-Needs helm, docker and python3 with PyYAML. Usage:
-  docker build -t benger-backup:test infra/backup-image
-  python3 infra/helm/benger/test_backup_job.py --image benger-backup:test
+Usage:
+  test_backup_job.py --image <backup image>            both groups
+  test_backup_job.py --template-only                   no Docker needed
+
+The image is the one of infra/backup-image (build it first:
+`docker build -t benger-backup:test infra/backup-image`).
 """
 
+from __future__ import annotations
+
 import argparse
-import io
+import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import uuid
@@ -41,371 +40,888 @@ from pathlib import Path
 import yaml
 
 CHART = Path(__file__).resolve().parent
-NAMESPACE = "benger-test"
-RUN_DATE = "2026-11-01_02-00-00"  # a Sunday and the 1st of the month
+NAMESPACE = "benger"
+POSTGRES_IMAGE = "docker.io/library/postgres:18-alpine"
+MINIO_IMAGE = "docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
+MINIO_USER = "minio-test-user"
+MINIO_PASSWORD = "minio-test-password"
 BUCKET = "benger-exports"
 OFFSITE_BUCKET = "offsite-backups"
-MINIO_USER = "backuptest"
-MINIO_PASSWORD = "backuptest-secret"
-PG_PASSWORD = "backuptest-pg"
 
-DATE_SHIM = f"""#!/bin/sh
-case "$1" in
-  +%Y-%m-%d_%H-%M-%S) echo {RUN_DATE} ;;
-  +%u) echo 7 ;;
-  +%d) echo 01 ;;
-  *) exec /bin/date "$@" ;;
-esac
-"""
-
-DURABLE_OBJECTS = {
-    "uploads/project-1/document.pdf": os.urandom(200_000),
-    "uploads/with space/a b.txt": b"name with spaces\n",
-    "submissions/task-7/answer.json": b'{"answer": 42}\n',
-    "static/logo.svg": b"<svg></svg>\n",
-    "analysis/report.csv": b"a,b\n1,2\n",
-    "exports-archive/keep.txt": b"not the exports/ prefix\n",
+# Objects seeded into the source bucket. The durable ones must come back from
+# the archive byte for byte, the expiring ones must not be in it.
+DURABLE = {
+    "uploads/2026/12/31/user-1/a1b2_notes.txt": b"uploaded notes\n",
+    "uploads/2026/12/31/user-1/c3d4_with space.txt": b"a key with a space\n",
+    "submissions/2026/12/e5f6_solution.pdf": os.urandom(256 * 1024),
+    "static/assets/logo.svg": b"<svg/>\n",
+    "analysis/2026/12/frame.parquet": os.urandom(4096),
+    "bug_reports/2026/12/shot.png": os.urandom(2048),
 }
-EXPIRING_OBJECTS = {
-    "exports/export-1.zip": b"expiring export\n",
-    "imports/import-1.json": b"{}\n",
-    "temp/scratch.bin": os.urandom(1000),
+EXPIRING = {
+    "exports/2026/12/project.zip": os.urandom(1024),
+    "imports/2026/12/upload.zip": os.urandom(1024),
+    "temp/scratch.bin": b"temp\n",
 }
 
-TABLE_ROWS = {"projects": 3, "tasks": 12, "annotations": 25, "users": 4, "organizations": 2, "evaluations": 7}
+# Object archives of earlier nights, oldest first; their dates sort before any
+# run of this test.
+OLD_OBJECTS = [
+    f"benger_objects_backup_2026-01-0{d}_02-00-00.tar.gz.age" for d in (1, 2, 3)
+]
 
-failures = []
+failed = 0
 
 
-def check(label, ok, detail=""):
-    if ok:
+def check(condition: bool, label: str, detail: str = "") -> None:
+    global failed
+    if condition:
         print(f"PASS {label}")
     else:
-        print(f"FAIL {label}{': ' + detail if detail else ''}")
-        failures.append(label)
+        failed += 1
+        print(f"FAIL {label}" + (f"\n     {detail}" if detail else ""))
 
 
-def run(args, input=None, check_rc=True):
-    proc = subprocess.run(args, input=input, capture_output=True)
+def run(
+    cmd: list[str], *, check_rc: bool = True, input: bytes | None = None
+) -> subprocess.CompletedProcess:
+    proc = subprocess.run(cmd, input=input, capture_output=True, check=False)
     if check_rc and proc.returncode != 0:
-        raise RuntimeError(f"{' '.join(args)} failed ({proc.returncode}):\n{proc.stdout.decode()}\n{proc.stderr.decode()}")
+        raise RuntimeError(
+            f"{' '.join(cmd)} failed ({proc.returncode}):\n{proc.stdout.decode()}\n{proc.stderr.decode()}"
+        )
     return proc
 
 
-def render(sets, check_rc=True):
-    args = ["helm", "template", "t", str(CHART), "-n", NAMESPACE, "--show-only", "templates/cronjob-backup.yaml"]
+def helm_template(sets: dict[str, str]) -> subprocess.CompletedProcess:
+    cmd = [
+        "helm",
+        "template",
+        "benger",
+        str(CHART),
+        "-n",
+        NAMESPACE,
+        "--show-only",
+        "templates/cronjob-backup.yaml",
+    ]
     for key, value in sets.items():
-        args += ["--set", f"{key}={value}"]
-    proc = run(args, check_rc=check_rc)
+        # Booleans as --set, everything else verbatim as a string.
+        cmd += [
+            "--set" if value in ("true", "false") else "--set-string",
+            f"{key}={value}",
+        ]
+    return run(cmd, check_rc=False)
+
+
+def pod_spec(sets: dict[str, str]) -> dict:
+    return job_spec(sets)["template"]["spec"]
+
+
+def job_spec(sets: dict[str, str]) -> dict:
+    proc = helm_template(sets)
     if proc.returncode != 0:
-        return None
+        raise RuntimeError(proc.stderr.decode())
     docs = [d for d in yaml.safe_load_all(proc.stdout) if d]
     (cronjob,) = [d for d in docs if d["kind"] == "CronJob"]
-    return cronjob
+    return cronjob["spec"]["jobTemplate"]["spec"]
 
 
-class Harness:
-    """A Docker network with PostgreSQL, the release's MinIO and the offsite MinIO."""
+def names(containers: list[dict] | None) -> list[str]:
+    return [c["name"] for c in containers or []]
 
-    def __init__(self, image):
+
+ON = {"backup.enabled": "true"}
+FULL = {**ON, "backup.encryption.enabled": "true", "backup.offsite.enabled": "true"}
+
+
+def template_tests() -> None:
+    print("== template")
+
+    proc = helm_template({})
+    check(b"kind: CronJob" not in proc.stdout, "default: no backup CronJob")
+
+    spec = pod_spec(FULL)
+    check(
+        names(spec["initContainers"]) == ["dump", "objects", "offsite"]
+        and names(spec["containers"]) == ["report"],
+        "full: steps dump, objects, offsite, then report",
+        f"{names(spec['initContainers'])} {names(spec['containers'])}",
+    )
+    images = {c["image"] for c in spec["initContainers"] + spec["containers"]}
+    check(
+        images == {"ghcr.io/sebastiannagl/benger-platform/backup:pg18-r1"},
+        "full: every step runs backup.image",
+        str(images),
+    )
+    scripts = "".join(
+        c["command"][2] for c in spec["initContainers"] + spec["containers"]
+    )
+    check("apk" not in scripts, "no step installs packages at run time")
+    objects = spec["initContainers"][1]
+    env = {e["name"]: e.get("value") for e in objects["env"]}
+    check(
+        env["EXCLUDE_PREFIXES"] == "exports/ imports/ temp/",
+        "objects: the expiring prefixes are excluded",
+        str(env["EXCLUDE_PREFIXES"]),
+    )
+    check(
+        env["MINIO_ENDPOINT"] == "http://benger-minio:9000"
+        and env["MINIO_BUCKET"] == BUCKET,
+        "objects: reads the release's MinIO bucket",
+    )
+    volumes = {v["name"]: v for v in spec["volumes"]}
+    check(
+        volumes["textfile"]["hostPath"]["path"] == "/var/lib/node_exporter/textfile",
+        "report: writes to the node-exporter textfile directory",
+    )
+    check(
+        volumes["staging"]["emptyDir"]["sizeLimit"] == "20Gi",
+        "objects: scratch space defaults to the MinIO volume size",
+    )
+
+    check(
+        env["RETENTION_OBJECTS"] == "2",
+        "objects: keeps the 2 newest object archives by default",
+        str(env["RETENTION_OBJECTS"]),
+    )
+    objects = pod_spec({**ON, "backup.objectStorage.retention.daily": "5"})[
+        "initContainers"
+    ][1]
+    env = {e["name"]: e.get("value") for e in objects["env"]}
+    check(
+        env["RETENTION_OBJECTS"] == "5",
+        "objects: objectStorage.retention.daily sets the object retention",
+        str(env["RETENTION_OBJECTS"]),
+    )
+    deadline = job_spec(ON)["activeDeadlineSeconds"]
+    check(deadline == 3600, "a run's deadline defaults to 3600 s", str(deadline))
+    deadline = job_spec({**ON, "backup.timeoutSeconds": "7200"})[
+        "activeDeadlineSeconds"
+    ]
+    check(deadline == 7200, "backup.timeoutSeconds sets the deadline", str(deadline))
+
+    spec = pod_spec({**ON, "global.imagePullSecrets[0]": "ghcr-secret"})
+    check(
+        spec.get("imagePullSecrets") == [{"name": "ghcr-secret"}],
+        "the pod uses global.imagePullSecrets",
+    )
+
+    spec = pod_spec(
+        {
+            **FULL,
+            "backup.image": "registry.example/backup@sha256:" + "a" * 64,
+            "backup.offsite.image": "registry.example/mc:1",
+        }
+    )
+    by_name = {
+        c["name"]: c["image"] for c in spec["initContainers"] + spec["containers"]
+    }
+    check(
+        by_name["dump"]
+        == by_name["objects"]
+        == by_name["report"]
+        == "registry.example/backup@sha256:" + "a" * 64
+        and by_name["offsite"] == "registry.example/mc:1",
+        "backup.image and offsite.image override the images",
+        str(by_name),
+    )
+
+    spec = pod_spec(ON)
+    check(
+        names(spec["initContainers"]) == ["dump", "objects"]
+        and names(spec["containers"]) == ["report"],
+        "no offsite: dump, objects, report",
+        str(names(spec["initContainers"])),
+    )
+
+    spec = pod_spec({**ON, "backup.objectStorage.enabled": "false"})
+    check(
+        names(spec["initContainers"]) == ["dump"]
+        and "staging" not in {v["name"] for v in spec["volumes"]},
+        "objectStorage.enabled=false: no objects step",
+    )
+
+    spec = pod_spec({**ON, "minio.enabled": "false"})
+    check(
+        names(spec["initContainers"]) == ["dump"],
+        "minio.enabled=false: no objects step",
+    )
+
+    spec = pod_spec({**ON, "backup.metrics.textfileDir": ""})
+    report_env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+    check(
+        "textfile" not in {v["name"] for v in spec["volumes"]}
+        and report_env["TEXTFILE_DIR"] == "",
+        "metrics.textfileDir empty: no textfile mount, no metric",
+    )
+
+    proc = helm_template({**ON, "backup.offsite.enabled": "true"})
+    check(
+        proc.returncode != 0 and b"requires backup.encryption.enabled" in proc.stderr,
+        "offsite without encryption does not render",
+        proc.stderr.decode()[-300:],
+    )
+
+    for bad in ("exports", "/exports/", "exports/2026/", "*"):
+        proc = helm_template({**ON, "backup.objectStorage.excludePrefixes[0]": bad})
+        check(
+            proc.returncode != 0 and b"excludePrefixes" in proc.stderr,
+            f"excludePrefixes entry {bad!r} does not render",
+        )
+
+
+class Env:
+    """The Docker side of a run: network, services, directories, secrets."""
+
+    def __init__(self, image: str) -> None:
         self.image = image
-        self.id = uuid.uuid4().hex[:8]
-        self.network = f"benger-backup-test-{self.id}"
-        self.containers = []
-        self.tmp = Path(tempfile.mkdtemp(prefix="benger-backup-test-"))
-        values = yaml.safe_load((CHART / "values.yaml").read_text())
-        self.minio_image = f"{values['minio']['image']['repository']}@{values['minio']['image']['digest']}"
+        self.tag = uuid.uuid4().hex[:8]
+        self.network = f"benger-backup-test-{self.tag}"
+        self.base = Path(tempfile.mkdtemp(prefix="benger-backup-test-"))
+        # Docker creates missing bind-mount sources as root, which is what
+        # the kubelet does for a DirectoryOrCreate hostPath.
+        self.base.chmod(0o777)
+        self.containers: list[str] = []
+        self.secrets: dict[tuple[str, str], str] = {}
+        self.pod_runs = 0
 
-    def start(self):
+    # -- setup ----------------------------------------------------------
+    def start(self) -> None:
         run(["docker", "network", "create", self.network])
-        self._service("pg", self.image, ["-e", f"POSTGRES_PASSWORD={PG_PASSWORD}", "-e", "POSTGRES_DB=benger"], [])
-        for alias in ("src-minio", "off-minio"):
-            self._service(
+        self.service(
+            "pg", POSTGRES_IMAGE, ["-e", "POSTGRES_PASSWORD=pg-test-password"], []
+        )
+        for alias in ("benger-minio", "offsite-s3"):
+            self.service(
                 alias,
-                self.minio_image,
-                ["-e", f"MINIO_ROOT_USER={MINIO_USER}", "-e", f"MINIO_ROOT_PASSWORD={MINIO_PASSWORD}"],
+                MINIO_IMAGE,
+                [
+                    "-e",
+                    f"MINIO_ROOT_USER={MINIO_USER}",
+                    "-e",
+                    f"MINIO_ROOT_PASSWORD={MINIO_PASSWORD}",
+                ],
                 ["server", "/data"],
             )
-        deadline = time.time() + 120
-        # TCP only answers once the entrypoint's init server has stopped.
-        while run(["docker", "exec", self._name("pg"), "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], check_rc=False).returncode != 0:
-            if time.time() > deadline:
-                raise RuntimeError("PostgreSQL did not start")
-            time.sleep(1)
-        self.mc(
-            "for a in src-minio off-minio; do n=0; "
-            f"until mc alias set $a http://$a:9000 {MINIO_USER} {MINIO_PASSWORD} >/dev/null 2>&1 && mc ls $a >/dev/null 2>&1; do "
-            "n=$((n+1)); [ $n -lt 120 ] || exit 1; sleep 1; done; done"
+        self.wait_ready()
+
+        key = run(["docker", "run", "--rm", "--entrypoint", "age-keygen", self.image])
+        self.private_key = key.stdout.decode()
+        public = [
+            line.split(": ", 1)[1]
+            for line in key.stderr.decode().splitlines() + self.private_key.splitlines()
+            if "public key: " in line.lower()
+        ]
+        self.secrets = {
+            ("benger-postgres-credentials", "host"): "pg",
+            ("benger-postgres-credentials", "port"): "5432",
+            ("benger-postgres-credentials", "username"): "postgres",
+            ("benger-postgres-credentials", "database"): "benger",
+            ("benger-postgres-credentials", "password"): "pg-test-password",
+            ("benger-minio-credentials", "access-key"): MINIO_USER,
+            ("benger-minio-credentials", "secret-key"): MINIO_PASSWORD,
+            ("benger-backup-encryption", "recipient"): public[0],
+            ("benger-backup-offsite", "endpoint"): "http://offsite-s3:9000",
+            ("benger-backup-offsite", "bucket"): OFFSITE_BUCKET,
+            ("benger-backup-offsite", "access-key"): MINIO_USER,
+            ("benger-backup-offsite", "secret-key"): MINIO_PASSWORD,
+        }
+        self.seed()
+
+    def service(self, alias: str, image: str, env: list[str], args: list[str]) -> None:
+        name = f"{alias}-{self.tag}"
+        run(
+            [
+                "docker",
+                "run",
+                "-d",
+                "--name",
+                name,
+                "--network",
+                self.network,
+                "--network-alias",
+                alias,
+                *env,
+                image,
+                *args,
+            ]
         )
-
-    def _name(self, alias):
-        return f"{alias}-{self.id}"
-
-    def _service(self, alias, image, opts, args):
-        name = self._name(alias)
-        run(["docker", "run", "-d", "--name", name, "--network", self.network, "--network-alias", alias, *opts, image, *args])
         self.containers.append(name)
 
-    def mc(self, script, mounts=(), input=None):
-        """Runs a shell script with mc, aliases src (release MinIO) and off (offsite) set."""
-        volumes = [arg for host, target in mounts for arg in ("-v", f"{host}:{target}")]
+    def wait_ready(self) -> None:
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            pg = (
+                run(
+                    [
+                        "docker",
+                        "exec",
+                        f"pg-{self.tag}",
+                        "pg_isready",
+                        "-U",
+                        "postgres",
+                        "-h",
+                        "localhost",
+                    ],
+                    check_rc=False,
+                ).returncode
+                == 0
+            )
+            mc = self.mc("mc ready src && mc ready off", check_rc=False).returncode == 0
+            if pg and mc:
+                return
+            time.sleep(1)
+        raise RuntimeError("services did not come up")
+
+    def mc(
+        self,
+        script: str,
+        *,
+        check_rc: bool = True,
+        mounts: list[str] = (),
+        input: bytes | None = None,
+    ):
+        """Runs a shell script with mc aliases `src` and `off` set."""
         prelude = (
-            "set -eu; export MC_CONFIG_DIR=/tmp/.mc; "
-            f"mc alias set src http://src-minio:9000 {MINIO_USER} {MINIO_PASSWORD} >/dev/null 2>&1 || true; "
-            f"mc alias set off http://off-minio:9000 {MINIO_USER} {MINIO_PASSWORD} >/dev/null 2>&1 || true; "
+            "export MC_CONFIG_DIR=/tmp/.mc; "
+            f"mc alias set src http://benger-minio:9000 {MINIO_USER} {MINIO_PASSWORD} >/dev/null; "
+            f"mc alias set off http://offsite-s3:9000 {MINIO_USER} {MINIO_PASSWORD} >/dev/null; "
         )
+        cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--network",
+            self.network,
+            "--entrypoint",
+            "sh",
+        ]
+        for m in mounts:
+            cmd += ["-v", m]
         return run(
-            ["docker", "run", "--rm", "-i", "--network", self.network, *volumes, "--entrypoint", "/bin/sh", self.image, "-c", prelude + script],
-            input=input,
-        ).stdout
+            [*cmd, self.image, "-c", prelude + script], check_rc=check_rc, input=input
+        )
 
-    def root_sh(self, script, base):
-        """Runs a shell script as root with the scratch tree `base` at /w."""
-        run(["docker", "run", "--rm", "-v", f"{base}:/w", "--entrypoint", "/bin/sh", self.image, "-c", script])
-
-    def psql(self, database, sql):
-        return run(
-            ["docker", "exec", "-i", self._name("pg"), "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"],
-            input=sql if isinstance(sql, bytes) else sql.encode(),
-        ).stdout.decode()
-
-    def seed(self):
-        statements = []
-        for table, rows in TABLE_ROWS.items():
-            statements.append(f"CREATE TABLE {table} (id serial PRIMARY KEY, label text NOT NULL);")
-            statements.append(f"INSERT INTO {table} (label) SELECT '{table}-' || g FROM generate_series(1, {rows}) g;")
-        self.psql("benger", "\n".join(statements))
-
-        seed_dir = self.tmp / "seed"
-        for key, data in {**DURABLE_OBJECTS, **EXPIRING_OBJECTS}.items():
+    def seed(self) -> None:
+        tables = "".join(
+            f"CREATE TABLE t{i} (id serial PRIMARY KEY, note text); INSERT INTO t{i} (note) VALUES ('row-{i}');"
+            for i in range(6)
+        )
+        run(
+            [
+                "docker",
+                "exec",
+                f"pg-{self.tag}",
+                "psql",
+                "-U",
+                "postgres",
+                "-c",
+                "CREATE DATABASE benger",
+            ]
+        )
+        run(
+            [
+                "docker",
+                "exec",
+                f"pg-{self.tag}",
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "benger",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                tables,
+            ]
+        )
+        seed_dir = self.base / "seed"
+        for key, body in {**DURABLE, **EXPIRING}.items():
             path = seed_dir / key
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        os.chmod(seed_dir, 0o755)
-        self.mc(f"mc mb src/{BUCKET} >/dev/null; mc mb off/{OFFSITE_BUCKET} >/dev/null; mc cp --quiet --recursive /seed/ src/{BUCKET}/ >/dev/null", mounts=[(seed_dir, "/seed")])
+            path.write_bytes(body)
+        self.mc(
+            f"mc mb src/{BUCKET} off/{OFFSITE_BUCKET} >/dev/null && mc mirror --quiet /seed src/{BUCKET} >/dev/null",
+            mounts=[f"{seed_dir}:/seed:ro"],
+        )
 
-    def age_key(self):
-        key = run(["docker", "run", "--rm", "--entrypoint", "age-keygen", self.image]).stdout.decode()
-        (public,) = [line.split(": ", 1)[1] for line in key.splitlines() if line.startswith("# public key: ")]
-        key_dir = self.tmp / "key"
-        key_dir.mkdir()
-        (key_dir / "key.txt").write_text(key)
-        return public, key_dir
-
-    def decrypt(self, key_dir, data):
-        """age -d | gunzip of one archive's bytes."""
+    def root_sh(
+        self, script: str, *, check_rc: bool = True
+    ) -> subprocess.CompletedProcess:
+        """A root shell with the run directories under /base."""
         return run(
-            ["docker", "run", "--rm", "-i", "-v", f"{key_dir}:/k:ro", "--entrypoint", "/bin/sh", self.image, "-c", "age -d -i /k/key.txt | gunzip"],
-            input=data,
-        ).stdout
+            [
+                "docker",
+                "run",
+                "--rm",
+                "-v",
+                f"{self.base}:/base",
+                "--entrypoint",
+                "sh",
+                self.image,
+                "-c",
+                script,
+            ],
+            check_rc=check_rc,
+        )
 
-    def run_job(self, cronjob, secrets, base):
-        """Runs the pod's containers in order like the kubelet; returns the names that ran and the first failure's log."""
-        pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-        volumes = {v["name"]: base / v["name"] for v in pod["volumes"]}
-        self.root_sh("mkdir -p " + " ".join(f"/w/{name}" for name in volumes), base)
-        shim = self.tmp / "date-shim"
-        shim.write_text(DATE_SHIM)
-        shim.chmod(0o755)
-        ran = []
-        for container in pod.get("initContainers", []) + pod["containers"]:
-            args = ["docker", "run", "--rm", "--network", self.network]
-            security = container.get("securityContext", {})
-            for cap in security.get("capabilities", {}).get("drop", []):
-                args += ["--cap-drop", cap]
-            if security.get("allowPrivilegeEscalation") is False:
-                args += ["--security-opt", "no-new-privileges"]
-            user = security.get("runAsUser", pod.get("securityContext", {}).get("runAsUser"))
-            if user is not None:
-                args += ["--user", str(user)]
-            for env in container.get("env", []):
-                if "value" in env:
-                    args += ["-e", f"{env['name']}={env['value']}"]
+    # -- running a pod --------------------------------------------------
+    def run_pod(
+        self,
+        spec: dict,
+        *,
+        hostpaths: dict[str, str],
+        shim_day: tuple[str, str] | None = None,
+        drop_secrets: tuple[str, ...] = (),
+    ) -> dict[str, tuple[int, str]]:
+        """Runs the pod's init containers, then its containers, until one fails.
+
+        hostpaths maps a hostPath of the spec to a directory under self.base
+        (it must not exist before the first run, so Docker creates it as root).
+        shim_day fixes `date +%u` and `date +%d` (day of week, day of month).
+        Returns {container: (exit code, output)} for the containers that ran.
+        """
+        self.pod_runs += 1
+        pod_dir = self.base / f"pod-{self.pod_runs}"
+        pod_dir.mkdir(mode=0o777)
+        pod_dir.chmod(0o777)
+        volumes = {}
+        for v in spec["volumes"]:
+            if "hostPath" in v:
+                volumes[v["name"]] = str(self.base / hostpaths[v["hostPath"]["path"]])
+            else:
+                volumes[v["name"]] = str(pod_dir / v["name"])
+        shim = None
+        if shim_day:
+            shim = pod_dir / "date"
+            shim.write_text(
+                "#!/bin/sh\n"
+                f'case "$*" in "+%u") echo {shim_day[0]} ;; "+%d") echo {shim_day[1]} ;; *) exec /bin/date "$@" ;; esac\n'
+            )
+            shim.chmod(0o755)
+        secrets = {k: v for k, v in self.secrets.items() if k[0] not in drop_secrets}
+        pod_sc = spec.get("securityContext", {})
+        results = {}
+        for c in spec.get("initContainers", []) + spec["containers"]:
+            sc = c.get("securityContext", {})
+            cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "--name",
+                f"{c['name']}-{self.tag}-{self.pod_runs}",
+                "--network",
+                self.network,
+            ]
+            uid = sc.get("runAsUser", pod_sc.get("runAsUser"))
+            gid = sc.get("runAsGroup", pod_sc.get("runAsGroup"))
+            if uid is not None:
+                cmd += ["--user", f"{uid}:{gid if gid is not None else uid}"]
+            for cap in sc.get("capabilities", {}).get("drop", []):
+                cmd += ["--cap-drop", cap]
+            if sc.get("allowPrivilegeEscalation") is False:
+                cmd += ["--security-opt", "no-new-privileges"]
+            if sc.get("readOnlyRootFilesystem"):
+                cmd += ["--read-only"]
+            for e in c.get("env", []):
+                if "value" in e:
+                    cmd += ["-e", f"{e['name']}={e['value']}"]
                     continue
-                ref = env["valueFrom"]["secretKeyRef"]
-                value = secrets.get(ref["name"], {}).get(ref["key"])
+                ref = e["valueFrom"]["secretKeyRef"]
+                value = secrets.get((ref["name"], ref["key"]))
                 if value is None:
-                    if not ref.get("optional"):
-                        raise RuntimeError(f"{container['name']}: Secret {ref['name']} key {ref['key']} is required")
-                    continue
-                args += ["-e", f"{env['name']}={value}"]
-            for mount in container.get("volumeMounts", []):
-                args += ["-v", f"{volumes[mount['name']]}:{mount['mountPath']}{':ro' if mount.get('readOnly') else ''}"]
-            if container["name"] == "dump":
-                args += ["-v", f"{shim}:/usr/local/bin/date:ro"]
-            command = container["command"]
-            args += ["--entrypoint", command[0], container["image"], *command[1:]]
-            proc = run(args, check_rc=False)
-            ran.append(container["name"])
+                    if ref.get("optional"):
+                        continue
+                    raise RuntimeError(
+                        f"{c['name']}: secret {ref['name']}/{ref['key']} missing (not optional)"
+                    )
+                cmd += ["-e", f"{e['name']}={value}"]
+            for m in c.get("volumeMounts", []):
+                cmd += [
+                    "-v",
+                    f"{volumes[m['name']]}:{m['mountPath']}"
+                    + (":ro" if m.get("readOnly") else ""),
+                ]
+            if shim:
+                cmd += ["-v", f"{shim}:/usr/local/bin/date:ro"]
+            cmd += ["--entrypoint", c["command"][0], c["image"], *c["command"][1:]]
+            proc = run(cmd, check_rc=False)
+            output = proc.stdout.decode() + proc.stderr.decode()
+            results[c["name"]] = (proc.returncode, output)
             if proc.returncode != 0:
-                return ran, (proc.stdout + proc.stderr).decode()
-        return ran, None
+                break
+        return results
 
-    def readable(self, base):
-        self.root_sh("chmod -R a+rX /w", base)
-
-    def stop(self):
+    def cleanup(self) -> None:
         for name in self.containers:
             run(["docker", "rm", "-f", name], check_rc=False)
         run(["docker", "network", "rm", self.network], check_rc=False)
-        run(["docker", "run", "--rm", "-v", f"{self.tmp}:/w", "--entrypoint", "/bin/sh", self.image, "-c", "rm -rf /w/*"], check_rc=False)
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        # Root-owned files from the job; remove them as root.
+        self.root_sh("rm -rf /base/* /base/.[!.]*", check_rc=False)
+        shutil.rmtree(self.base, ignore_errors=True)
 
 
-def test_render():
-    cronjob = render({"backup.enabled": "true"})
-    job = cronjob["spec"]["jobTemplate"]["spec"]
-    check("default deadline of a run is 3600 s", job["activeDeadlineSeconds"] == 3600, str(job["activeDeadlineSeconds"]))
-    names = [c["name"] for c in job["template"]["spec"]["initContainers"]]
-    check("default pod runs dump then objects", names == ["dump", "objects"], str(names))
-    no_objects = render({"backup.enabled": "true", "backup.objectStorage.enabled": "false"})
-    names = [c["name"] for c in no_objects["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]]
-    check("objectStorage.enabled=false drops the objects step", names == ["dump"], str(names))
-    refused = render({"backup.enabled": "true", "backup.offsite.enabled": "true"}, check_rc=False)
-    check("offsite without encryption fails the render", refused is None)
+def all_green(results: dict[str, tuple[int, str]], expected: list[str]) -> bool:
+    return list(results) == expected and all(rc == 0 for rc, _ in results.values())
 
 
-def job_values(image):
-    return {
-        "backup.enabled": "true",
-        "backup.image": image,
-        "backup.encryption.enabled": "true",
-        "backup.offsite.enabled": "true",
-        "minio.internalEndpoint": "http://src-minio:9000",
-        "minio.bucket": BUCKET,
-    }
-
-
-def test_full_run(h, public_key, key_dir):
-    base = h.tmp / "run"
-    base.mkdir()
-    cronjob = render(job_values(h.image))
-    secrets = {
-        "benger-postgres-credentials": {"host": "pg", "port": "5432", "username": "postgres", "database": "benger", "password": PG_PASSWORD},
-        "benger-minio-credentials": {"access-key": MINIO_USER, "secret-key": MINIO_PASSWORD},
-        "benger-backup-encryption": {"recipient": public_key},
-        "benger-backup-offsite": {"endpoint": "http://off-minio:9000", "bucket": OFFSITE_BUCKET, "access-key": MINIO_USER, "secret-key": MINIO_PASSWORD},
-    }
-
-    # Archives of earlier nights: four object archives (only the newest one
-    # of them survives next to tonight's), a database archive from yesterday
-    # and one older than the 7-day database retention.
-    old_objects = [f"benger_objects_backup_2026-10-{d}_02-00-00.tar.gz.age" for d in (28, 29, 30, 31)]
-    h.root_sh(
-        "mkdir -p /w/backup-storage/daily && cd /w/backup-storage/daily && "
-        + " && ".join(f"echo old > {name}" for name in old_objects)
-        + " && echo old > benger_db_backup_2026-10-31_02-00-00.sql.gz.age"
-        + " && echo old > benger_db_backup_2026-10-20_02-00-00.sql.gz.age"
-        + " && touch -d \"$(date -d @$(( $(date +%s) - 12 * 86400 )) '+%Y-%m-%d %H:%M:%S')\" benger_db_backup_2026-10-20_02-00-00.sql.gz.age",
-        base,
+def show(results: dict[str, tuple[int, str]]) -> str:
+    return "\n".join(
+        f"--- {name} (exit {rc})\n{out[-3000:]}" for name, (rc, out) in results.items()
     )
 
-    started = int(time.time())
-    ran, error = h.run_job(cronjob, secrets, base)
-    finished = int(time.time())
-    check("every step of the job passes", error is None, error or "")
-    check("steps ran in pod order", ran == ["dump", "objects", "offsite", "report"], str(ran))
-    if error is not None:
-        return
-    h.readable(base)
-    store = base / "backup-storage"
 
-    db_name = f"benger_db_backup_{RUN_DATE}.sql.gz.age"
-    obj_name = f"benger_objects_backup_{RUN_DATE}.tar.gz.age"
-    daily = sorted(p.name for p in (store / "daily").iterdir())
-    check(
-        "daily/ keeps the 2 newest object archives and the database archives within 7 days",
-        daily == sorted([db_name, obj_name, old_objects[-1], "benger_db_backup_2026-10-31_02-00-00.sql.gz.age"]),
-        str(daily),
-    )
-    weekly = sorted(p.name for p in (store / "weekly").iterdir())
-    monthly = sorted(p.name for p in (store / "monthly").iterdir())
-    check("weekly/ holds only the database copy", weekly == [f"benger_db_backup_weekly_{RUN_DATE}.sql.gz.age"], str(weekly))
-    check("monthly/ holds only the database copy", monthly == [f"benger_db_backup_monthly_{RUN_DATE}.sql.gz.age"], str(monthly))
-    db_bytes = (store / "daily" / db_name).read_bytes()
-    obj_bytes = (store / "daily" / obj_name).read_bytes()
-    check(
-        "weekly and monthly copies equal the daily dump",
-        (store / "weekly" / weekly[0]).read_bytes() == db_bytes == (store / "monthly" / monthly[0]).read_bytes(),
-    )
-    check("the scratch copy of the bucket is gone", not any((base / "staging").iterdir()))
-
-    h.psql("postgres", "CREATE DATABASE benger_restore;")
-    h.psql("benger_restore", h.decrypt(key_dir, db_bytes))
-    restored = {t: int(h.psql("benger_restore", f"SELECT count(*) FROM {t};").strip()) for t in TABLE_ROWS}
-    check("the dump restores every seeded row", restored == TABLE_ROWS, str(restored))
-
-    with tarfile.open(fileobj=io.BytesIO(h.decrypt(key_dir, obj_bytes))) as tar:
-        archived = {m.name.removeprefix("./"): tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
-    check("the object archive holds exactly the durable objects", sorted(archived) == sorted(DURABLE_OBJECTS), str(sorted(archived)))
-    check("every archived object equals its source", all(archived.get(k) == v for k, v in DURABLE_OBJECTS.items()))
-
-    expected_remote = {
-        f"{NAMESPACE}/daily/{db_name}": db_bytes,
-        f"{NAMESPACE}/daily/{obj_name}": obj_bytes,
-        f"{NAMESPACE}/weekly/{weekly[0]}": db_bytes,
-        f"{NAMESPACE}/monthly/{monthly[0]}": db_bytes,
-    }
-    remote_keys = sorted(h.mc(f"cd /tmp && mc find off/{OFFSITE_BUCKET} | sed 's#^off/{OFFSITE_BUCKET}/##'").decode().split())
-    check("offsite holds tonight's archives under the namespace", remote_keys == sorted(expected_remote), str(remote_keys))
-    check(
-        "offsite copies equal the local archives",
-        all(h.mc(f"mc cat 'off/{OFFSITE_BUCKET}/{key}'") == data for key, data in expected_remote.items()),
-    )
-
-    prom = base / "textfile" / f"benger_backup_{NAMESPACE}.prom"
-    check("the metric file is world-readable", prom.exists() and (prom.stat().st_mode & 0o777) == 0o644)
-    if not prom.exists():
-        return
-    samples = {}
-    for line in prom.read_text().splitlines():
+def read_metrics(path: Path) -> dict[str, float]:
+    metrics = {}
+    for line in path.read_text().splitlines():
         if line and not line.startswith("#"):
             series, value = line.rsplit(" ", 1)
-            samples[series] = float(value)
-    labels = f'release_namespace="{NAMESPACE}"'
-    stamp = samples.get(f"benger_backup_last_success_timestamp_seconds{{{labels}}}", 0)
-    check("the success timestamp is the end of this run", started <= stamp <= finished, str(stamp))
-    check("the database size is the daily dump's size", samples.get(f'benger_backup_last_size_bytes{{{labels},kind="database"}}') == len(db_bytes))
-    check("the objects size is the object archive's size", samples.get(f'benger_backup_last_size_bytes{{{labels},kind="objects"}}') == len(obj_bytes))
-    check("the run reports encrypted and offsite", samples.get(f"benger_backup_encrypted{{{labels}}}") == 1 and samples.get(f"benger_backup_offsite{{{labels}}}") == 1, str(samples))
-    check("no other series", len(samples) == 5, str(sorted(samples)))
+            metrics[series] = float(value)
+    return metrics
 
 
-def test_missing_recipient(h):
-    base = h.tmp / "no-recipient"
-    base.mkdir()
-    secrets = {
-        "benger-postgres-credentials": {"host": "pg", "port": "5432", "username": "postgres", "database": "benger", "password": PG_PASSWORD},
-        "benger-minio-credentials": {"access-key": MINIO_USER, "secret-key": MINIO_PASSWORD},
+def listing(env: Env, directory: str) -> dict[str, tuple[str, str]]:
+    """{relative path: (octal mode, sha256)} of the files under /base/<directory>."""
+    out = env.root_sh(
+        f"cd /base/{directory} && find . -type f | sort | while IFS= read -r f; do "
+        'echo "$(stat -c %a "$f") $(sha256sum "$f" | cut -d" " -f1) ${f#./}"; done'
+    ).stdout.decode()
+    result = {}
+    for line in out.splitlines():
+        mode, digest, path = line.split(" ", 2)
+        result[path] = (mode, digest)
+    return result
+
+
+def run_tests(image: str) -> None:
+    env = Env(image)
+    try:
+        env.start()
+        full_run(env)
+        failing_runs(env)
+        plaintext_run(env)
+    finally:
+        env.cleanup()
+
+
+def full_run(env: Env) -> None:
+    print("== run: encrypted, offsite, objects, on a Sunday the 1st")
+    hostpaths = {
+        "/opt/benger-backups": "full/backups",
+        "/var/lib/node_exporter/textfile": "full/textfile",
     }
-    ran, error = h.run_job(render(job_values(h.image)), secrets, base)
-    check("a missing recipient Secret fails the first step", ran == ["dump"] and error is not None and "benger-backup-encryption" in error, f"{ran} {error}")
-    h.readable(base)
-    written = [p.name for p in (base / "backup-storage").rglob("*") if p.is_file()] + [p.name for p in (base / "textfile").iterdir()]
-    check("a failed run writes no archive and no metric", written == [], str(written))
+    spec = pod_spec({**FULL, "backup.image": env.image})
+
+    # Database archives past retention (7 days daily) go, a recent one stays.
+    # Object archives of earlier nights, all with a fresh mtime: only the
+    # newest of them stays next to tonight's (2 newest kept).
+    env.root_sh(
+        "mkdir -p /base/full/backups/daily && cd /base/full/backups/daily && "
+        "touch -d '2026-01-01 00:00' benger_db_backup_old.sql.gz.age && "
+        "touch benger_db_backup_recent.sql.gz.age " + " ".join(OLD_OBJECTS)
+    )
+
+    started = time.time()
+    results = env.run_pod(spec, hostpaths=hostpaths, shim_day=("7", "01"))
+    check(
+        all_green(results, ["dump", "objects", "offsite", "report"]),
+        "every step passes",
+        show(results),
+    )
+    if not all_green(results, ["dump", "objects", "offsite", "report"]):
+        raise RuntimeError("the full run failed; the checks after it need its archives")
+
+    files = listing(env, "full/backups")
+    seeded = {"daily/" + n for n in OLD_OBJECTS} | {
+        "daily/benger_db_backup_old.sql.gz.age",
+        "daily/benger_db_backup_recent.sql.gz.age",
+    }
+    new = {p: v for p, v in files.items() if p not in seeded}
+    kinds = sorted(p.split("_backup_")[0] for p in new)
+    check(
+        kinds
+        == [
+            "daily/benger_db",
+            "daily/benger_objects",
+            "monthly/benger_db",
+            "weekly/benger_db",
+        ],
+        "database archives in daily/, weekly/ and monthly/, object archives in daily/ only",
+        str(sorted(new)),
+    )
+    check(
+        all(p.endswith(".age") for p in new),
+        "every archive is encrypted",
+        str(sorted(new)),
+    )
+    check(
+        all(mode == "600" for mode, _ in new.values()),
+        "archives are 0600",
+        str({p: m for p, (m, _) in new.items()}),
+    )
+    dates = {re.search(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d", p).group(0) for p in new}
+    check(len(dates) == 1, "all archives of the run share one date", str(dates))
+    check(
+        "daily/benger_db_backup_old.sql.gz.age" not in files
+        and "daily/benger_db_backup_recent.sql.gz.age" in files,
+        "database retention removes archives older than 7 days and keeps newer ones",
+        str(sorted(files)),
+    )
+    kept_objects = sorted(p for p in files if p.startswith("daily/benger_objects"))
+    check(
+        kept_objects
+        == sorted(
+            ["daily/" + OLD_OBJECTS[-1]]
+            + [p for p in new if p.startswith("daily/benger_objects")]
+        ),
+        "object retention keeps only the 2 newest object archives",
+        str(kept_objects),
+    )
+    modes = env.root_sh(
+        "stat -c '%a %n' /base/full/backups /base/full/backups/daily"
+    ).stdout.decode()
+    check(
+        all(line.startswith("700 ") for line in modes.splitlines()),
+        "backup directories are 0700",
+        modes,
+    )
+
+    key = env.base / "key.txt"
+    key.write_text(env.private_key)
+    db = next(p for p in new if p.startswith("daily/benger_db"))
+    objects = next(p for p in new if p.startswith("daily/benger_objects"))
+    sql = env.root_sh(
+        f"age -d -i /base/key.txt /base/full/backups/{db} | gunzip"
+    ).stdout.decode()
+    check(
+        sql.count("CREATE TABLE ") == 6 and "row-5" in sql,
+        "the dump decrypts and holds every table and row",
+    )
+
+    names = (
+        env.root_sh(
+            f"age -d -i /base/key.txt /base/full/backups/{objects} | tar -tzf - | grep -v '/$' | sed 's|^\\./||' | sort"
+        )
+        .stdout.decode()
+        .splitlines()
+    )
+    check(
+        names == sorted(DURABLE),
+        "the object archive holds exactly the durable objects",
+        str(names),
+    )
+    env.root_sh(
+        f"mkdir /base/restore && age -d -i /base/key.txt /base/full/backups/{objects} | tar -xzf - -C /base/restore"
+    )
+    restored = listing(env, "restore")
+    check(
+        all(
+            restored.get(k, ("", ""))[1] == hashlib.sha256(v).hexdigest()
+            for k, v in DURABLE.items()
+        ),
+        "restored objects are byte-identical to the source",
+    )
+
+    remote = env.mc(
+        f"mc find off/{OFFSITE_BUCKET} | while IFS= read -r o; do "
+        f'echo "$(mc cat "$o" | sha256sum | cut -d" " -f1) ${{o#off/{OFFSITE_BUCKET}/}}"; done'
+    ).stdout.decode()
+    remote_files = {
+        line.split(" ", 1)[1]: line.split(" ", 1)[0] for line in remote.splitlines()
+    }
+    check(
+        remote_files == {f"{NAMESPACE}/{p}": digest for p, (_, digest) in new.items()},
+        "offsite holds every new archive under <namespace>/, byte-identical",
+        f"remote={sorted(remote_files)}\nlocal={sorted(new)}",
+    )
+
+    prom = env.base / "full/textfile" / f"benger_backup_{NAMESPACE}.prom"
+    check(
+        prom.exists() and (prom.stat().st_mode & 0o777) == 0o644,
+        "the metric file exists and node-exporter (not root) can read it",
+    )
+    metrics = read_metrics(prom)
+    stamp = metrics.get(
+        f'benger_backup_last_success_timestamp_seconds{{release_namespace="{NAMESPACE}"}}',
+        0,
+    )
+    check(
+        started - 5 <= stamp <= time.time() + 5,
+        "last success timestamp is the end of this run",
+        str(metrics),
+    )
+    sizes = env.root_sh(
+        f"wc -c < /base/full/backups/{db}; wc -c < /base/full/backups/{objects}"
+    ).stdout.split()
+    check(
+        metrics.get(
+            f'benger_backup_last_size_bytes{{release_namespace="{NAMESPACE}",kind="database"}}'
+        )
+        == int(sizes[0])
+        and metrics.get(
+            f'benger_backup_last_size_bytes{{release_namespace="{NAMESPACE}",kind="objects"}}'
+        )
+        == int(sizes[1]),
+        "archive sizes are recorded per kind",
+        str(metrics),
+    )
+    check(
+        metrics.get(f'benger_backup_encrypted{{release_namespace="{NAMESPACE}"}}') == 1
+        and metrics.get(f'benger_backup_offsite{{release_namespace="{NAMESPACE}"}}')
+        == 1,
+        "encrypted and offsite flags are 1",
+    )
+    env.last_stamp = stamp
+    env.full_hostpaths = hostpaths
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--image", required=True, help="the image built from infra/backup-image")
+def failing_runs(env: Env) -> None:
+    print("== run: failures leave the metric alone")
+    prom = env.base / "full/textfile" / f"benger_backup_{NAMESPACE}.prom"
+    before = prom.read_text()
+
+    results = env.run_pod(
+        pod_spec({**FULL, "backup.image": env.image}),
+        hostpaths=env.full_hostpaths,
+        drop_secrets=("benger-backup-offsite",),
+    )
+    check(
+        list(results) == ["dump", "objects", "offsite"]
+        and results["offsite"][0] != 0
+        and "Secret benger-backup-offsite is missing" in results["offsite"][1],
+        "missing offsite Secret: the offsite step fails with a clear message",
+        show(results),
+    )
+    check(
+        prom.read_text() == before, "missing offsite Secret: no new success timestamp"
+    )
+
+    results = env.run_pod(
+        pod_spec({**FULL, "backup.image": env.image}),
+        hostpaths=env.full_hostpaths,
+        drop_secrets=("benger-backup-encryption",),
+    )
+    check(
+        list(results) == ["dump"]
+        and results["dump"][0] != 0
+        and "benger-backup-encryption (key 'recipient') is missing"
+        in results["dump"][1],
+        "missing age recipient: the dump step fails and writes nothing",
+        show(results),
+    )
+
+    run(["docker", "stop", f"benger-minio-{env.tag}"])
+    try:
+        results = env.run_pod(
+            pod_spec({**FULL, "backup.image": env.image}), hostpaths=env.full_hostpaths
+        )
+        check(
+            list(results) == ["dump", "objects"] and results["objects"][0] != 0,
+            "MinIO down: the objects step fails",
+            show(results),
+        )
+    finally:
+        run(["docker", "start", f"benger-minio-{env.tag}"])
+        env.wait_ready()
+    check(prom.read_text() == before, "MinIO down: no new success timestamp")
+
+    partial = (
+        env.root_sh("find /base/full/backups -name '*.partial'").stdout.decode().strip()
+    )
+    check(partial == "", "failed steps leave no .partial files", partial)
+
+    results = env.run_pod(
+        pod_spec({**FULL, "backup.image": POSTGRES_IMAGE}),
+        hostpaths={
+            "/opt/benger-backups": "noage/backups",
+            "/var/lib/node_exporter/textfile": "noage/textfile",
+        },
+    )
+    check(
+        list(results) == ["dump"]
+        and results["dump"][0] != 0
+        and "age is not in backup.image" in results["dump"][1],
+        "an image without age fails the dump instead of installing it",
+        show(results),
+    )
+    check(listing(env, "noage/backups") == {}, "an image without age writes no archive")
+
+
+def plaintext_run(env: Env) -> None:
+    print("== run: plaintext, local only, on a Wednesday the 15th")
+    hostpaths = {
+        "/opt/benger-backups": "plain/backups",
+        "/var/lib/node_exporter/textfile": "plain/textfile",
+    }
+    results = env.run_pod(
+        pod_spec({**ON, "backup.image": env.image}),
+        hostpaths=hostpaths,
+        shim_day=("3", "15"),
+    )
+    check(
+        all_green(results, ["dump", "objects", "report"]),
+        "every step passes",
+        show(results),
+    )
+    if not all_green(results, ["dump", "objects", "report"]):
+        return
+    check(
+        "WARNING: encryption off" in results["dump"][1],
+        "the dump warns that it is plaintext",
+    )
+    files = listing(env, "plain/backups")
+    check(
+        sorted(p.split("_backup_")[0] for p in files)
+        == ["daily/benger_db", "daily/benger_objects"]
+        and all(p.endswith((".sql.gz", ".tar.gz")) for p in files),
+        "one plaintext database and object archive, daily only",
+        str(sorted(files)),
+    )
+    db = next(p for p in files if "benger_db" in p)
+    objects = next(p for p in files if "benger_objects" in p)
+    sql = env.root_sh(f"gunzip -c /base/plain/backups/{db}").stdout.decode()
+    check(sql.count("CREATE TABLE ") == 6, "the plaintext dump holds every table")
+    names = (
+        env.root_sh(
+            f"tar -tzf /base/plain/backups/{objects} | grep -v '/$' | sed 's|^\\./||' | sort"
+        )
+        .stdout.decode()
+        .splitlines()
+    )
+    check(
+        names == sorted(DURABLE),
+        "the plaintext object archive holds the durable objects",
+        str(names),
+    )
+    metrics = read_metrics(
+        env.base / "plain/textfile" / f"benger_backup_{NAMESPACE}.prom"
+    )
+    check(
+        metrics.get(f'benger_backup_encrypted{{release_namespace="{NAMESPACE}"}}') == 0
+        and metrics.get(f'benger_backup_offsite{{release_namespace="{NAMESPACE}"}}')
+        == 0,
+        "encrypted and offsite flags are 0",
+        str(metrics),
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--image", help="backup image to run the job with")
+    group.add_argument(
+        "--template-only", action="store_true", help="only the helm template tests"
+    )
     args = parser.parse_args()
 
-    test_render()
-    h = Harness(args.image)
-    try:
-        h.start()
-        h.seed()
-        public_key, key_dir = h.age_key()
-        test_full_run(h, public_key, key_dir)
-        test_missing_recipient(h)
-    finally:
-        h.stop()
-
-    if failures:
-        print(f"\n{len(failures)} check(s) failed")
-        return 1
-    print("\nAll backup job checks passed")
-    return 0
+    template_tests()
+    if args.image:
+        run_tests(args.image)
+    print(f"\n{failed} failed" if failed else "\nall passed")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
