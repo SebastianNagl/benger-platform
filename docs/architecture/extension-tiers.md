@@ -46,16 +46,22 @@ exam form), and the frontend's shared components and helpers.
   (`shared/benger_shared/`): the schema, database sessions, authentication
   and access checks, task dispatch, storage, flags and the other primitives
   every overlay needs, under one name each, whatever module holds them
-  inside the platform. `CORE_API_VERSION` versions that surface (recorded in
+  inside the platform. A change to that surface (recorded in
   `shared/benger_shared/surface.json`, which the api and workers suites
-  check), the hook keys and the registry attributes, and nothing else. An
-  import of any other platform module is an internal: each overlay's such
-  imports are still pinned in a pair of contract files of its own
+  check) always needs a `CORE_API_VERSION` bump. Each overlay's imports of
+  other platform modules are pinned in a pair of contract files of its own
   (`tests/contracts/overlay_imports*.json`), so a platform change that
   breaks one fails platform CI, and the platform PR check
   `.github/workflows/overlay-check.yml` asks the release repository to run
-  the overlays' smoke tests against the PR head. The rubric overlay may pin
-  no `routers.*` or private name at all.
+  the overlays' smoke tests against the PR head. That check becomes the gate
+  once the release repository's handler for it and the required "Overlay
+  Smoke" status on dev are in place; until then a platform symbol an overlay
+  imports that is added, renamed or removed, also outside `benger_shared`,
+  still needs a bump logged in the core API changelog. Once it is the gate,
+  `CORE_API_VERSION` versions only the `benger_shared` surface, the hook
+  keys and the registry attributes, and any other import is an internal of
+  the platform. The rubric overlay may pin no `routers.*` or private name at
+  all.
 - **End-to-end tests.** Overlay specs carry their overlay's tag (`@rubric`,
   `@extended`, `@compliance`) and run against a stack built with that
   overlay (`E2E_OVERLAYS`, `services/frontend/e2e/overlayTags.js`).

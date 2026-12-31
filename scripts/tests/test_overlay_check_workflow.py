@@ -19,7 +19,9 @@ public repository:
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -66,12 +68,40 @@ def test_reads_only_and_skips_forks(workflow):
     assert job["timeout-minutes"] <= 10
 
 
-def test_nothing_is_dispatched_without_secrets(steps):
+def _run_gate(gate: dict, tmp_path: Path, secrets: dict[str, str]) -> tuple[dict, str]:
+    """Runs the gate step's script as a GitHub runner would (bash -e) and
+    returns its step outputs and its summary."""
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    output.write_text("")
+    summary.write_text("")
+    env = {name: secrets.get(name, "") for name in gate["env"]}
+    env.update(PATH=os.environ["PATH"], GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary))
+    subprocess.run(["bash", "-e", "-c", gate["run"]], env=env, check=True, capture_output=True)
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines() if line)
+    return outputs, summary.read_text()
+
+
+@pytest.mark.parametrize(
+    "secrets",
+    [{}, {"EXTENDED_REPO": "owner/release"}, {"APP_ID": "123"}],
+    ids=["none", "no-app-id", "no-repo"],
+)
+def test_nothing_is_dispatched_without_secrets(steps, tmp_path, secrets):
     gate = _step(steps, "Check the dispatch secrets")
     assert gate["id"] == "gate"
-    assert "configured=false" in gate["run"] and "GITHUB_STEP_SUMMARY" in gate["run"]
+    outputs, summary = _run_gate(gate, tmp_path, secrets)
+    assert outputs == {"configured": "false"}
+    assert "No overlay smoke tests requested" in summary
     for step in steps[1:]:
         assert step.get("if") == "steps.gate.outputs.configured == 'true'", step["name"]
+
+
+def test_dispatch_goes_ahead_with_the_secrets(steps, tmp_path):
+    gate = _step(steps, "Check the dispatch secrets")
+    outputs, summary = _run_gate(gate, tmp_path, {"EXTENDED_REPO": "owner/release", "APP_ID": "123"})
+    assert outputs == {"configured": "true"}
+    assert summary == ""
 
 
 def test_dispatch_requests_the_smoke_check_never_a_release(steps):

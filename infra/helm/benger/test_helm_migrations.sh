@@ -3,8 +3,10 @@
 # Template assertions for who migrates the database:
 # - with migrations.enabled (the default) the pre-upgrade Job runs
 #   `alembic upgrade head` and then the schema check
-#   (`python -m app.core.schema_check`) under `set -e`, so a failed step fails
-#   the Job and the Helm upgrade, and it gets the API's SCHEMA_VALIDATION_MODE;
+#   (`python -m app.core.schema_check`), run with stub executables: a failed
+#   step fails the Job and the Helm upgrade, the check never runs after a
+#   failed upgrade, and it gets the API pods' SCHEMA_VALIDATION_MODE (api.env,
+#   then api.extraEnv, the last entry wins);
 # - the API pods then skip both in their lifespan: RUN_STARTUP_MIGRATIONS is
 #   "false", listed before api.env and api.extraEnv so an explicit entry of
 #   the same name still wins;
@@ -53,19 +55,53 @@ $code
 
 render=$(helm template benger .)
 
-check "migration Job: set -e, alembic upgrade head, then the schema check" '
+check "migration Job: a failed upgrade or schema check fails the Job, the check runs only after an upgrade" '
+import os, stat, subprocess, tempfile
 job = find("Job", "benger-migrations")
 if job is None:
     print("no benger-migrations Job rendered")
     sys.exit()
-script = job["spec"]["template"]["spec"]["containers"][0]["command"][-1]
-lines = [l.strip() for l in script.splitlines() if l.strip() and not l.strip().startswith("#")]
-for needed in ("set -e", "alembic upgrade head", "python -m app.core.schema_check"):
-    if needed not in lines:
-        print(f"script lacks the line {needed!r}")
-if all(n in lines for n in ("set -e", "alembic upgrade head", "python -m app.core.schema_check")):
-    if not lines.index("set -e") < lines.index("alembic upgrade head") < lines.index("python -m app.core.schema_check"):
-        print(f"steps out of order: {lines!r}")
+container = job["spec"]["template"]["spec"]["containers"][0]
+command = container["command"]
+if command[:2] != ["/bin/sh", "-c"]:
+    print(f"command is not /bin/sh -c: {command[:2]!r}")
+script = command[-1]
+with tempfile.TemporaryDirectory() as tmp:
+    log = os.path.join(tmp, "calls")
+    # alembic: "upgrade" exits with $UPGRADE_RC, every other subcommand 0.
+    # python: exits with $CHECK_RC. Both log their arguments.
+    stubs = {
+        "alembic": "echo \"alembic $*\" >> \"$CALLS\"\nif [ \"$1\" = upgrade ]; then exit \"$UPGRADE_RC\"; fi\nexit 0\n",
+        "python": "echo \"python $*\" >> \"$CALLS\"\nexit \"$CHECK_RC\"\n",
+    }
+    for name, body in stubs.items():
+        path = os.path.join(tmp, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+    def run(upgrade_rc, check_rc):
+        if os.path.exists(log):
+            os.remove(log)
+        env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+                   CALLS=log, UPGRADE_RC=str(upgrade_rc), CHECK_RC=str(check_rc))
+        rc = subprocess.run(["sh", "-c", script], env=env, capture_output=True).returncode
+        calls = open(log).read().splitlines() if os.path.exists(log) else []
+        return rc, calls
+    rc, calls = run(0, 0)
+    if rc != 0:
+        print(f"all steps pass, yet the script exits {rc}")
+    if "alembic upgrade head" not in calls:
+        print(f"alembic upgrade head never ran: {calls!r}")
+    elif "python -m app.core.schema_check" not in calls[calls.index("alembic upgrade head"):]:
+        print(f"the schema check did not run after the upgrade: {calls!r}")
+    rc, calls = run(1, 0)
+    if rc == 0:
+        print("a failed alembic upgrade head exits 0")
+    if any(c.startswith("python") for c in calls):
+        print(f"the schema check ran after a failed upgrade: {calls!r}")
+    rc, calls = run(0, 1)
+    if rc == 0:
+        print("a failed schema check exits 0")
 ' <<<"$render"
 
 check "migration Job: checks with the API's SCHEMA_VALIDATION_MODE" '
@@ -100,6 +136,16 @@ values = [e.get("value") for e in env if e["name"] == "RUN_STARTUP_MIGRATIONS"]
 if values != ["false", "true"]:
     print(f"RUN_STARTUP_MIGRATIONS values in order {values!r}, expected false then true")
 ' <<<"$(helm template benger . --set 'api.extraEnv[0].name=RUN_STARTUP_MIGRATIONS' --set-string 'api.extraEnv[0].value=true')"
+
+check "migration Job: follows a SCHEMA_VALIDATION_MODE set in api.extraEnv, which wins in the API pods" '
+job = find("Job", "benger-migrations")
+modes = [e.get("value") for e in job["spec"]["template"]["spec"]["containers"][0]["env"] if e["name"] == "SCHEMA_VALIDATION_MODE"]
+if modes != ["lenient"]:
+    print(f"SCHEMA_VALIDATION_MODE values {modes!r}, expected one lenient")
+api_modes = [e.get("value") for e in api_env() if e["name"] == "SCHEMA_VALIDATION_MODE"]
+if not api_modes or api_modes[-1] != "lenient":
+    print(f"the API pods end up with {api_modes!r}, the case expects lenient to win there")
+' <<<"$(helm template benger . --set 'api.extraEnv[0].name=SCHEMA_VALIDATION_MODE' --set 'api.extraEnv[0].value=lenient')"
 
 check "migrations.enabled=false: no Job, the API pods migrate themselves" '
 if find("Job", "benger-migrations") is not None:

@@ -15,18 +15,25 @@ on a single line in the form: CORE_API_VERSION = "<version>". The parser
 takes the first line that starts with the constant's name, so no line of
 this docstring may start with it either.
 
-What the version covers (core 2.140 on): the stable extension API, that is
-the ``benger_shared`` package (its explicit exports and the schema modules
-it re-exports, recorded in services/shared/benger_shared/surface.json), the
-hook keys in services/api/extensions.py HOOK_SPECS and the attributes the
-extension registry reads from an overlay. Bump it when one of those changes,
-rewrite the surface record (``python3 services/shared/benger_shared/surface.py
---write``) and log what changed in docs/core-api-changelog.md. Do not bump it
-when an overlay starts to import some other platform module: that is an
-internal of the platform, guarded by the pinned import lists
-(services/api/tests/contracts/overlay_imports*.json) and by the overlays'
-smoke tests, which the platform PR check requests for the PR head
-(.github/workflows/overlay-check.yml), not by a version.
+When to bump it: a change to the stable extension API, the
+``benger_shared`` package (its explicit exports and the schema modules it
+re-exports, recorded in services/shared/benger_shared/surface.json), always
+needs a bump, a rewritten surface record (``python3
+services/shared/benger_shared/surface.py --write``) and an entry in
+docs/core-api-changelog.md. Until the overlay smoke check is the gate, the
+rule from before 2.140 also still holds: bump it, and log it, whenever a
+platform symbol an overlay imports is added, renamed or removed, also
+outside ``benger_shared``.
+
+The overlay smoke check becomes the gate once the release repository has a
+handler for the platform PR check's dispatch
+(.github/workflows/overlay-check.yml) and "Overlay Smoke" is a required
+status on dev. From then on the version covers only the ``benger_shared``
+surface, the hook keys in services/api/extensions.py HOOK_SPECS and the
+attributes the extension registry reads from an overlay; an import of some
+other platform module is then an internal of the platform, guarded by the
+pinned import lists (services/api/tests/contracts/overlay_imports*.json) and
+by the overlays' smoke tests, not by a version.
 """
 
 import os

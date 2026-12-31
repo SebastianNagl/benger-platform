@@ -37,18 +37,23 @@ The contract and its version
 ``surface.json`` next to this file records it with the version it was last
 changed at; the api and workers suites fail when ``_EXPORTS`` or the schema
 modules differ from it or when its version is not the current
-``CORE_API_VERSION``. To change the surface, bump ``CORE_API_VERSION``, log
-the change in docs/core-api-changelog.md and rewrite the record with
-``python3 services/shared/benger_shared/surface.py --write``, which refuses a
-changed surface without a new version. Removing or renaming a name, or
-changing what it does incompatibly, is a breaking change for every overlay.
+``CORE_API_VERSION``. A change to the surface always needs a bump: bump
+``CORE_API_VERSION``, log the change in docs/core-api-changelog.md and
+rewrite the record with ``python3 services/shared/benger_shared/surface.py
+--write``, which refuses a changed surface without a new version. Removing
+or renaming a name, or changing what it does incompatibly, is a breaking
+change for every overlay.
 
-An overlay import of anything outside this package is an internal of the
-platform: it can change in any platform PR without a version bump. The
-pinned import lists (services/api/tests/contracts/overlay_imports*.json)
-keep such names resolving, and the platform PR check
-(.github/workflows/overlay-check.yml) asks the release repository to run the
-overlays' smoke tests against the PR head.
+Overlay imports from outside this package are pinned in the import lists
+(services/api/tests/contracts/overlay_imports*.json), and the platform PR
+check (.github/workflows/overlay-check.yml) asks the release repository to
+run the overlays' smoke tests against the PR head. That check becomes the
+gate once the release repository's handler and the required "Overlay Smoke"
+status on dev are in place. Until then the earlier rule still holds: bump
+``CORE_API_VERSION`` whenever a platform symbol an overlay imports is added,
+renamed or removed, also outside this package, and log it. Once the check is
+the gate, an import from outside this package is an internal of the
+platform that can change without a version bump.
 """
 
 from __future__ import annotations

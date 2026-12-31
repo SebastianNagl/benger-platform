@@ -1,23 +1,29 @@
 # Core API changelog
 
 `CORE_API_VERSION` in `services/shared/core_version.py` is the contract
-version the platform exposes to extension packages (overlays). Since 2.140 it
-versions the stable extension API only: the `benger_shared` package (its
-explicit exports and the schema modules it re-exports, recorded in
-`services/shared/benger_shared/surface.json`), the hook keys of `HOOK_SPECS`
-and the attributes the extension registry reads from an overlay. Bump it when
-one of those changes, rewrite the surface record
+version the platform exposes to extension packages (overlays). A change to
+the stable extension API, the `benger_shared` package (its explicit exports
+and the schema modules it re-exports, recorded in
+`services/shared/benger_shared/surface.json`), always needs a bump, a
+rewritten surface record
 (`python3 services/shared/benger_shared/surface.py --write`, which refuses a
-changed surface under the old version) and add an entry here that names what
+changed surface under the old version) and an entry here that names what
 changed.
 
-An overlay import of any other platform module is an internal of the
-platform and needs no bump: the pinned import lists
+Until the overlay smoke check is the gate, the earlier rule also still
+holds: bump the version whenever a platform symbol an overlay imports is
+added, renamed or removed, also outside `benger_shared`, and log it here.
+The check becomes the gate once the release repository has a handler for
+the dispatch of the platform PR check (`.github/workflows/overlay-check.yml`),
+which runs the overlays' smoke tests against the PR head, and "Overlay
+Smoke" is a required status on dev. From then on the version covers only
+the `benger_shared` surface, the hook keys of `HOOK_SPECS` and the
+attributes the extension registry reads from an overlay. An overlay import
+of any other platform module is then an internal of the platform and needs
+no bump: the pinned import lists
 (`services/api/tests/contracts/overlay_imports*.json`) keep its names
-resolving, and the platform PR check (`.github/workflows/overlay-check.yml`)
-asks the release repository to run the overlays' smoke tests against the PR
-head, which catches what a change there breaks. Up to 2.139 the
-version was bumped for every symbol an overlay started to import, about
+resolving, and the smoke tests catch what a change there breaks. Up to 2.139
+the version was bumped for every symbol an overlay started to import, about
 1.5 times a day, which made it a commit counter rather than a contract.
 
 Overlays accept a range of core versions (for example every 2.x from a
@@ -3754,8 +3760,11 @@ event loop.
   dispatch, cache, object storage, encryption, feature flags and extension
   activation, the model provider resolver, display names and
   `AnnotationWriteRejected`; each name is marked as resolving in both images
-  or in the api image only. From this version on the version covers that
-  surface, the hook keys and the registry attributes only (see the top of
-  this page). Also: `project_models` imports `models` itself, so a process
+  or in the api image only. A change to that surface always needs a bump;
+  once the overlay smoke check is the gate (the release repository's
+  handler and the required "Overlay Smoke" status on dev), the version
+  covers only that surface, the hook keys and the registry attributes, and
+  until then a bump is still needed for every platform symbol an overlay
+  starts or stops importing (see the top of this page). Also: `project_models` imports `models` itself, so a process
   that imports only `project_models` no longer fails its first query with
   "expression 'User' failed to locate a name".

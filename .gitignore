@@ -222,6 +222,9 @@ targeted_fix.py
 # Unignore the legacy route manifest the API's startup check reads in
 # production (services/shared/legacy_overlay_routes.py)
 !services/shared/legacy_overlay_routes.json
+# Unignore the record of the stable extension API that CORE_API_VERSION
+# versions (services/shared/benger_shared/surface.py --write)
+!services/shared/benger_shared/surface.json
 # Unignore the frontend/API request contracts (e.g. the signup bodies the
 # signup forms send, checked by both the Jest and the API suites)
 !services/shared/contracts/*/*.json

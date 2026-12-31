@@ -70,11 +70,15 @@ spec:
           env:
             - name: BENGER_APP_VERSION
               value: {{ .Values.api.image.tag | default .Chart.AppVersion | quote }}
-            {{- /* The API's validation mode, so the check here is as strict as the API's own was. */}}
-            {{- range .Values.api.env }}
+            {{- /* The API pods' validation mode: api.env, then api.extraEnv, the last entry wins as in the Deployment. */}}
+            {{- $schemaMode := dict }}
+            {{- range concat (.Values.api.env | default list) (.Values.api.extraEnv | default list) }}
             {{- if eq .name "SCHEMA_VALIDATION_MODE" }}
-            - {{- toYaml . | nindent 14 }}
+            {{- $schemaMode = . }}
             {{- end }}
+            {{- end }}
+            {{- with $schemaMode }}
+            - {{- toYaml . | nindent 14 }}
             {{- end }}
             - name: DATABASE_URI
               valueFrom:
