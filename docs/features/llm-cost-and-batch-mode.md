@@ -101,8 +101,9 @@ connection is tried again on the next sweep. A job holds at most 2,000
 requests, 100 MB and an estimated 2,000,000 tokens (body bytes / 3 plus the
 output limit). A job OpenAI fails over the organization's enqueued-token
 limit (`token_limit_exceeded`) puts its calls back to waiting; they are
-submitted again after 30 minutes, doubling each time, and fail after five
-such tries. Anthropic reports a full queue as a rate limit on submission.
+submitted again after 30 minutes, doubling each time, in jobs whose token
+cap is halved with every such failure (down to one request per job), and
+fail after five such tries. Anthropic reports a full queue as a rate limit on submission.
 The waiting calls of a run that ended are canceled and its answers dropped,
 so a resumed or retried run asks for them again.
 Once a run has ended, its rows are dropped seven days after each call ended;

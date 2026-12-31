@@ -76,7 +76,10 @@ MAX_JOB_BYTES = 100 * 1024 * 1024
 #: Estimated tokens one job may hold (input estimated as body bytes / 3,
 #: which overcounts for English and German text, plus the request's output
 #: limit). OpenAI counts every job's tokens against the organization's
-#: enqueued-token limit per model and fails a job that exceeds it.
+#: enqueued-token limit per model and fails a job that exceeds it. A request
+#: that already failed for capacity ``n`` times goes to a job of at most
+#: ``MAX_JOB_TOKENS / 2**n`` tokens (:func:`_job_token_cap`), so each retry
+#: submits smaller jobs.
 MAX_JOB_TOKENS = 2_000_000
 
 #: A job the provider failed for its capacity (OpenAI ``token_limit_exceeded``)
@@ -389,22 +392,32 @@ RUNNING = {"evaluation": ("pending", "running"), "generation": ("pending", "runn
 WAITING = {"evaluation": ("paused",), "generation": ("paused",)}
 
 
-def _jobs(items: List[Tuple[str, int, int]]) -> Iterable[List[str]]:
-    """The ids of ``items`` (``(id, body size in bytes, estimated tokens)``)
-    cut into jobs below the request, size and token limits."""
+def _job_token_cap(capacity_retries: int) -> int:
+    """The estimated tokens a job holding a request may have, halved for
+    every capacity failure of the request."""
+    return MAX_JOB_TOKENS >> min(int(capacity_retries or 0), 62)
+
+
+def _jobs(items: List[Tuple[str, int, int, int]]) -> Iterable[List[str]]:
+    """The ids of ``items`` (``(id, body size in bytes, estimated tokens,
+    token cap)``) cut into jobs below the request and size limits and below
+    the smallest token cap of the requests in the job; a request alone
+    always makes a job."""
     job: List[str] = []
     size = tokens = 0
-    for row_id, row_size, row_tokens in items:
+    cap = MAX_JOB_TOKENS
+    for row_id, row_size, row_tokens, row_cap in items:
         if job and (
             len(job) >= MAX_REQUESTS_PER_JOB
             or size + row_size > MAX_JOB_BYTES
-            or tokens + row_tokens > MAX_JOB_TOKENS
+            or tokens + row_tokens > min(cap, row_cap)
         ):
             yield job
-            job, size, tokens = [], 0, 0
+            job, size, tokens, cap = [], 0, 0, MAX_JOB_TOKENS
         job.append(row_id)
         size += row_size
         tokens += row_tokens
+        cap = min(cap, row_cap)
     if job:
         yield job
 
@@ -485,6 +498,7 @@ def submit_pending(db) -> int:
             R.credential_fingerprint,
             R.model,
             R.credential,
+            R.capacity_retries,
             func.coalesce(func.octet_length(cast(R.body, Text)), 0),
             func.coalesce(
                 R.body["max_tokens"].astext.cast(Integer),
@@ -497,11 +511,14 @@ def submit_pending(db) -> int:
         .order_by(R.created_at)
         .all()
     )
-    groups: Dict[Tuple[str, str, str, str], List[Tuple[str, int, int]]] = defaultdict(list)
+    groups: Dict[Tuple[str, str, str, str], List[Tuple[str, int, int, int]]] = defaultdict(list)
     credentials: Dict[Tuple[str, str, str, str], Optional[str]] = {}
     statuses: Dict[Tuple[str, str], Optional[str]] = {}
     now = _now()
-    for row_id, run_kind, run_id, provider, endpoint, fingerprint, model, credential, size, output in pending:
+    for (
+        row_id, run_kind, run_id, provider, endpoint, fingerprint, model, credential, retries,
+        size, output,
+    ) in pending:
         run = (run_kind, run_id)
         if run not in statuses:
             statuses[run] = status = _run_accepts_work(db, *run)
@@ -523,7 +540,9 @@ def submit_pending(db) -> int:
         if statuses[run] not in RUNNING[run_kind]:
             continue
         group = (provider, endpoint, fingerprint, model)
-        groups[group].append((row_id, int(size), int(size) // 3 + int(output)))
+        groups[group].append(
+            (row_id, int(size), int(size) // 3 + int(output), _job_token_cap(retries))
+        )
         credentials.setdefault(group, credential)
     db.commit()
 

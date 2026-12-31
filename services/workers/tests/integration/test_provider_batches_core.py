@@ -170,13 +170,13 @@ def test_execution_mode_of(metadata, mode):
 
 def test_jobs_are_cut_at_the_request_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_REQUESTS_PER_JOB", 2)
-    items = [(f"r{i}", 10, 1) for i in range(5)]
+    items = [(f"r{i}", 10, 1, pb.MAX_JOB_TOKENS) for i in range(5)]
     assert list(pb._jobs(items)) == [["r0", "r1"], ["r2", "r3"], ["r4"]]
 
 
 def test_jobs_are_cut_at_the_size_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_JOB_BYTES", 100)
-    items = [("a", 60, 1), ("b", 40, 1), ("c", 1, 1), ("d", 150, 1)]
+    items = [(k, n, 1, pb.MAX_JOB_TOKENS) for k, n in [("a", 60), ("b", 40), ("c", 1), ("d", 150)]]
     assert list(pb._jobs(items)) == [["a", "b"], ["c"], ["d"]]
 
 
@@ -570,7 +570,7 @@ def test_purge_keeps_requests_that_ended_recently(db_conn, run_id):
 
 def test_jobs_are_cut_at_the_token_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_JOB_TOKENS", 100)
-    items = [("a", 3, 60), ("b", 3, 40), ("c", 3, 1), ("d", 3, 150)]
+    items = [(k, 3, n, 100) for k, n in [("a", 60), ("b", 40), ("c", 1), ("d", 150)]]
     assert list(pb._jobs(items)) == [["a", "b"], ["c"], ["d"]]
 
 
@@ -750,3 +750,83 @@ def test_a_resumed_run_asks_again_for_the_calls_its_end_dropped(
     assert _run_execution(run_kind, rid, [("a", BODY), ("b", other)]) == ["pending", "pending"]
     statuses = sorted(r.status for r in _rows(db_conn, rid))
     assert statuses == ["canceled", "pending", "pending", "succeeded"]
+
+
+def test_a_job_takes_the_smallest_token_cap_of_its_requests():
+    """A retried request (cap 100) never shares a job larger than its cap,
+    whatever the caps of the requests around it."""
+    items = [("a", 1, 60, 1000), ("b", 1, 60, 100), ("c", 1, 30, 1000), ("d", 1, 30, 1000)]
+    assert list(pb._jobs(items)) == [["a"], ["b", "c"], ["d"]]
+
+
+def test_the_token_cap_halves_with_every_capacity_failure(monkeypatch):
+    monkeypatch.setattr(pb, "MAX_JOB_TOKENS", 4000)
+    assert [pb._job_token_cap(n) for n in range(4)] == [4000, 2000, 1000, 500]
+
+
+class _OrgLimitFake(_CountingFake):
+    """OpenAI with an enqueued-token limit: a job whose requests ask for
+    more than ``limit`` output tokens in total fails with
+    ``token_limit_exceeded``, a smaller one completes with an answer for
+    every request."""
+
+    def __init__(self, limit):
+        super().__init__()
+        self.limit = limit
+        self.files.content = self._content
+
+    def _tokens(self, job_id):
+        requests = dict(self.jobs)[job_id]
+        return sum(line["body"]["max_tokens"] for line in requests)
+
+    def _retrieve(self, batch_id):
+        if self._tokens(batch_id) > self.limit:
+            return types.SimpleNamespace(
+                status="failed", output_file_id=None, error_file_id=None,
+                errors=types.SimpleNamespace(data=[types.SimpleNamespace(
+                    code="token_limit_exceeded", message="Enqueued token limit reached")]),
+            )
+        return types.SimpleNamespace(
+            status="completed", output_file_id=f"out:{batch_id}", error_file_id=None)
+
+    def _content(self, file_id):
+        lines = [
+            {"custom_id": line["custom_id"], "response": {"status_code": 200, "body": {
+                "choices": [{"message": {"content": "ok"}}]}}}
+            for line in dict(self.jobs)[file_id[len("out:"):]]
+        ]
+        return types.SimpleNamespace(text="\n".join(json.dumps(x) for x in lines))
+
+
+def test_a_job_over_the_org_token_limit_succeeds_in_smaller_jobs(
+    db_conn, running_run, monkeypatch
+):
+    """Four calls asking for 1,000 output tokens each against an org limit
+    of 2,500: the first job (all four) fails, the retry submits jobs of at
+    most half the cap and every call gets its answer."""
+    fake = _OrgLimitFake(limit=2500)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    monkeypatch.setattr(pb, "MAX_JOB_TOKENS", 5000)
+    body = {"model": "gpt-4o", "max_tokens": 1000, "messages": []}
+    with pb.batch_scope("evaluation", running_run.id, "gen:1", {"task": "t", "kwargs": {}}):
+        for label in "abcd":
+            with pb.call_label(label):
+                with pytest.raises(pb.BatchPending):
+                    pb.batch_call("openai", pb.OPENAI_CHAT, body, KEY)
+    db = SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 4
+        assert pb.poll_submitted(db) == 0
+        assert {r.status for r in _rows(db_conn, running_run.id)} == {"pending"}
+        for row in _rows(db_conn, running_run.id):
+            row.submit_after = pb._now() - timedelta(seconds=1)
+        db_conn.commit()
+        assert pb.submit_pending(db) == 4
+        assert pb.poll_submitted(db) == 4
+    finally:
+        db.close()
+        fake.cleanup(db_conn)
+    assert [len(requests) for _, requests in fake.jobs] == [4, 2, 2]
+    rows = _rows(db_conn, running_run.id)
+    assert [r.status for r in rows] == ["succeeded"] * 4
+    assert all(r.result["choices"][0]["message"]["content"] == "ok" for r in rows)
