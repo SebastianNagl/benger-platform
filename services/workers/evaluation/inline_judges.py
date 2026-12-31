@@ -54,7 +54,8 @@ run as its error wrapper, with ``requested`` the number of runs asked for.
 ``metric_parameters.aggregated_runs`` sets the number (1 by default, at most
 :data:`MAX_AGGREGATED_RUNS`); a ``compute`` that takes ``run_index``
 receives the run's index (0, 1, ...), so it can draw each run with its own
-seed. The aggregate's ``_call_metadata`` is what the row meters, so it must
+seed, and one that takes ``max_output_tokens`` the judge model's recorded
+output limit (``ml_evaluation.judge_calls.judge_for`` takes it too). The aggregate's ``_call_metadata`` is what the row meters, so it must
 cover every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
 without ``aggregate`` keeps one ``compute`` per row and its own
 ``evaluate_single``.
@@ -234,6 +235,9 @@ def inline_judge_row(
     extra: Dict[str, Any] = {}
     if task_rubric is not None and accepts_keyword(judge.compute, "task_rubric"):
         extra["task_rubric"] = task_rubric
+    if accepts_keyword(judge.compute, "max_output_tokens"):
+        # The model's recorded output limit: the ceiling of a raised budget.
+        extra["max_output_tokens"] = getattr(evaluator, "max_output_tokens", None)
     result = compute_judgment(
         judge,
         runs=aggregated_runs(judge, metric_params),

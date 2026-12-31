@@ -86,6 +86,25 @@ class TestStructuredCall:
         assert budgets == [800, 1600]
         assert ledger.calls[0]["error_type"] == "truncated"
 
+    def test_a_refused_raised_budget_is_asked_with_the_stated_limit(self):
+        refused = {"success": False, "error": "max_tokens is too large: 1600 > 1200", "usage": {},
+                   "metadata": {"error_type": "invalid_request", "retryable": False}}
+        judge = _judge(_ok('{"decis', finish="length"), refused, _ok({"decisions": {}}))
+        judge.max_output_tokens = 1500
+        assert structured_call(judge, system="S", user="U", schema=SCHEMA, role="pass1",
+                               ledger=CallLedger()) == {"decisions": {}}
+        budgets = [c.kwargs["max_tokens"] for c in judge.ai_service.generate_structured.call_args_list]
+        # Doubled within the recorded limit, then the provider's stated limit.
+        assert budgets == [800, 1500, 1200]
+
+    def test_a_refused_budget_without_a_usable_limit_fails(self):
+        refused = {"success": False, "error": "max_tokens is too large", "usage": {},
+                   "metadata": {"error_type": "invalid_request"}}
+        judge = _judge(_ok('{"decis', finish="length"), refused, _ok({"decisions": {}}))
+        assert structured_call(judge, system="S", user="U", schema=SCHEMA, role="pass1",
+                               ledger=CallLedger()) is None
+        assert judge.ai_service.generate_structured.call_count == 2
+
     def test_an_answer_that_is_no_object_is_asked_once_more(self):
         judge = _judge(_ok("kein JSON"), _ok("immer noch keins"), _ok({"decisions": {}}))
         ledger = CallLedger()
@@ -176,6 +195,21 @@ class TestBinarySheetJudgment:
         assert "BOGEN DER ROUTE" in prompt
         # The caller's evaluator is not rebound.
         assert (evaluator.checklist, evaluator.custom_criteria) == before
+
+    def test_every_attempt_of_a_retried_pass_is_metered(self):
+        cut = _ok('{"scores": {"s01_sicherheit": {"anforderungen": {', cost=0.003, finish="length")
+        cut["metadata"]["truncated"] = True
+        evaluator = _judge(cut, _ok(_binary_answer(Q_DAMAGE), cost=0.006))
+        ledger = CallLedger()
+        result = binary_sheet_judgment(
+            evaluator, checklist_spec=_spec(), rendered_text="B", context="SV", ground_truth="ML",
+            prediction=ANSWER, ledger=ledger,
+        )
+        assert result["total_score"] == 4.0
+        assert evaluator.ai_service.generate_structured.call_count == 2
+        entry = ledger.calls[0]
+        assert entry["input_tokens"] == 200 and entry["output_tokens"] == 40
+        assert entry["cost_usd"] == 0.009
 
     def test_an_unscorable_spec_sends_no_call(self):
         evaluator = _judge(_ok(_binary_answer(Q_DAMAGE)))

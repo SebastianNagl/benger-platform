@@ -411,7 +411,7 @@ def _persist_config_job(
                     org_billing_authorized=org_billing_authorized,
                     task_rubric=extra.get("task_rubric"),
                 )
-                _hold_written_row(db, record_id, submit_config)
+                # evaluate_inline_judge_single held the row when it wrote it.
                 return outcome
             outcome = inline_judge.evaluate_single(
                 db=db,

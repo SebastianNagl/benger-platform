@@ -2325,6 +2325,15 @@ class LLMJudgeEvaluator(BaseEvaluator):
             total = usage.get("total_tokens")
             if not isinstance(total, (int, float)) or isinstance(total, bool):
                 total = sum(numbers.values()) if numbers else None
+            # Cost and cache counts too, where a response reports them, so
+            # a retried call meters every paid attempt (judge_calls).
+            cost = ((response or {}).get("metadata") or {}).get("cost_usd")
+            if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                usage_all["cost_usd"] = round(usage_all.get("cost_usd", 0) + cost, 8)
+            for key in ("cached_input_tokens", "cache_write_input_tokens"):
+                value = usage.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    usage_all[key] = usage_all.get(key, 0) + int(value)
             if not numbers and total is None:
                 usage_all["attempts_without_usage"] += 1
                 return

@@ -12,15 +12,18 @@ judge (``evaluation/inline_judges.py``) gets one from the settings its
 
 - :func:`judge_for`: a judge from an inline judge's ``compute`` settings
   (``ai_service``, ``judge_model``, ``temperature``, ``max_tokens``,
-  ``thinking_budget``, ``reasoning_effort``) and a seed; an inline judge
+  ``thinking_budget``, ``reasoning_effort``, and ``max_output_tokens``, the
+  model's recorded output limit, which a ``compute`` that takes it
+  receives) and a seed; an inline judge
   run several times (``aggregated_runs``) gets its ``run_index`` and may add
   it to the seed so the runs are independent draws.
 
 - :func:`structured_call`: one call with a strict JSON schema and the
   evaluator's system/sampling settings. A rate limit or timeout is retried
   with the evaluator's backoff, an answer cut off at the output budget gets
-  one more attempt with twice the budget, and an answer that is no JSON
-  object is asked once more. Returns the parsed object, or None when every
+  one more attempt with twice the budget (at most the model's output limit),
+  a refusal of that raised budget one more with the limit the provider
+  states, and an answer that is no JSON object is asked once more. Returns the parsed object, or None when every
   attempt failed (the ledger says why).
 - :func:`binary_sheet_judgment`: today's binary requirement judge
   (``configure_checklist(spec, "binary", "branch", "declared")``) on a sheet
@@ -163,6 +166,7 @@ def structured_call(
 
     max_tokens = evaluator.max_tokens
     escalated = False
+    cut_budget: Optional[int] = None
     reparsed = False
     attempts = max(1, int(getattr(evaluator, "max_retries", 3) or 3))
     attempt = 0
@@ -190,8 +194,23 @@ def structured_call(
         meta = call_metadata(response)
         if not response.get("success"):
             error_type = meta.get("error_type")
+            refusal = str(response.get("error") or "")
             final = (response.get("metadata") or {}).get("retryable") is False
             ledger.record(role, meta, ok=False, attempt=attempt, error=response.get("error"))
+            if cut_budget is not None and lje._BUDGET_REFUSAL.search(refusal):
+                # The raised budget after a cut-off answer was refused: ask
+                # once more with the limit the provider states, when that is
+                # above the budget that was cut (as the platform judge does).
+                stated = lje.stated_budget_limit(refusal)
+                limit = getattr(evaluator, "max_output_tokens", None)
+                if stated is not None and limit:
+                    stated = min(stated, limit)
+                if stated is not None and cut_budget < stated < max_tokens:
+                    max_tokens = stated
+                    cut_budget = None
+                    attempts = max(attempts, attempt + 1)
+                    continue
+                return None
             if error_type in lje.JUDGE_RETRY_ERROR_TYPES and not final and attempt < attempts:
                 lje._sleep(lje._judge_retry_backoff(attempt - 1))
                 continue
@@ -202,6 +221,7 @@ def structured_call(
             raised = lje.escalated_judge_max_tokens(max_tokens, getattr(evaluator, "max_output_tokens", None))
             if not escalated and raised and raised != max_tokens:
                 escalated = True
+                cut_budget = max_tokens
                 max_tokens = raised
                 attempts = max(attempts, attempt + 1)
                 continue
@@ -271,7 +291,8 @@ def binary_sheet_judgment(
     meta = dict((result or {}).get("_call_metadata") or {})
     usage = meta.get("usage_all_attempts") or {}
     # The evaluator's own retries: meter every attempt, not only the last.
-    for key in ("input_tokens", "output_tokens", "total_tokens"):
+    for key in ("input_tokens", "output_tokens", "total_tokens", "cost_usd",
+                "cached_input_tokens", "cache_write_input_tokens"):
         if _number(usage.get(key)) is not None and usage.get("attempts"):
             meta[key] = usage[key]
     ok = bool(result) and not result.get("error")

@@ -204,6 +204,31 @@ class TestImmediateLane:
         assert row.metrics["llm_judge_graph"]["details"]["runs"] == {"requested": 3, "usable": 3}
         assert row.passed is True
 
+    def test_the_row_is_held_once(self):
+        judge = _RunJudge([0.2, 0.8, 0.6], metric="llm_judge_graph")
+        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
+        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")), \
+                patch("evaluation.orchestration._hold_written_row") as second_stamp, \
+                patch("evaluation.orchestration.held_on_submit", side_effect=lambda m, c: m) as stamp:
+            self._run(judge, {"aggregated_runs": 3}, MagicMock())
+        stamp.assert_called_once()
+        second_stamp.assert_not_called()
+
+    def test_the_output_limit_reaches_a_compute_that_takes_it(self):
+        seen = []
+
+        class Limited(_RunJudge):
+            def compute(self, *, max_output_tokens=None, run_index=0, **kwargs):
+                seen.append(max_output_tokens)
+                return {"score": 0.5}
+
+        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                              thinking_budget=None, reasoning_effort=None, max_output_tokens=32000)
+        inline_judge_row(Limited([0.5]), evaluator=evaluator, task_data={}, prediction="P",
+                         metric_params={"aggregated_runs": 2}, row={"id": "r1"})
+        assert seen == [32000, 32000]
+
     def test_no_key_for_the_judge_writes_the_auth_error_row(self):
         judge = _RunJudge([0.5], metric="llm_judge_graph")
         evaluator = MagicMock(ai_service=None)
