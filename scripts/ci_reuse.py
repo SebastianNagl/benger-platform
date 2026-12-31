@@ -49,6 +49,7 @@ REQUIRED_JOBS = (
     "Python Lint",
     "api-smoke tests",
     "workers-smoke tests",
+    "Backup Job",
 )
 #: The ci.yml job that records the tested tree on a PR into main.
 TREE_RECORDING_JOB = "Python Lint"

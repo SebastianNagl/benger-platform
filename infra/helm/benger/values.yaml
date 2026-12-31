@@ -798,19 +798,26 @@ migrations:
       memory: "512Mi"
       cpu: "500m"
 
-# Database backup configuration
-# Backups run as a K8s CronJob using pg_dump. Off by default; enable it for an
-# in-cluster logical dump in addition to whatever backs up the node itself.
+# Backup configuration
+# A K8s CronJob (templates/cronjob-backup.yaml) that dumps PostgreSQL and
+# archives the durable MinIO objects every night, optionally encrypted and
+# copied off the node. Off by default; enable it for an in-cluster logical
+# backup in addition to whatever backs up the node itself.
 backup:
   enabled: false
   # Cron schedule (default: daily at 02:00 UTC)
   schedule: "0 2 * * *"
+  # The image of infra/backup-image (pg_dump, age and mc), built and pushed by
+  # .github/workflows/build-backup-image.yml to exactly this tag. Pin the
+  # digest it prints in the deployment's values:
+  #   image: ghcr.io/sebastiannagl/benger-platform/backup:pg18-r1@sha256:<digest>
+  # Bump the tag (r2, ...) when infra/backup-image changes.
   # pg_dump version must be >= the running server's major version, otherwise
   # backups silently produce a 0-table dump (we caught this on 2026-04-28 after
   # the server move bumped the runtime binary to PG 18 while the chart still
-  # shipped postgres:15-alpine). Keep this in sync with the bitnami postgresql
-  # image's actual binary version, not the image tag.
-  image: "postgres:18-alpine"
+  # shipped postgres:15-alpine). Keep the image's postgres major in sync with
+  # the bitnami postgresql image's actual binary version, not the image tag.
+  image: "ghcr.io/sebastiannagl/benger-platform/backup:pg18-r1"
   # Host path on the node to store backups
   hostPath: "/opt/benger-backups"
   # Retention policy
@@ -829,19 +836,39 @@ backup:
     limits:
       memory: "512Mi"
       cpu: "500m"
-  # The backup pod stays root: the hostPath (/opt/benger-backups) and the dumps
-  # already on it are root-owned, the kubelet never applies fsGroup to a
-  # hostPath, and `apk add age` writes to root-owned image paths. The baseline
-  # container settings (no privilege escalation, ALL capabilities dropped,
-  # RuntimeDefault seccomp) still apply; root needs no capability for files it
-  # owns. Verified locally: `apk add --no-cache age` succeeds in
-  # postgres:18-alpine with --cap-drop ALL and no-new-privileges.
+  # The backup pod stays root: the hostPaths (/opt/benger-backups, the
+  # node-exporter textfile directory) and the dumps already on them are
+  # root-owned, and the kubelet never applies fsGroup to a hostPath. The
+  # baseline container settings (no privilege escalation, ALL capabilities
+  # dropped, RuntimeDefault seccomp) still apply; root needs no capability for
+  # files it owns.
   securityContext:
     pod:
       runAsNonRoot: false
       runAsUser: 0
       runAsGroup: 0
-  # Encrypt every dump with age before it touches the disk. Off by default so
+  # Object store backup: the bucket minio.bucket, minus excludePrefixes, as one
+  # tar.gz next to each dump (same date, retention, encryption and offsite
+  # upload). Only the expiring prefixes are excluded (they are the ones
+  # job-minio-init.yaml gives a lifecycle rule), so every durable prefix,
+  # including ones added later, is covered. Each entry is one top-level prefix
+  # ending in "/". Needs minio.enabled; skipped otherwise.
+  objectStorage:
+    enabled: true
+    excludePrefixes:
+      - exports/
+      - imports/
+      - temp/
+    # The bucket is copied to a scratch emptyDir before it is packed. Empty =
+    # minio.persistence.size, enough for a full bucket.
+    stagingSizeLimit: ""
+  # Freshness metric for alerting: on a run where every step passed, the job
+  # writes benger_backup_<namespace>.prom (last success timestamp, archive
+  # sizes, encrypted/offsite flags) into this node directory, which
+  # node-exporter's textfile collector reads. Empty = no metric.
+  metrics:
+    textfileDir: /var/lib/node_exporter/textfile
+  # Encrypt every archive with age before it touches the disk. Off by default so
   # the chart deploys without the Secret; once enabled, a missing Secret fails
   # the job with an explicit error and writes no backup. Create the key pair
   # OFF the node, keep the private key offline (password manager / two
@@ -857,7 +884,7 @@ backup:
     enabled: false
     secretName: benger-backup-encryption
     secretKey: recipient
-  # Upload each new (encrypted) dump to an S3 bucket that is NOT on this node.
+  # Upload each new (encrypted) archive to an S3 bucket that is NOT on this node.
   # Requires encryption.enabled (the chart refuses to render otherwise). Keys
   # land under <prefix>/{daily,weekly,monthly}/; prefix defaults to the
   # namespace. Retention on the remote side is the bucket's lifecycle rules,
@@ -871,7 +898,7 @@ backup:
   #     --from-literal=access-key=<key-id> \
   #     --from-literal=secret-key=<secret> \
   #     --from-literal=prefix=<optional, default the namespace>
-  # image: empty = the pinned mc image from minio.mcImage.
+  # image: empty = backup.image (any image with mc and a POSIX shell works).
   offsite:
     enabled: false
     secretName: benger-backup-offsite
