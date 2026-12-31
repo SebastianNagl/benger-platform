@@ -191,6 +191,6 @@ several times per answer:
 The application of approved penalties across runs, the student view of a
 graph grading, the one-pass fallback on the projection per campaign, the
 load test and the replay tool build on this storage, the selector and the
-aggregated runs and follow separately. The export and import of graph revisions follow too: until then
-an exported sheet imports without its graph (see
+aggregated runs and follow separately. The export and import of graph
+revisions follow too: until then an exported sheet imports without its graph (see
 [project-migration.md](../project-migration.md)).

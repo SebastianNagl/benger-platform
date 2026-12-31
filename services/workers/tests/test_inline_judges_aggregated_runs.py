@@ -52,7 +52,11 @@ class _RunJudge:
         self.aggregated = (list(results), requested)
         usable = [r["score"] for r in results if not r.get("error")]
         if len(usable) < 2:
-            return {"error": True, "error_message": "fewer than two usable runs", "error_type": "failed_runs"}
+            return {
+                "error": True,
+                "error_message": "fewer than two usable runs",
+                "error_type": "failed_runs",
+            }
         usable.sort()
         return {
             "score": usable[len(usable) // 2],
@@ -62,21 +66,50 @@ class _RunJudge:
 
     def build_row(self, *, result, error_message):
         if error_message:
-            return {"metrics": {self.metric: {"value": None, "error": error_message}}, "passed": False}
-        return {"metrics": {self.metric: {"value": result["score"], "details": result, "error": None}},
-                "passed": result["score"] >= 0.5}
+            return {
+                "metrics": {self.metric: {"value": None, "error": error_message}},
+                "passed": False,
+            }
+        return {
+            "metrics": {
+                self.metric: {
+                    "value": result["score"],
+                    "details": result,
+                    "error": None,
+                }
+            },
+            "passed": result["score"] >= 0.5,
+        }
 
 
 def _settings():
-    return dict(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                thinking_budget=None, reasoning_effort=None, task_data={}, prediction="P",
-                metric_params={})
+    return dict(
+        ai_service="svc",
+        judge_model="m",
+        temperature=0.0,
+        max_tokens=100,
+        thinking_budget=None,
+        reasoning_effort=None,
+        task_data={},
+        prediction="P",
+        metric_params={},
+    )
 
 
 class TestRunCount:
     @pytest.mark.parametrize(
         "value, runs",
-        [(None, 1), (3, 3), (1, 1), (0, 1), (-2, 1), (9, MAX_AGGREGATED_RUNS), ("3", 1), (True, 1), (2.0, 1)],
+        [
+            (None, 1),
+            (3, 3),
+            (1, 1),
+            (0, 1),
+            (-2, 1),
+            (9, MAX_AGGREGATED_RUNS),
+            ("3", 1),
+            (True, 1),
+            (2.0, 1),
+        ],
     )
     def test_the_configured_count_clamped(self, value, runs):
         params = {} if value is None else {"aggregated_runs": value}
@@ -96,7 +129,11 @@ class TestComputeJudgment:
         judge = _RunJudge([0.2, 0.8, 0.6])
         LABEL.set("jr-1|loesung")
         out = compute_judgment(judge, runs=3, **_settings())
-        assert sorted(judge.seen) == [(0, "jr-1|loesung", "P"), (1, "jr-1|loesung", "P"), (2, "jr-1|loesung", "P")]
+        assert sorted(judge.seen) == [
+            (0, "jr-1|loesung", "P"),
+            (1, "jr-1|loesung", "P"),
+            (2, "jr-1|loesung", "P"),
+        ]
         results, requested = judge.aggregated
         assert requested == 3
         # aggregate gets the results in run order.
@@ -108,7 +145,10 @@ class TestComputeJudgment:
         judge = _RunJudge([0.2, 0.8, 0.6], fail_index=1)
         out = compute_judgment(judge, runs=3, **_settings())
         results, _ = judge.aggregated
-        assert results[1]["error"] is True and "provider gone" in results[1]["error_message"]
+        assert (
+            results[1]["error"] is True
+            and "provider gone" in results[1]["error_message"]
+        )
         assert out["runs"] == {"requested": 3, "usable": 2}
 
     def test_two_failed_runs_of_three_leave_no_grade(self):
@@ -175,8 +215,19 @@ class TestComputeJudgment:
         seen = []
 
         class NoIndex(_RunJudge):
-            def compute(self, *, ai_service, judge_model, temperature, max_tokens, thinking_budget,
-                        reasoning_effort, task_data, prediction, metric_params):
+            def compute(
+                self,
+                *,
+                ai_service,
+                judge_model,
+                temperature,
+                max_tokens,
+                thinking_budget,
+                reasoning_effort,
+                task_data,
+                prediction,
+                metric_params
+            ):
                 seen.append(dict(locals()))
                 return {"score": 0.5}
 
@@ -186,10 +237,22 @@ class TestComputeJudgment:
 
 def test_the_bulk_row_stores_the_aggregate():
     judge = _RunJudge([0.2, 0.8, 0.6])
-    evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                          thinking_budget=None, reasoning_effort=None)
-    row = inline_judge_row(judge, evaluator=evaluator, task_data={}, prediction="P",
-                           metric_params={"aggregated_runs": 3}, row={"id": "r1"})
+    evaluator = MagicMock(
+        ai_service="svc",
+        judge_model="m",
+        temperature=0.0,
+        max_tokens=100,
+        thinking_budget=None,
+        reasoning_effort=None,
+    )
+    row = inline_judge_row(
+        judge,
+        evaluator=evaluator,
+        task_data={},
+        prediction="P",
+        metric_params={"aggregated_runs": 3},
+        row={"id": "r1"},
+    )
     assert row["metrics"]["m"]["value"] == 0.6
     assert row["metrics"]["m"]["details"]["runs"] == {"requested": 3, "usable": 3}
     assert row["passed"] is True and row["error_message"] is None
@@ -214,34 +277,67 @@ class TestImmediateLane:
             "evaluation.orchestration.resolve_inline_judge", return_value=judge
         ):
             return _run_immediate_config_job(
-                job=job, dispatch_eval_id="eval-1", project_id="proj-1", task_id="task-1",
-                annotation_id="ann-1", organization_id=None, user_id="user-1",
+                job=job,
+                dispatch_eval_id="eval-1",
+                project_id="proj-1",
+                task_id="task-1",
+                annotation_id="ann-1",
+                organization_id=None,
+                user_id="user-1",
                 task_data={"sachverhalt": "Fall"},
             )
 
     def test_an_aggregating_judge_is_run_by_the_platform(self):
         judge = _RunJudge([0.2, 0.8, 0.6], metric="llm_judge_graph")
-        judge.evaluate_single = MagicMock(side_effect=AssertionError("must not be called"))
-        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                              thinking_budget=None, reasoning_effort=None)
+        judge.evaluate_single = MagicMock(
+            side_effect=AssertionError("must not be called")
+        )
+        evaluator = MagicMock(
+            ai_service="svc",
+            judge_model="m",
+            temperature=0.0,
+            max_tokens=100,
+            thinking_budget=None,
+            reasoning_effort=None,
+        )
         db = MagicMock()
-        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+        with patch(
+            "evaluation.judge_evaluator.build_immediate_judge",
+            return_value=(evaluator, "openai"),
+        ):
             result = self._run(judge, {"aggregated_runs": 3}, db)
         assert result["status"] == "completed" and result["score"] == 0.6
         assert len(judge.seen) == 3
         [row] = [c.args[0] for c in db.add.call_args_list]
-        assert row.id == "rec-1" and row.evaluation_id == "eval-1" and row.judge_run_id == "jr-1"
+        assert (
+            row.id == "rec-1"
+            and row.evaluation_id == "eval-1"
+            and row.judge_run_id == "jr-1"
+        )
         assert row.evaluation_config_id == "cfg-1" and row.prediction == "answer text"
-        assert row.metrics["llm_judge_graph"]["details"]["runs"] == {"requested": 3, "usable": 3}
+        assert row.metrics["llm_judge_graph"]["details"]["runs"] == {
+            "requested": 3,
+            "usable": 3,
+        }
         assert row.passed is True
 
     def test_the_row_is_held_once(self):
         judge = _RunJudge([0.2, 0.8, 0.6], metric="llm_judge_graph")
-        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
-        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")), \
-                patch("evaluation.orchestration._hold_written_row") as second_stamp, \
-                patch("evaluation.orchestration.held_on_submit", side_effect=lambda m, c: m) as stamp:
+        evaluator = MagicMock(
+            ai_service="svc",
+            judge_model="m",
+            temperature=0.0,
+            max_tokens=100,
+            thinking_budget=None,
+            reasoning_effort=None,
+            max_output_tokens=None,
+        )
+        with patch(
+            "evaluation.judge_evaluator.build_immediate_judge",
+            return_value=(evaluator, "openai"),
+        ), patch("evaluation.orchestration._hold_written_row") as second_stamp, patch(
+            "evaluation.orchestration.held_on_submit", side_effect=lambda m, c: m
+        ) as stamp:
             self._run(judge, {"aggregated_runs": 3}, MagicMock())
         stamp.assert_called_once()
         second_stamp.assert_not_called()
@@ -254,10 +350,23 @@ class TestImmediateLane:
                 seen.append(max_output_tokens)
                 return {"score": 0.5}
 
-        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                              thinking_budget=None, reasoning_effort=None, max_output_tokens=32000)
-        inline_judge_row(Limited([0.5]), evaluator=evaluator, task_data={}, prediction="P",
-                         metric_params={"aggregated_runs": 2}, row={"id": "r1"})
+        evaluator = MagicMock(
+            ai_service="svc",
+            judge_model="m",
+            temperature=0.0,
+            max_tokens=100,
+            thinking_budget=None,
+            reasoning_effort=None,
+            max_output_tokens=32000,
+        )
+        inline_judge_row(
+            Limited([0.5]),
+            evaluator=evaluator,
+            task_data={},
+            prediction="P",
+            metric_params={"aggregated_runs": 2},
+            row={"id": "r1"},
+        )
         assert seen == [32000, 32000]
 
     def test_a_failed_aggregate_is_an_error_and_not_a_successful_grading(self):
@@ -271,16 +380,35 @@ class TestImmediateLane:
             return {"score": 0.2}
 
         judge.compute = flaky
-        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
-        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+        evaluator = MagicMock(
+            ai_service="svc",
+            judge_model="m",
+            temperature=0.0,
+            max_tokens=100,
+            thinking_budget=None,
+            reasoning_effort=None,
+            max_output_tokens=None,
+        )
+        with patch(
+            "evaluation.judge_evaluator.build_immediate_judge",
+            return_value=(evaluator, "openai"),
+        ):
             result = self._run(judge, {"aggregated_runs": 3}, MagicMock())
         assert result["status"] == "error"
         assert result["error"] == "fewer than two usable runs"
-        with patch.object(tasks_module, "_run_grading_finalize_hook") as finalize, \
-                patch.object(tasks_module, "_notify_immediate_grading_received") as notify:
+        with patch.object(
+            tasks_module, "_run_grading_finalize_hook"
+        ) as finalize, patch.object(
+            tasks_module, "_notify_immediate_grading_received"
+        ) as notify:
             tasks_module._settle_immediate_grading(
-                MagicMock(), "eval-1", [result], "proj-1", "task-1", "ann-1", graded=True
+                MagicMock(),
+                "eval-1",
+                [result],
+                "proj-1",
+                "task-1",
+                "ann-1",
+                graded=True,
             )
         finalize.assert_called_once_with("eval-1", False)
         notify.assert_not_called()
@@ -291,21 +419,42 @@ class TestImmediateLane:
                 return {"feedback": "well argued"}
 
             def build_row(self, *, result, error_message):
-                return {"metrics": {self.metric: {"value": None, "details": result, "error": None}},
-                        "passed": None}
+                return {
+                    "metrics": {
+                        self.metric: {"value": None, "details": result, "error": None}
+                    },
+                    "passed": None,
+                }
 
         judge = FeedbackOnly([0.5, 0.5, 0.5], metric="llm_judge_graph")
-        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
-                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None)
-        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+        evaluator = MagicMock(
+            ai_service="svc",
+            judge_model="m",
+            temperature=0.0,
+            max_tokens=100,
+            thinking_budget=None,
+            reasoning_effort=None,
+            max_output_tokens=None,
+        )
+        with patch(
+            "evaluation.judge_evaluator.build_immediate_judge",
+            return_value=(evaluator, "openai"),
+        ):
             result = self._run(judge, {"aggregated_runs": 3}, MagicMock())
-        assert result["status"] == "completed" and result["score"] is None and result["error"] is None
+        assert (
+            result["status"] == "completed"
+            and result["score"] is None
+            and result["error"] is None
+        )
 
     def test_no_key_for_the_judge_writes_the_auth_error_row(self):
         judge = _RunJudge([0.5], metric="llm_judge_graph")
         evaluator = MagicMock(ai_service=None)
         db = MagicMock()
-        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+        with patch(
+            "evaluation.judge_evaluator.build_immediate_judge",
+            return_value=(evaluator, "openai"),
+        ):
             self._run(judge, {"aggregated_runs": 3}, db)
         assert judge.seen == []
         [row] = [c.args[0] for c in db.add.call_args_list]
@@ -313,7 +462,11 @@ class TestImmediateLane:
 
     def test_a_judge_without_aggregate_keeps_its_own_lane(self):
         judge = MagicMock(spec=["compute", "build_row", "evaluate_single"])
-        judge.evaluate_single.return_value = {"status": "completed", "record_id": "rec-1", "score": None}
+        judge.evaluate_single.return_value = {
+            "status": "completed",
+            "record_id": "rec-1",
+            "score": None,
+        }
         db = MagicMock()
         assert self._run(judge, {"aggregated_runs": 3}, db)["status"] == "completed"
         judge.evaluate_single.assert_called_once()

@@ -3822,8 +3822,10 @@ event loop.
   worker module `ml_evaluation.judge_calls`: `judge_for` (a judge from an
   inline judge's `compute` settings), `structured_call` (one strict-JSON
   call with the judge's model, sampling settings, rate-limit and timeout
-  retries, one doubled budget after a cut-off answer and one more attempt
-  after an answer that is no JSON object), `binary_sheet_judgment` (today's
+  retries, one doubled budget after a cut-off answer, capped at the model's
+  output limit and retried once at the limit the provider states when it is
+  refused, and one more attempt after an answer that is no JSON object),
+  `binary_sheet_judgment` (today's
   binary requirement judge on a sheet given as its checklist spec and text,
   on a copy of the judge), `quote_verifier` (the evidence check over one
   answer) and `CallLedger` (every call of a judgment with role, usage, cost
@@ -3831,7 +3833,8 @@ event loop.
   (`evaluation/inline_judges.py`) may provide `aggregate(results, *,
   requested)`: the platform then runs `compute` `metric_parameters.aggregated_runs`
   times (1 to 5) on the same answer, concurrently and each in a copy of the
-  caller's context, passes `run_index` to a `compute` that takes it, and
+  caller's context, passes `run_index` and `max_output_tokens` (the judge
+  model's recorded output limit) to a `compute` that takes them, and
   stores one row from the aggregate, in the bulk cells and on submit alike
   (`evaluation.judge_evaluator.evaluate_inline_judge_single`, which also
   builds the judge through the extracted `build_immediate_judge`); a judge

@@ -71,9 +71,15 @@ class CallLedger:
     def __init__(self) -> None:
         self.calls: List[Dict[str, Any]] = []
 
-    def record(self, role: str, meta: Dict[str, Any], *, ok: bool, **extra: Any) -> None:
+    def record(
+        self, role: str, meta: Dict[str, Any], *, ok: bool, **extra: Any
+    ) -> None:
         """Add one call: ``meta`` is its ``judge_output.call_metadata``."""
-        entry = {"role": role, "ok": bool(ok), **{k: v for k, v in (meta or {}).items()}}
+        entry = {
+            "role": role,
+            "ok": bool(ok),
+            **{k: v for k, v in (meta or {}).items()},
+        }
         entry.update(extra)
         self.calls.append(entry)
 
@@ -178,25 +184,36 @@ def structured_call(
         if getattr(evaluator, "reasoning_effort", None):
             kwargs["reasoning_effort"] = evaluator.reasoning_effort
         try:
-            response = evaluator.ai_service.generate_structured(
-                prompt=user,
-                system_prompt=system,
-                model_name=evaluator.judge_model,
-                json_schema=schema,
-                max_tokens=max_tokens,
-                temperature=evaluator.temperature,
-                **kwargs,
-            ) or {}
+            response = (
+                evaluator.ai_service.generate_structured(
+                    prompt=user,
+                    system_prompt=system,
+                    model_name=evaluator.judge_model,
+                    json_schema=schema,
+                    max_tokens=max_tokens,
+                    temperature=evaluator.temperature,
+                    **kwargs,
+                )
+                or {}
+            )
         except Exception as exc:  # a provider bug must not escape the judgment
-            ledger.record(role, {}, ok=False, attempt=attempt, error_type="exception",
-                          error=f"{type(exc).__name__}: {exc}")
+            ledger.record(
+                role,
+                {},
+                ok=False,
+                attempt=attempt,
+                error_type="exception",
+                error=f"{type(exc).__name__}: {exc}",
+            )
             return None
         meta = call_metadata(response)
         if not response.get("success"):
             error_type = meta.get("error_type")
             refusal = str(response.get("error") or "")
             final = (response.get("metadata") or {}).get("retryable") is False
-            ledger.record(role, meta, ok=False, attempt=attempt, error=response.get("error"))
+            ledger.record(
+                role, meta, ok=False, attempt=attempt, error=response.get("error")
+            )
             if cut_budget is not None and lje._BUDGET_REFUSAL.search(refusal):
                 # The raised budget after a cut-off answer was refused: ask
                 # once more with the limit the provider states, when that is
@@ -211,14 +228,29 @@ def structured_call(
                     attempts = max(attempts, attempt + 1)
                     continue
                 return None
-            if error_type in lje.JUDGE_RETRY_ERROR_TYPES and not final and attempt < attempts:
+            if (
+                error_type in lje.JUDGE_RETRY_ERROR_TYPES
+                and not final
+                and attempt < attempts
+            ):
                 lje._sleep(lje._judge_retry_backoff(attempt - 1))
                 continue
             return None
-        if meta.get("truncated") or meta.get("finish_reason") in ("length", "max_tokens"):
-            ledger.record(role, meta, ok=False, attempt=attempt, error_type="truncated",
-                          max_tokens=max_tokens)
-            raised = lje.escalated_judge_max_tokens(max_tokens, getattr(evaluator, "max_output_tokens", None))
+        if meta.get("truncated") or meta.get("finish_reason") in (
+            "length",
+            "max_tokens",
+        ):
+            ledger.record(
+                role,
+                meta,
+                ok=False,
+                attempt=attempt,
+                error_type="truncated",
+                max_tokens=max_tokens,
+            )
+            raised = lje.escalated_judge_max_tokens(
+                max_tokens, getattr(evaluator, "max_output_tokens", None)
+            )
             if not escalated and raised and raised != max_tokens:
                 escalated = True
                 cut_budget = max_tokens
@@ -228,7 +260,9 @@ def structured_call(
             return None
         parsed = _parse_object(response.get("content"))
         if parsed is None:
-            ledger.record(role, meta, ok=False, attempt=attempt, error_type="unparseable")
+            ledger.record(
+                role, meta, ok=False, attempt=attempt, error_type="unparseable"
+            )
             if not reparsed:
                 reparsed = True
                 attempts = max(attempts, attempt + 1)
@@ -247,7 +281,11 @@ def quote_verifier(prediction: Any) -> Callable[[Any], bool]:
     index = EvidenceIndex(str(prediction or ""))
 
     def verify(quote: Any) -> bool:
-        return isinstance(quote, str) and bool(quote.strip()) and bool(verify_evidence(quote, index))
+        return (
+            isinstance(quote, str)
+            and bool(quote.strip())
+            and bool(verify_evidence(quote, index))
+        )
 
     return verify
 
@@ -277,11 +315,21 @@ def binary_sheet_judgment(
     try:
         judge.configure_checklist(checklist_spec, "binary", "branch", "declared")
     except Exception as exc:
-        logger.warning("binary sheet judgment: the spec cannot be scored (%s: %s)", type(exc).__name__, exc)
+        logger.warning(
+            "binary sheet judgment: the spec cannot be scored (%s: %s)",
+            type(exc).__name__,
+            exc,
+        )
         if ledger is not None:
-            ledger.record(role, {}, ok=False, error_type="checklist_spec", error=str(exc))
+            ledger.record(
+                role, {}, ok=False, error_type="checklist_spec", error=str(exc)
+            )
         return None
-    judge.rubric_binding = {"unit": "binary", "lane": "requirement", "spec_source": "given"}
+    judge.rubric_binding = {
+        "unit": "binary",
+        "lane": "requirement",
+        "spec_source": "given",
+    }
     result = judge._evaluate_multidim_single_call(
         context=context,
         ground_truth=ground_truth,
@@ -291,14 +339,24 @@ def binary_sheet_judgment(
     meta = dict((result or {}).get("_call_metadata") or {})
     usage = meta.get("usage_all_attempts") or {}
     # The evaluator's own retries: meter every attempt, not only the last.
-    for key in ("input_tokens", "output_tokens", "total_tokens", "cost_usd",
-                "cached_input_tokens", "cache_write_input_tokens"):
+    for key in (
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cost_usd",
+        "cached_input_tokens",
+        "cache_write_input_tokens",
+    ):
         if _number(usage.get(key)) is not None and usage.get("attempts"):
             meta[key] = usage[key]
     ok = bool(result) and not result.get("error")
     if ledger is not None:
-        ledger.record(role, {k: v for k, v in meta.items() if k not in ("judge_retries",)}, ok=ok,
-                      attempts=usage.get("attempts"))
+        ledger.record(
+            role,
+            {k: v for k, v in meta.items() if k not in ("judge_retries",)},
+            ok=ok,
+            attempts=usage.get("attempts"),
+        )
     return result if ok else None
 
 

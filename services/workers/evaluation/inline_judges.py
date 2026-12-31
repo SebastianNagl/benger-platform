@@ -74,7 +74,6 @@ from typing import Any, Dict, List, Optional
 # it from here too).
 from extension_registry import accepts_keyword
 
-
 #: ``metric_parameters`` key: how often an inline judge that aggregates runs
 #: on one answer (see the module doc).
 AGGREGATED_RUNS_PARAM = "aggregated_runs"
@@ -125,7 +124,9 @@ def compute_judgment(judge: Any, *, runs: int, **compute_kwargs: Any) -> Dict[st
         except Exception as exc:  # a run that raises is a failed run
             logging.getLogger(__name__).exception("inline judge run %s failed", index)
             return _failed_run(exc)
-        return result if isinstance(result, dict) else _failed_run(TypeError("no result"))
+        return (
+            result if isinstance(result, dict) else _failed_run(TypeError("no result"))
+        )
 
     if runs <= 1:
         results: List[Dict[str, Any]] = [one(0)]
@@ -134,10 +135,14 @@ def compute_judgment(judge: Any, *, runs: int, **compute_kwargs: Any) -> Dict[st
         # settings (the batch mode's call label) reach every run.
         # An exception in this waiting thread (the task's soft time limit)
         # leaves the pool without joining the runs still calling the provider.
-        pool = ThreadPoolExecutor(max_workers=runs, thread_name_prefix="inline-judge-run")
+        pool = ThreadPoolExecutor(
+            max_workers=runs, thread_name_prefix="inline-judge-run"
+        )
         finished = False
         try:
-            futures = [pool.submit(contextvars.copy_context().run, one, i) for i in range(runs)]
+            futures = [
+                pool.submit(contextvars.copy_context().run, one, i) for i in range(runs)
+            ]
             results = [f.result() for f in futures]
             finished = True
         finally:
