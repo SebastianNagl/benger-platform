@@ -232,26 +232,51 @@ class TestJudgePrefix:
 
 
 class TestDefaultJudgeTemplates:
-    def test_answer_comes_after_every_invariant_block(self):
-        from ml_evaluation import llm_judge_prompts as prompts
-        from ml_evaluation.llm_judge_evaluator import SINGLE_EVALUATION_PROMPT
+    """The default templates, rendered by the judge, put the answer after
+    the case, the reference, the criterion and the rubric, so the cache
+    prefix the judge sends holds all of them and no answer text."""
 
-        for template in (
-            SINGLE_EVALUATION_PROMPT,
-            prompts.TEXT_EVALUATION_PROMPT,
-            prompts.CHOICES_EVALUATION_PROMPT,
-            prompts.SPAN_EVALUATION_PROMPT,
-            prompts.NUMERIC_EVALUATION_PROMPT,
-        ):
-            answer = template.index("{prediction}")
-            for invariant in ("{context}", "{ground_truth}", "{criterion_name}", "{rubric}"):
-                assert template.index(invariant) < answer
-            assert answer < template.index("## Instructions")
+    REFERENCE = "Musterlösung: " + "Der Anspruch besteht aus § 433 BGB. " * 60
+    ANSWER = "Die Bearbeitung des Prüflings XYZ-4711"
 
-    def test_pairwise_puts_the_criterion_before_both_answers(self):
-        from ml_evaluation.llm_judge_evaluator import PAIRWISE_COMPARISON_PROMPT as t
+    @pytest.mark.parametrize("answer_type", ["text", "choices", "span_selection", "numeric"])
+    def test_answer_type_templates_cache_everything_before_the_answer(self, answer_type):
+        from ml_evaluation.llm_judge_prompts import get_criteria_for_type
 
-        assert t.index("{criterion_name}") < t.index("{response_a}") < t.index("{response_b}")
+        judge = _judge(max_retries=1, answer_type=answer_type)
+        judge.ai_service.generate.return_value = {
+            "success": True, "content": '{"score": 4, "justification": "gut"}',
+            "usage": {}, "metadata": {},
+        }
+        criterion = get_criteria_for_type(answer_type)[0]
+        judge._evaluate_single_criterion(
+            context=LONG_CASE, ground_truth=self.REFERENCE, prediction=self.ANSWER,
+            criterion=criterion,
+        )
+        call = judge.ai_service.generate.call_args.kwargs
+        prefix = call["cache_prefix"]
+        config = judge.all_criteria[criterion]
+        assert call["prompt"].startswith(prefix)
+        assert self.ANSWER not in prefix and self.ANSWER in call["prompt"]
+        assert LONG_CASE in prefix and self.REFERENCE in prefix
+        assert config["rubric"] in prefix
+
+    def test_pairwise_caches_everything_before_both_answers(self):
+        judge = _judge(max_retries=1)
+        judge.ai_service.generate.return_value = {
+            "success": True, "content": '{"preference": "A", "justification": "x"}',
+            "usage": {}, "metadata": {},
+        }
+        judge.evaluate_pairwise(
+            context=LONG_CASE, ground_truth=self.REFERENCE,
+            response_a="Antwort A 0815", response_b="Antwort B 4711", criterion="correctness",
+        )
+        call = judge.ai_service.generate.call_args.kwargs
+        prefix = call["cache_prefix"]
+        assert call["prompt"].startswith(prefix)
+        assert LONG_CASE in prefix and self.REFERENCE in prefix
+        assert judge.all_criteria["correctness"]["description"] in prefix
+        assert "Antwort A 0815" not in prefix and "Antwort B 4711" not in prefix
 
 
 class TestGenerationPrefix:

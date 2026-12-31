@@ -1724,13 +1724,23 @@ class LLMJudgeEvaluator(BaseEvaluator):
         """
         criterion_config = self.all_criteria.get(criterion, {})
 
-        prompt = PAIRWISE_COMPARISON_PROMPT.format(
-            context=context or "No additional context provided.",
-            ground_truth=ground_truth,
-            response_a=response_a,
-            response_b=response_b,
-            criterion_name=criterion_config.get("name", criterion),
-            criterion_description=criterion_config.get("description", ""),
+        template_vars = {
+            "context": context or "No additional context provided.",
+            "ground_truth": ground_truth,
+            "response_a": response_a,
+            "response_b": response_b,
+            "criterion_name": criterion_config.get("name", criterion),
+            "criterion_description": criterion_config.get("description", ""),
+        }
+        prompt = PAIRWISE_COMPARISON_PROMPT.format(**template_vars)
+        cache_kwargs = cache_prefix_kwargs(
+            "You are an expert evaluator. Respond only with valid JSON.",
+            invariant_prefix(
+                prompt,
+                PAIRWISE_COMPARISON_PROMPT.format(
+                    **sentinel_values(template_vars, [response_a, response_b])
+                ),
+            ),
         )
 
         for attempt in range(self.max_retries):
@@ -1751,6 +1761,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_kwargs,
                 )
 
                 if not response.get("success"):

@@ -43,9 +43,9 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import hashlib
-import io
 import json
 import logging
+import tempfile
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -74,7 +74,7 @@ ENDED_STATUSES = ("succeeded", "errored", "expired", "canceled")
 MAX_REQUESTS_PER_JOB = 2000
 MAX_JOB_BYTES = 100 * 1024 * 1024
 
-#: Ended runs keep their request rows this long (a resumed run reads them).
+#: How long the request rows of an ended run are kept after they ended.
 RETENTION = timedelta(days=7)
 
 
@@ -375,39 +375,66 @@ RUNNING = {"evaluation": ("pending", "running"), "generation": ("pending", "runn
 WAITING = {"evaluation": ("paused",), "generation": ("paused",)}
 
 
-def _jobs(rows: List[Any]) -> Iterable[List[Any]]:
-    """``rows`` cut into jobs below the request and size limits."""
-    job: List[Any] = []
+def _jobs(items: List[Tuple[str, int]]) -> Iterable[List[str]]:
+    """The ids of ``items`` (``(id, body size in bytes)``) cut into jobs
+    below the request and size limits."""
+    job: List[str] = []
     size = 0
-    for row in rows:
-        row_size = len(json.dumps(row.body or {}, ensure_ascii=False).encode("utf-8"))
+    for row_id, row_size in items:
         if job and (len(job) >= MAX_REQUESTS_PER_JOB or size + row_size > MAX_JOB_BYTES):
             yield job
             job, size = [], 0
-        job.append(row)
+        job.append(row_id)
         size += row_size
     if job:
         yield job
 
 
-def _submit_job(provider: str, endpoint: str, api_key: str, rows: List[Any]) -> Tuple[str, Optional[str]]:
-    """Submit ``rows`` as one job; ``(batch id, input file id)``."""
+def _is_terminal(exc: BaseException) -> bool:
+    """Whether the provider refused for good (a rejected key, a missing
+    permission, an invalid request, an unknown resource): an HTTP 4xx other
+    than 408, 409 and 429. A rate limit, a server error or a lost connection
+    is tried again on the next sweep."""
+    from ai_services.base_service import RETRYABLE_HTTP_STATUSES, _http_status
+
+    status = _http_status(exc)
+    return status is not None and status < 500 and status not in RETRYABLE_HTTP_STATUSES
+
+
+def _fail_requests(db, ids: Iterable[str], message: str) -> None:
+    """End the requests ``ids`` without an answer: their cells fail like a
+    failed live call."""
+    from models import ProviderBatchRequest as R
+
+    db.query(R).filter(R.id.in_(list(ids))).update(
+        {
+            R.status: "errored",
+            R.error: message,
+            R.completed_at: _now(),
+            R.credential: None,
+            R.body: None,
+        },
+        synchronize_session=False,
+    )
+
+
+def _submit_job(
+    provider: str, endpoint: str, api_key: str, requests: Iterable[Tuple[str, Dict[str, Any]]]
+) -> Tuple[str, Optional[str]]:
+    """Submit ``requests`` (``(id, body)``) as one job; ``(batch id, input
+    file id)``."""
     client = _client(provider, api_key)
     if provider == "anthropic":
         job = client.messages.batches.create(
-            requests=[{"custom_id": row.id, "params": row.body} for row in rows]
+            requests=[{"custom_id": row_id, "params": body} for row_id, body in requests]
         )
         return job.id, None
-    lines = "\n".join(
-        json.dumps(
-            {"custom_id": row.id, "method": "POST", "url": endpoint, "body": row.body},
-            ensure_ascii=False,
-        )
-        for row in rows
-    )
-    upload = client.files.create(
-        file=("benger-batch.jsonl", io.BytesIO(lines.encode("utf-8"))), purpose="batch"
-    )
+    with tempfile.TemporaryFile() as jsonl:
+        for row_id, body in requests:
+            line = {"custom_id": row_id, "method": "POST", "url": endpoint, "body": body}
+            jsonl.write(json.dumps(line, ensure_ascii=False).encode("utf-8") + b"\n")
+        jsonl.seek(0)
+        upload = client.files.create(file=("benger-batch.jsonl", jsonl), purpose="batch")
     job = client.batches.create(
         input_file_id=upload.id, endpoint=endpoint, completion_window="24h"
     )
@@ -417,37 +444,76 @@ def _submit_job(provider: str, endpoint: str, api_key: str, rows: List[Any]) -> 
 def submit_pending(db) -> int:
     """Submit the pending requests of running runs, one job per provider,
     endpoint, key and model. Requests of ended runs are canceled; those of
-    paused runs wait."""
+    paused runs wait. A job the provider refuses for good (:func:`_is_terminal`)
+    or whose key cannot be read fails its requests."""
     from models import ProviderBatch, ProviderBatchRequest as R
+    from sqlalchemy import Text, cast, func
 
-    pending = db.query(R).filter(R.status == "pending").order_by(R.created_at).all()
-    groups: Dict[Tuple[str, str, str, str], List[Any]] = defaultdict(list)
+    pending = (
+        db.query(
+            R.id,
+            R.run_kind,
+            R.run_id,
+            R.provider,
+            R.endpoint,
+            R.credential_fingerprint,
+            R.model,
+            R.credential,
+            func.coalesce(func.octet_length(cast(R.body, Text)), 0),
+        )
+        .filter(R.status == "pending")
+        .order_by(R.created_at)
+        .all()
+    )
+    groups: Dict[Tuple[str, str, str, str], List[Tuple[str, int]]] = defaultdict(list)
+    credentials: Dict[Tuple[str, str, str, str], Optional[str]] = {}
     statuses: Dict[Tuple[str, str], Optional[str]] = {}
     now = _now()
-    for row in pending:
-        run = (row.run_kind, row.run_id)
+    for row_id, run_kind, run_id, provider, endpoint, fingerprint, model, credential, size in pending:
+        run = (run_kind, run_id)
         if run not in statuses:
-            statuses[run] = _run_accepts_work(db, *run)
-        status = statuses[run]
-        if status in WAITING[row.run_kind]:
+            statuses[run] = status = _run_accepts_work(db, *run)
+            if status not in RUNNING[run_kind] and status not in WAITING[run_kind]:
+                db.query(R).filter(
+                    R.run_kind == run_kind, R.run_id == run_id, R.status == "pending"
+                ).update(
+                    {
+                        R.status: "canceled",
+                        R.error: f"the run ended ({status}) before the request was submitted",
+                        R.completed_at: now,
+                        R.credential: None,
+                    },
+                    synchronize_session=False,
+                )
+        if statuses[run] not in RUNNING[run_kind]:
             continue
-        if status not in RUNNING[row.run_kind]:
-            row.status = "canceled"
-            row.error = f"the run ended ({status}) before the request was submitted"
-            row.completed_at = now
-            row.credential = None
-            continue
-        groups[(row.provider, row.endpoint, row.credential_fingerprint, row.model)].append(row)
+        group = (provider, endpoint, fingerprint, model)
+        groups[group].append((row_id, int(size)))
+        credentials.setdefault(group, credential)
     db.commit()
 
     submitted = 0
-    for (provider, endpoint, fingerprint, model), rows in groups.items():
-        api_key = _decrypt(rows[0].credential)
-        for job_rows in _jobs(rows):
+    for (provider, endpoint, fingerprint, model), items in groups.items():
+        credential = credentials[(provider, endpoint, fingerprint, model)]
+        api_key = _decrypt(credential)
+        for ids in _jobs(items):
+            if not api_key:
+                _fail_requests(db, ids, "the stored API key could not be read")
+                db.commit()
+                continue
+            requests = (
+                db.query(R.id, R.body).filter(R.id.in_(ids)).order_by(R.created_at).yield_per(100)
+            )
             try:
-                batch_id, input_file_id = _submit_job(provider, endpoint, api_key, job_rows)
+                batch_id, input_file_id = _submit_job(provider, endpoint, api_key, requests)
             except Exception as exc:  # noqa: BLE001 - one job must not stop the sweep
-                logger.warning("%s batch submission failed: %s", provider, exc)
+                db.rollback()
+                if _is_terminal(exc):
+                    logger.warning("%s batch submission refused: %s", provider, exc)
+                    _fail_requests(db, ids, f"the provider refused the batch job: {exc}")
+                    db.commit()
+                else:
+                    logger.warning("%s batch submission failed: %s", provider, exc)
                 continue
             db.add(
                 ProviderBatch(
@@ -456,21 +522,26 @@ def submit_pending(db) -> int:
                     endpoint=endpoint,
                     model=model,
                     status="submitted",
-                    credential=job_rows[0].credential,
+                    credential=credential,
                     credential_fingerprint=fingerprint,
-                    request_count=len(job_rows),
+                    request_count=len(ids),
                     input_file_id=input_file_id,
                     submitted_at=_now(),
                 )
             )
-            for row in job_rows:
-                row.status = "submitted"
-                row.batch_id = batch_id
-                row.submitted_at = _now()
-                row.credential = None
+            db.flush()
+            db.query(R).filter(R.id.in_(ids)).update(
+                {
+                    R.status: "submitted",
+                    R.batch_id: batch_id,
+                    R.submitted_at: _now(),
+                    R.credential: None,
+                },
+                synchronize_session=False,
+            )
             db.commit()
-            submitted += len(job_rows)
-            logger.info("Submitted %d %s requests as batch %s", len(job_rows), provider, batch_id)
+            submitted += len(ids)
+            logger.info("Submitted %d %s requests as batch %s", len(ids), provider, batch_id)
     return submitted
 
 
@@ -540,19 +611,29 @@ def _openai_results(client, batch) -> Tuple[bool, str, Dict[str, Tuple[str, Any,
 
 def poll_submitted(db) -> int:
     """Read the answers of the jobs that have ended; returns how many
-    requests got one."""
+    requests got one. A job the provider refuses to show for good
+    (:func:`_is_terminal`) or whose key cannot be read ends without
+    answers."""
     from models import ProviderBatch, ProviderBatchRequest as R
 
     ended = 0
     for batch in db.query(ProviderBatch).filter(ProviderBatch.status == "submitted").all():
         api_key = _decrypt(batch.credential)
-        try:
-            client = _client(batch.provider, api_key)
-            reader = _anthropic_results if batch.provider == "anthropic" else _openai_results
-            done, provider_status, results = reader(client, batch)
-        except Exception as exc:  # noqa: BLE001 - retried on the next sweep
-            logger.warning("%s batch %s could not be read: %s", batch.provider, batch.id, exc)
-            continue
+        if not api_key:
+            done, provider_status = True, "unreadable"
+            results = {"__job__": ("errored", None, "the stored API key could not be read")}
+        else:
+            try:
+                client = _client(batch.provider, api_key)
+                reader = _anthropic_results if batch.provider == "anthropic" else _openai_results
+                done, provider_status, results = reader(client, batch)
+            except Exception as exc:  # noqa: BLE001 - retried on the next sweep
+                if not _is_terminal(exc):
+                    logger.warning("%s batch %s could not be read: %s", batch.provider, batch.id, exc)
+                    continue
+                logger.warning("%s batch %s was refused: %s", batch.provider, batch.id, exc)
+                done, provider_status = True, "refused"
+                results = {"__job__": ("errored", None, f"the provider refused the batch job: {exc}")}
         batch.provider_status = provider_status
         batch.checked_at = _now()
         if not done:
@@ -675,21 +756,29 @@ def redispatch_ended(db, send_task: Callable[..., Any]) -> int:
 
 
 def purge(db, now: Optional[datetime] = None) -> int:
-    """Delete the request rows and ended jobs older than :data:`RETENTION`."""
+    """Delete the request rows of ended runs that ended (were answered,
+    failed, canceled or settled) more than :data:`RETENTION` ago, and the
+    ended jobs no row refers to any more. A running or paused run keeps all
+    of its rows."""
     from models import ProviderBatch, ProviderBatchRequest as R
-    from sqlalchemy import or_
+    from sqlalchemy import exists, func
 
     cutoff = (now or _now()) - RETENTION
-    count = (
-        db.query(R)
-        .filter(
-            R.created_at < cutoff,
-            or_(R.settled_at.isnot(None), R.status.in_(ENDED_STATUSES)),
+    ended_before = func.coalesce(R.settled_at, R.completed_at) < cutoff
+    count = 0
+    for run_kind, run_id in db.query(R.run_kind, R.run_id).filter(ended_before).distinct().all():
+        status = _run_accepts_work(db, run_kind, run_id)
+        if status in RUNNING[run_kind] or status in WAITING[run_kind]:
+            continue
+        count += (
+            db.query(R)
+            .filter(R.run_kind == run_kind, R.run_id == run_id, ended_before)
+            .delete(synchronize_session=False)
         )
-        .delete(synchronize_session=False)
-    )
     db.query(ProviderBatch).filter(
-        ProviderBatch.status == "ended", ProviderBatch.ended_at < cutoff
+        ProviderBatch.status == "ended",
+        ProviderBatch.ended_at < cutoff,
+        ~exists().where(R.batch_id == ProviderBatch.id),
     ).delete(synchronize_session=False)
     db.commit()
     return count

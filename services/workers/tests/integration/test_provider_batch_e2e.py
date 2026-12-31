@@ -54,7 +54,7 @@ class FakeOpenAIBatches:
         assert purpose == "batch"
         name, data = file
         file_id = f"file-{uuid.uuid4().hex[:8]}"
-        self.uploads[file_id] = [json.loads(line) for line in data.getvalue().decode().splitlines()]
+        self.uploads[file_id] = [json.loads(line) for line in data.read().decode().splitlines()]
         return types.SimpleNamespace(id=file_id)
 
     def _create(self, input_file_id, endpoint, completion_window):

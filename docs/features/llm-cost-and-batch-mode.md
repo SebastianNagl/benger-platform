@@ -93,4 +93,9 @@ and its resume reads them; a cancelled run's waiting calls are not
 submitted. Each answer records `execution_mode: "batch"` and
 `provider_batch_id` in its metadata. The API key a call would have used is
 stored encrypted with the request until the job is submitted, then on the
-job until it has ended. Rows are dropped seven days after their run ended.
+job until it has ended. A job the provider refuses for good (a revoked key,
+a missing permission, an invalid request, an unknown model or file) or whose
+stored key cannot be read fails its calls like a failed live call; a rate
+limit, a server error or a lost connection is tried again on the next sweep.
+Once a run has ended, its rows are dropped seven days after each call ended;
+a running or paused run keeps all of them.

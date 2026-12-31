@@ -169,8 +169,14 @@ def test_execution_mode_of(metadata, mode):
 
 def test_jobs_are_cut_at_the_request_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_REQUESTS_PER_JOB", 2)
-    rows = [types.SimpleNamespace(body={"n": i}) for i in range(5)]
-    assert [len(job) for job in pb._jobs(rows)] == [2, 2, 1]
+    items = [(f"r{i}", 10) for i in range(5)]
+    assert list(pb._jobs(items)) == [["r0", "r1"], ["r2", "r3"], ["r4"]]
+
+
+def test_jobs_are_cut_at_the_size_limit(monkeypatch):
+    monkeypatch.setattr(pb, "MAX_JOB_BYTES", 100)
+    items = [("a", 60), ("b", 40), ("c", 1), ("d", 150)]
+    assert list(pb._jobs(items)) == [["a", "b"], ["c"], ["d"]]
 
 
 class _AnthropicFake:
@@ -337,15 +343,219 @@ def test_a_failed_send_is_retried_by_the_next_sweep(db_conn, running_run):
     assert items[0]["kwargs"]["batch_round"] == 1
 
 
-def test_purge_drops_old_ended_requests(db_conn, run_id):
-    _call(run_id, BODY)
-    [row] = _rows(db_conn, run_id)
-    row.status = "succeeded"
-    row.created_at = pb._now() - pb.RETENTION - timedelta(hours=1)
+def _http_error(sdk, cls, status):
+    import httpx
+
+    request = httpx.Request("POST", "https://api.example/v1/batches")
+    if cls == "APIConnectionError":
+        return getattr(sdk, cls)(request=request)
+    response = httpx.Response(status, request=request, json={"error": {"message": "nope"}})
+    return getattr(sdk, cls)("refused by the provider", response=response, body=None)
+
+
+def _raising_client(provider, exc):
+    def _raise(*args, **kwargs):
+        raise exc
+
+    batches = types.SimpleNamespace(create=_raise, retrieve=_raise, results=_raise)
+    return types.SimpleNamespace(
+        messages=types.SimpleNamespace(batches=batches),
+        batches=batches,
+        files=types.SimpleNamespace(create=_raise, content=_raise),
+    )
+
+
+def _sdk(provider):
+    import anthropic
+    import openai
+
+    return anthropic if provider == "anthropic" else openai
+
+
+def _pending_call(run_id, provider, label=""):
+    endpoint = pb.ANTHROPIC_MESSAGES if provider == "anthropic" else pb.OPENAI_CHAT
+    with pb.batch_scope("evaluation", run_id, "gen:1", {"task": "t", "kwargs": {}}):
+        with pb.call_label(label):
+            with pytest.raises(pb.BatchPending):
+                pb.batch_call(provider, endpoint, BODY, KEY)
+
+
+TERMINAL = [
+    ("AuthenticationError", 401),
+    ("PermissionDeniedError", 403),
+    ("BadRequestError", 400),
+    ("NotFoundError", 404),
+]
+TRANSIENT = [
+    ("RateLimitError", 429),
+    ("InternalServerError", 500),
+    ("APIConnectionError", None),
+]
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("cls,status", TERMINAL)
+def test_a_submission_the_provider_refuses_fails_its_calls(
+    db_conn, running_run, monkeypatch, provider, cls, status
+):
+    """A revoked key or an invalid request ends the calls: the cell is sent
+    again and fails like a failed live call, and the key is dropped."""
+    exc = _http_error(_sdk(provider), cls, status)
+    monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
+    _pending_call(running_run.id, provider, label="jr|cfg")
+    db = SessionLocal()
+    sent = []
+    try:
+        assert pb.submit_pending(db) == 0
+        [row] = _rows(db_conn, running_run.id)
+        assert row.status == "errored" and row.credential is None and row.body is None
+        assert "refused by the provider" in row.error
+        assert pb.redispatch_ended(db, lambda *a: sent.append(a)) == 1
+    finally:
+        db.close()
+    assert len(sent) == 1
+    with pb.batch_scope("evaluation", running_run.id, "gen:1", {}):
+        with pb.call_label("jr|cfg"):
+            endpoint = pb.ANTHROPIC_MESSAGES if provider == "anthropic" else pb.OPENAI_CHAT
+            with pytest.raises(pb.BatchItemFailed, match="refused by the provider"):
+                pb.batch_call(provider, endpoint, BODY, KEY)
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("cls,status", TRANSIENT)
+def test_a_submission_that_fails_for_now_waits_for_the_next_sweep(
+    db_conn, running_run, monkeypatch, provider, cls, status
+):
+    exc = _http_error(_sdk(provider), cls, status)
+    monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
+    _pending_call(running_run.id, provider)
+    db = SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 0
+        assert pb.redispatch_ended(db, lambda *a: None) == 0
+    finally:
+        db.close()
+    [row] = _rows(db_conn, running_run.id)
+    assert row.status == "pending" and row.credential is not None and row.body == BODY
+
+
+def test_a_key_that_cannot_be_decrypted_fails_the_calls(db_conn, running_run, monkeypatch):
+    monkeypatch.setattr(pb, "_client", lambda p, key: pytest.fail("no call without a key"))
+    _pending_call(running_run.id, "openai")
+    [row] = _rows(db_conn, running_run.id)
+    row.credential = "bm90LWEtZmVybmV0LXRva2Vu"
     db_conn.commit()
     db = SessionLocal()
     try:
-        assert pb.purge(db) >= 1
+        assert pb.submit_pending(db) == 0
     finally:
         db.close()
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.error, row.credential) == (
+        "errored", "the stored API key could not be read", None
+    )
+
+
+def _submitted(db_conn, running_run, monkeypatch, provider):
+    """One call of ``running_run`` submitted as job ``job-1``."""
+    created = types.SimpleNamespace(id="job-1")
+    ok = types.SimpleNamespace(
+        messages=types.SimpleNamespace(batches=types.SimpleNamespace(create=lambda **kw: created)),
+        batches=types.SimpleNamespace(create=lambda **kw: created),
+        files=types.SimpleNamespace(create=lambda **kw: types.SimpleNamespace(id="file-1")),
+    )
+    monkeypatch.setattr(pb, "_client", lambda p, key: ok)
+    _pending_call(running_run.id, provider)
+    db = SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 1
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("cls,status", TERMINAL[:1] + TERMINAL[3:])
+def test_a_job_the_provider_refuses_to_show_ends_its_calls(
+    db_conn, running_run, monkeypatch, provider, cls, status
+):
+    _submitted(db_conn, running_run, monkeypatch, provider)
+    exc = _http_error(_sdk(provider), cls, status)
+    monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
+    db = SessionLocal()
+    try:
+        assert pb.poll_submitted(db) == 1
+    finally:
+        db.close()
+    [row] = _rows(db_conn, running_run.id)
+    assert row.status == "errored" and "refused by the provider" in row.error
+    batch = db_conn.get(ProviderBatch, "job-1")
+    assert batch.status == "ended" and batch.credential is None
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("cls,status", TRANSIENT)
+def test_a_job_that_cannot_be_read_for_now_is_read_later(
+    db_conn, running_run, monkeypatch, provider, cls, status
+):
+    _submitted(db_conn, running_run, monkeypatch, provider)
+    exc = _http_error(_sdk(provider), cls, status)
+    monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
+    db = SessionLocal()
+    try:
+        assert pb.poll_submitted(db) == 0
+    finally:
+        db.close()
+    [row] = _rows(db_conn, running_run.id)
+    assert row.status == "submitted"
+    batch = db_conn.get(ProviderBatch, "job-1")
+    assert batch.status == "submitted" and batch.credential is not None
+
+
+def _old_answer(db_conn, run_id, label=""):
+    _call(run_id, BODY, label=label)
+    row = [r for r in _rows(db_conn, run_id) if r.label == label][0]
+    old = pb._now() - pb.RETENTION - timedelta(hours=1)
+    row.status, row.result, row.created_at, row.completed_at = "succeeded", {}, old, old
+    db_conn.commit()
+
+
+def _purge():
+    db = SessionLocal()
+    try:
+        return pb.purge(db)
+    finally:
+        db.close()
+
+
+def test_purge_drops_old_requests_of_an_ended_run(db_conn, run_id):
+    _old_answer(db_conn, run_id)
+    assert _purge() >= 1
     assert _rows(db_conn, run_id) == []
+
+
+@pytest.mark.parametrize("status", ["paused", "running"])
+def test_purge_keeps_the_answers_of_a_paused_or_running_run(
+    db_conn, make_user, make_project, make_evaluation_run, status
+):
+    """A run paused for more than seven days still reads its answers when
+    it is resumed, instead of paying for them a second time."""
+    user = make_user()
+    run = make_evaluation_run(make_project(created_by=user.id).id, user.id, status=status)
+    try:
+        _old_answer(db_conn, run.id)
+        _purge()
+        [row] = _rows(db_conn, run.id)
+        assert row.status == "succeeded"
+    finally:
+        db_conn.query(ProviderBatchRequest).filter(ProviderBatchRequest.run_id == run.id).delete()
+        db_conn.commit()
+
+
+def test_purge_keeps_requests_that_ended_recently(db_conn, run_id):
+    _call(run_id, BODY)
+    [row] = _rows(db_conn, run_id)
+    row.status, row.completed_at = "succeeded", pb._now()
+    row.created_at = pb._now() - pb.RETENTION - timedelta(days=3)
+    db_conn.commit()
+    _purge()
+    assert len(_rows(db_conn, run_id)) == 1
