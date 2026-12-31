@@ -123,6 +123,14 @@ app.conf.beat_schedule = {
         "args": (),
         "kwargs": {},
     },
+    # Rows written before migration 210 still hold their texts inline; they
+    # move into content_blobs in the background (a no-op once none is left).
+    "move-inline-content-texts": {
+        "task": "tasks.move_inline_content_texts",
+        "schedule": crontab(minute="*/10"),
+        "args": (),
+        "kwargs": {},
+    },
     # Stored texts (content_blobs) no row references any more, e.g. after an
     # evaluation run or a task was deleted; purges queue the sweep themselves.
     "sweep-orphan-content-blobs": {

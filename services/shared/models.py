@@ -2384,6 +2384,13 @@ class Generation(Base):
             "run_index",
             unique=True,
         ),
+        # Rows still holding their case data inline (migration 210), the
+        # work list of the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[1][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[1][2]),
+        ),
     )
 
     id = Column(String, primary_key=True)
@@ -2618,6 +2625,15 @@ class TaskEvaluation(Base):
     """
 
     __tablename__ = "task_evaluations"
+    __table_args__ = (
+        # Rows still holding a text inline (migration 210), the work list of
+        # the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[0][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[0][2]),
+        ),
+    )
 
     id = Column(String, primary_key=True)
     evaluation_id = Column(
@@ -2671,8 +2687,10 @@ class TaskEvaluation(Base):
         nullable=True,
         index=True,
     )
-    _ground_truth_inline = Column("ground_truth", JSON, nullable=True)
-    _prediction_inline = Column("prediction", JSON, nullable=True)
+    # none_as_null: clearing an inline value must write SQL NULL, not JSON
+    # null, which the move trigger would store as the row's text.
+    _ground_truth_inline = Column("ground_truth", JSON(none_as_null=True), nullable=True)
+    _prediction_inline = Column("prediction", JSON(none_as_null=True), nullable=True)
     _ground_truth_text = column_property(
         content_blobs.text_expression(_ground_truth_inline, ground_truth_sha256)
     )

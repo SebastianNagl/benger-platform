@@ -114,3 +114,47 @@ def test_purge_runs_on_the_bulk_queue_and_ends_before_its_redelivery():
     task = app.tasks["tasks.purge_project"]
     assert task.soft_time_limit is not None and task.time_limit is not None
     assert task.soft_time_limit < task.time_limit < visibility_timeout
+
+
+def test_the_move_task_moves_inline_texts_on_a_fresh_session_within_its_budget(monkeypatch):
+    import content_blobs
+
+    session = _Session()
+    calls = []
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: session)
+    monkeypatch.setattr(
+        content_blobs,
+        "move_inline_texts",
+        lambda db, budget_seconds: calls.append((db, budget_seconds))
+        or {"task_evaluations": 4, "generations": 1},
+    )
+    assert tasks.move_inline_content_texts.run() == {
+        "moved": {"task_evaluations": 4, "generations": 1}
+    }
+    assert calls == [(session, tasks.MOVE_INLINE_TEXTS_BUDGET_SECONDS)] and session.closed
+    soft, _hard = celery_queues.time_limits_for("tasks.move_inline_content_texts")
+    assert celery_queues.queue_for("tasks.move_inline_content_texts") == celery_queues.MAINTENANCE
+    assert tasks.MOVE_INLINE_TEXTS_BUDGET_SECONDS < soft
+
+
+def test_a_failed_move_rolls_back_and_raises(monkeypatch):
+    import content_blobs
+
+    session = _Session()
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: session)
+
+    def _boom(db, budget_seconds):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(content_blobs, "move_inline_texts", _boom)
+    with pytest.raises(RuntimeError):
+        tasks.move_inline_content_texts.run()
+    assert session.rolled_back and session.closed
+
+
+def test_the_move_runs_every_ten_minutes_from_beat():
+    from worker_celery import app
+
+    entry = app.conf.beat_schedule["move-inline-content-texts"]
+    assert entry["task"] == "tasks.move_inline_content_texts"
+    assert entry["schedule"].minute == set(range(0, 60, 10))

@@ -33,8 +33,10 @@ Dual read during the rollout: the old inline columns stay (nullable) until
 the cleanup migration drops them, and a value still found there is read when
 the row has no reference yet. Migration 210 installs a trigger that moves any
 inline value a writer still sends (a worker of the previous release, a raw
-SQL script) into a blob, so after that migration's backfill no inline value is
-left. Raw SQL can read the texts with the functions of the same name in
+SQL script) into a blob; the rows written before it are moved in the
+background (:func:`move_inline_texts`, the beat task
+``tasks.move_inline_content_texts``), so the migration job stays short.
+Raw SQL can read the texts with the functions of the same name in
 functional notation (``ground_truth(te)``, ``prediction(te)``,
 ``case_data(g)``), which read the blob or the inline value. Once the columns
 are dropped, attribute notation (``te.ground_truth``) resolves to these
@@ -134,7 +136,8 @@ GENERATION_FIELDS: Tuple[ContentField, ...] = (ContentField("case_data", json_va
 #: The key of a blob is the SHA-256 of its body (migration 209's check).
 SHA_OF_BODY_CHECK = "sha256 = encode(sha256(convert_to(body, 'UTF8')), 'hex')"
 
-#: Database objects of migration 209 beside the tables, for a database built
+#: Database objects of migrations 209 and 210 beside the tables (the partial
+#: indexes are declared on the models), for a database built
 #: from the models (``models`` runs them after ``create_all``). A long-lived
 #: test database whose tables ``create_all`` skipped also gets the reference
 #: columns and loses the NOT NULL of the inline ones.
@@ -169,7 +172,136 @@ FOR EACH ROW EXECUTE FUNCTION content_blobs_immutable()
     "CREATE OR REPLACE FUNCTION case_data(generations) RETURNS text "
     "LANGUAGE sql STABLE AS $fn$ SELECT COALESCE((SELECT b.body "
     "FROM content_blobs b WHERE b.sha256 = $1.case_data_sha256), $1.case_data) $fn$",
+    # Migration 210: the inline values a writer still sends move into blobs.
+    """
+CREATE OR REPLACE FUNCTION content_blobs_put(content text) RETURNS varchar AS $fn$
+DECLARE
+    key varchar(64) := encode(sha256(convert_to(content, 'UTF8')), 'hex');
+BEGIN
+    FOR attempt IN 1..3 LOOP
+        INSERT INTO content_blobs (sha256, body) VALUES (key, content)
+        ON CONFLICT (sha256) DO NOTHING;
+        PERFORM 1 FROM content_blobs WHERE sha256 = key FOR KEY SHARE;
+        IF FOUND THEN
+            RETURN key;
+        END IF;
+    END LOOP;
+    -- Doubled: sa.DDL applies Python string formatting.
+    RAISE EXCEPTION 'content blob %% vanished while being written', key;
+END;
+$fn$ LANGUAGE plpgsql
+""",
+    """
+CREATE OR REPLACE FUNCTION task_evaluations_move_texts() RETURNS trigger AS $fn$
+BEGIN
+    IF NEW.ground_truth IS NOT NULL THEN
+        NEW.ground_truth_sha256 := content_blobs_put(CAST(NEW.ground_truth AS text));
+        NEW.ground_truth := NULL;
+    END IF;
+    IF NEW.prediction IS NOT NULL THEN
+        NEW.prediction_sha256 := content_blobs_put(CAST(NEW.prediction AS text));
+        NEW.prediction := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$fn$ LANGUAGE plpgsql
+""",
+    """
+CREATE OR REPLACE TRIGGER trg_task_evaluations_move_texts
+BEFORE INSERT OR UPDATE OF ground_truth, prediction ON task_evaluations
+FOR EACH ROW WHEN (NEW.ground_truth IS NOT NULL OR NEW.prediction IS NOT NULL)
+EXECUTE FUNCTION task_evaluations_move_texts()
+""",
+    """
+CREATE OR REPLACE FUNCTION generations_move_texts() RETURNS trigger AS $fn$
+BEGIN
+    IF NEW.case_data IS NOT NULL THEN
+        NEW.case_data_sha256 := content_blobs_put(NEW.case_data);
+        NEW.case_data := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$fn$ LANGUAGE plpgsql
+""",
+    """
+CREATE OR REPLACE TRIGGER trg_generations_move_texts
+BEFORE INSERT OR UPDATE OF case_data ON generations
+FOR EACH ROW WHEN (NEW.case_data IS NOT NULL)
+EXECUTE FUNCTION generations_move_texts()
+""",
 )
+
+#: Partial indexes of the rows that still hold an inline value (migration
+#: 210): the background move finds its work through them, and they are empty
+#: once it is done. ``(name, table, predicate)``.
+INLINE_INDEXES: Tuple[Tuple[str, str, str], ...] = (
+    (
+        "ix_task_evaluations_inline_texts",
+        "task_evaluations",
+        "ground_truth IS NOT NULL OR prediction IS NOT NULL",
+    ),
+    ("ix_generations_inline_texts", "generations", "case_data IS NOT NULL"),
+)
+
+#: Rows moved per statement by :func:`move_inline_texts`.
+MOVE_BATCH = 500
+
+
+def _move_sql(table: str, predicate: str, fields: Sequence[ContentField]) -> str:
+    sets = ",\n    ".join(
+        [
+            f"{f.sha_attr} = CASE WHEN t.{f.name} IS NOT NULL THEN "
+            f"content_blobs_put(CAST(t.{f.name} AS text)) ELSE t.{f.sha_attr} END"
+            for f in fields
+        ]
+        + [f"{f.name} = NULL" for f in fields]
+    )
+    return f"""
+WITH s AS (
+    SELECT id FROM {table} WHERE {predicate}
+     LIMIT :limit
+       FOR UPDATE SKIP LOCKED
+)
+UPDATE {table} t SET
+    {sets}
+FROM s
+WHERE t.id = s.id
+"""
+
+
+_MOVES = (
+    ("task_evaluations", INLINE_INDEXES[0][2], TASK_EVALUATION_FIELDS),
+    ("generations", INLINE_INDEXES[1][2], GENERATION_FIELDS),
+)
+
+
+def move_inline_texts(
+    session: Session, batch: int = MOVE_BATCH, budget_seconds: float = 300.0
+) -> Dict[str, int]:
+    """Move the texts rows still hold inline (written before migration 210,
+    or by a writer that bypassed the move trigger's columns) into blobs,
+    ``batch`` rows per transaction, until none is left or ``budget_seconds``
+    have passed. Returns the rows moved per table.
+
+    A row another transaction holds is skipped (``SKIP LOCKED``) and moved by
+    a later run. The update touches neither ``updated_at`` nor a column of
+    the metric-keys mirror: the row's content does not change."""
+    import time
+
+    from sqlalchemy import text
+
+    deadline = time.monotonic() + budget_seconds
+    moved: Dict[str, int] = {}
+    for table_name, predicate, fields in _MOVES:
+        statement = text(_move_sql(table_name, predicate, fields))
+        moved[table_name] = 0
+        while time.monotonic() < deadline:
+            count = session.execute(statement, {"limit": batch}).rowcount or 0
+            session.commit()
+            moved[table_name] += count
+            if count < batch:
+                break
+    return moved
 
 
 def text_expression(inline_column, sha_column):

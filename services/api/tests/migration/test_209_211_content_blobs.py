@@ -98,6 +98,15 @@ def _evaluations(conn):
     ).all()
 
 
+def _move(engine, **kwargs):
+    """The worker's background move (content_blobs.move_inline_texts)."""
+    import content_blobs
+    from sqlalchemy.orm import Session
+
+    with Session(bind=engine) as session:
+        return content_blobs.move_inline_texts(session, **kwargs)
+
+
 def _blob(conn, sha):
     return conn.execute(
         sa.text("SELECT body FROM content_blobs WHERE sha256 = :s"), {"s": sha}
@@ -111,13 +120,12 @@ def test_revisions_chain_after_208():
     assert script.get_revision(REVISIONS[211]).down_revision == REVISIONS[210]
 
 
-def test_backfill_moves_every_text_once_and_keeps_it_byte_for_byte(engine):
+def test_the_move_stores_every_text_once_and_keeps_it_byte_for_byte(engine):
     mig = migration(210)
     with engine.connect() as conn:
         _insert_rows(conn)
-        mig.install_triggers(conn)
-        assert mig.move(conn, "task_evaluations") == 3
-        assert mig.move(conn, "generations") == 2
+        mig.install(conn)
+        assert _move(engine) == {"task_evaluations": 3, "generations": 2}
 
         rows = _evaluations(conn)
         assert [(r.ground_truth, r.prediction) for r in rows] == [(None, None)] * 3
@@ -139,8 +147,8 @@ def test_the_key_is_the_sha256_of_the_body(engine):
     with engine.connect() as conn:
         _insert_rows(conn)
         mig = migration(210)
-        mig.install_triggers(conn)
-        mig.move(conn, "task_evaluations")
+        mig.install(conn)
+        _move(engine)
         for sha, body in conn.execute(sa.text("SELECT sha256, body FROM content_blobs")):
             assert sha == hashlib.sha256(body.encode("utf-8")).hexdigest()
 
@@ -155,9 +163,8 @@ def test_read_functions_return_the_value_wherever_it_is_stored(engine):
             )
         ).all()
         mig = migration(210)
-        mig.install_triggers(conn)
-        mig.move(conn, "task_evaluations")
-        mig.move(conn, "generations")
+        mig.install(conn)
+        _move(engine)
         after = conn.execute(
             sa.text(
                 "SELECT ground_truth(te)::text, prediction(te)::text FROM task_evaluations te "
@@ -183,7 +190,7 @@ def test_read_functions_return_the_value_wherever_it_is_stored(engine):
         ).scalar() == "r1"
 
 
-def test_small_batches_cover_every_row_and_a_rerun_is_a_no_op(engine):
+def test_small_batches_move_every_row_and_a_rerun_is_a_no_op(engine):
     mig = migration(210)
     with engine.connect() as conn:
         for i in range(300):
@@ -194,9 +201,9 @@ def test_small_batches_cover_every_row_and_a_rerun_is_a_no_op(engine):
                 ),
                 {"id": f"r{i:03d}", "gt": MUSTER, "p": json.dumps({"value": f"answer {i % 7}"})},
             )
-        mig.install_triggers(conn)
-        assert mig.move(conn, "task_evaluations", blocks=1) == 300
-        assert mig.move(conn, "task_evaluations", blocks=1) == 0
+        mig.install(conn)
+        assert _move(engine, batch=7) == {"task_evaluations": 300, "generations": 0}
+        assert _move(engine, batch=7) == {"task_evaluations": 0, "generations": 0}
         assert conn.execute(
             sa.text(
                 "SELECT count(*) FROM task_evaluations WHERE ground_truth IS NOT NULL "
@@ -214,8 +221,8 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
             migration(209).apply(conn)
             _insert_rows(conn)
             mig = migration(210)
-            mig.install_triggers(conn)
-            assert mig.move(conn, "task_evaluations") == 3
+            mig.install(conn)
+            assert _move(engine)["task_evaluations"] == 3
             values = conn.execute(
                 sa.text("SELECT prediction(te) FROM task_evaluations te ORDER BY id")
             ).scalars().all()
@@ -227,7 +234,7 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
 def test_the_trigger_moves_values_a_writer_still_sends_inline(engine):
     mig = migration(210)
     with engine.connect() as conn:
-        mig.install_triggers(conn)
+        mig.install(conn)
         conn.execute(
             sa.text(
                 "INSERT INTO task_evaluations (id, ground_truth, prediction) "
@@ -254,46 +261,26 @@ def test_the_trigger_moves_values_a_writer_still_sends_inline(engine):
         assert _blob(conn, row.ground_truth_sha256) == MUSTER
 
 
-def test_a_concurrent_write_is_not_overwritten_and_a_later_pass_moves_the_row(engine):
-    """A worker that rewrites a row's metrics while a batch has read it and
-    waits for the row lock keeps its write: the batch skips that row, and the
-    next pass moves its texts."""
+def test_a_row_another_transaction_holds_is_skipped_and_moved_later(engine):
+    """The move never waits for a row lock: a row a worker is writing is
+    left for the next run, and the worker's write is kept."""
     mig = migration(210)
     with engine.connect() as setup:
         _insert_rows(setup)
-        mig.install_triggers(setup)
-    fill = sa.text(mig._fill_sql("task_evaluations", mig._RANGE))
+        mig.install(setup)
 
-    with engine.connect() as worker, engine.connect() as batch, engine.connect() as observer:
-        batch_pid = batch.execute(sa.text("SELECT pg_backend_pid()")).scalar()
+    with engine.connect() as worker, engine.connect() as observer:
         worker.execute(sa.text("BEGIN"))
         worker.execute(
             sa.text("UPDATE task_evaluations SET metrics = '{\"score\": 1}' WHERE id = 'te0'")
         )
-        outcome = {}
-
-        def run_batch():
-            outcome["rows"] = batch.execute(fill, {"first": 0, "last": 1000}).rowcount
-
-        thread = threading.Thread(target=run_batch)
-        thread.start()
-        deadline = time.monotonic() + 10
-        while observer.execute(
-            sa.text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
-            {"pid": batch_pid},
-        ).scalar() != "Lock":
-            assert time.monotonic() < deadline, "the batch never waited for the row lock"
-            time.sleep(0.05)
+        assert _move(engine)["task_evaluations"] == 2
+        assert observer.execute(
+            sa.text("SELECT prediction::text FROM task_evaluations WHERE id = 'te0'")
+        ).scalar() == ANSWERS[0]
         worker.execute(sa.text("COMMIT"))
-        thread.join(timeout=10)
 
-        assert outcome == {"rows": 2}
-        raced = observer.execute(
-            sa.text("SELECT metrics, prediction::text FROM task_evaluations WHERE id = 'te0'")
-        ).one()
-        assert raced == ({"score": 1}, ANSWERS[0])
-
-        assert mig.move(observer, "task_evaluations") == 1
+        assert _move(engine)["task_evaluations"] == 1
         row = _evaluations(observer)[0]
         assert row.prediction is None and _blob(observer, row.prediction_sha256) == ANSWERS[0]
         assert observer.execute(
@@ -301,14 +288,41 @@ def test_a_concurrent_write_is_not_overwritten_and_a_later_pass_moves_the_row(en
         ).scalar() == {"score": 1}
 
 
+def test_the_migration_lists_the_rows_left_and_a_spent_budget_stops_the_move(engine):
+    mig = migration(210)
+    with engine.connect() as conn:
+        _insert_rows(conn)
+        mig.install(conn)
+        mig.install(conn)  # idempotent
+        indexes = conn.execute(
+            sa.text(
+                "SELECT c.relname, i.indisvalid FROM pg_index i "
+                "JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'ix_%_inline_texts' "
+                "ORDER BY 1"
+            )
+        ).all()
+        assert indexes == [
+            ("ix_generations_inline_texts", True),
+            ("ix_task_evaluations_inline_texts", True),
+        ]
+        assert _move(engine, budget_seconds=0) == {"task_evaluations": 0, "generations": 0}
+        assert _move(engine) == {"task_evaluations": 3, "generations": 2}
+        left = conn.execute(
+            sa.text(
+                "SELECT count(*) FROM task_evaluations "
+                "WHERE ground_truth IS NOT NULL OR prediction IS NOT NULL"
+            )
+        ).scalar()
+        assert left == 0
+
+
 def test_downgrade_puts_every_value_back_inline(engine):
     mig = migration(210)
     with engine.connect() as conn:
         _insert_rows(conn)
         before = _evaluations(conn)
-        mig.install_triggers(conn)
-        mig.move(conn, "task_evaluations")
-        mig.move(conn, "generations")
+        mig.install(conn)
+        _move(engine)
         mig.restore(conn, blocks=1)
 
         assert _evaluations(conn) == before
@@ -317,6 +331,9 @@ def test_downgrade_puts_every_value_back_inline(engine):
         ).all() == [(CASE, None), (CASE, None)]
         assert conn.execute(
             sa.text("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg_%_move_texts'")
+        ).scalar() == 0
+        assert conn.execute(
+            sa.text("SELECT count(*) FROM pg_class WHERE relname LIKE 'ix_%_inline_texts'")
         ).scalar() == 0
         migration(209).revert(conn)
         assert conn.execute(sa.text("SELECT to_regclass('content_blobs')")).scalar() is None
@@ -328,13 +345,12 @@ def test_downgrade_puts_every_value_back_inline(engine):
         ).scalar() == "NO"
 
 
-def test_209_indexes_the_references_and_validates_their_keys(engine):
+def test_211_indexes_the_references_and_validates_their_keys(engine):
     with engine.connect() as conn:
         _insert_rows(conn)
         mig = migration(210)
-        mig.install_triggers(conn)
-        mig.move(conn, "task_evaluations")
-        mig.move(conn, "generations")
+        mig.install(conn)
+        _move(engine)
         migration(211).build(conn)
         migration(211).build(conn)  # idempotent
         indexes = conn.execute(
@@ -385,8 +401,8 @@ def test_a_text_that_is_both_reference_and_answer_is_stored_once(engine):
             ),
             {"t": MUSTER},
         )
-        mig.install_triggers(conn)
-        assert mig.move(conn, "task_evaluations") == 1
+        mig.install(conn)
+        assert _move(engine)["task_evaluations"] == 1
         row = _evaluations(conn)[0]
         assert row.ground_truth_sha256 == row.prediction_sha256
         assert conn.execute(sa.text("SELECT body FROM content_blobs")).scalars().all() == [MUSTER]

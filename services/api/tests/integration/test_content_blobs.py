@@ -119,7 +119,10 @@ async def test_a_row_without_a_reference_reads_its_inline_value_until_it_is_writ
     owner = await _user(db)
     _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
     te = (await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == task_ids[0]))).scalar_one()
-    # A row as the previous release wrote it: the values inline, no reference.
+    # A row as it was before migration 210: the values inline, no reference
+    # (the move trigger would move them at once; off inside this test's
+    # transaction only).
+    await db.execute(text("ALTER TABLE task_evaluations DISABLE TRIGGER trg_task_evaluations_move_texts"))
     await db.execute(
         text(
             "UPDATE task_evaluations SET ground_truth = CAST(:gt AS json), "
@@ -141,18 +144,29 @@ async def test_a_row_without_a_reference_reads_its_inline_value_until_it_is_writ
         )
     ).scalar() == "inline answer"
 
+    await db.execute(text("ALTER TABLE task_evaluations ENABLE TRIGGER trg_task_evaluations_move_texts"))
     legacy.prediction = {"value": "graded again"}
     await db.commit()
     stored = (
         await db.execute(
-            text("SELECT ground_truth::text, prediction, prediction_sha256 FROM task_evaluations WHERE id = :id"),
+            text(
+                "SELECT ground_truth, prediction, ground_truth_sha256, prediction_sha256 "
+                "FROM task_evaluations WHERE id = :id"
+            ),
             {"id": te.id},
         )
     ).one()
-    assert stored.ground_truth == '"inline reference"'
-    assert stored.prediction is None and stored.prediction_sha256 is not None
+    # The write clears the inline answer with SQL NULL (JSON null would be
+    # moved as the row's text) and moves the other inline text along (the
+    # move trigger).
+    assert (stored.ground_truth, stored.prediction) == (None, None)
+    assert stored.prediction_sha256 == content_blobs.digest(json.dumps({"value": "graded again"}))
+    assert await _bodies(db, {stored.ground_truth_sha256}) == {
+        stored.ground_truth_sha256: '"inline reference"'
+    }
     db.expunge_all()
-    assert (await db.get(TaskEvaluation, te.id)).prediction == {"value": "graded again"}
+    again = await db.get(TaskEvaluation, te.id)
+    assert (again.ground_truth, again.prediction) == ("inline reference", {"value": "graded again"})
 
 
 async def test_core_rows_carry_references_and_their_blobs_are_written(async_test_db):
@@ -242,3 +256,44 @@ async def test_export_batching_counts_the_referenced_texts(async_test_db):
         )
     ).scalar()
     assert gen_size >= 2 * (len("Fall") + len("Antwort"))
+
+
+async def test_the_background_move_and_the_trigger_leave_no_inline_text(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=2)
+    first, second = (
+        await db.execute(
+            select(TaskEvaluation.id).where(TaskEvaluation.task_id.in_(task_ids)).order_by(TaskEvaluation.id)
+        )
+    ).scalars().all()
+    # A raw write of an inline value is moved by the trigger right away.
+    await db.execute(
+        text("UPDATE task_evaluations SET prediction = CAST(:p AS json) WHERE id = :id"),
+        {"p": '"roh geschrieben"', "id": first},
+    )
+    # A row from before migration 210 waits for the background move.
+    await db.execute(text("ALTER TABLE task_evaluations DISABLE TRIGGER trg_task_evaluations_move_texts"))
+    await db.execute(
+        text(
+            "UPDATE task_evaluations SET ground_truth = CAST(:g AS json), ground_truth_sha256 = NULL "
+            "WHERE id = :id"
+        ),
+        {"g": '"alt"', "id": second},
+    )
+    await db.execute(text("ALTER TABLE task_evaluations ENABLE TRIGGER trg_task_evaluations_move_texts"))
+
+    moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s))
+    assert moved["task_evaluations"] >= 1
+    rows = (
+        await db.execute(
+            text(
+                "SELECT id, ground_truth, prediction FROM task_evaluations WHERE id IN (:a, :b)"
+            ),
+            {"a": first, "b": second},
+        )
+    ).all()
+    assert {(r.ground_truth, r.prediction) for r in rows} == {(None, None)}
+    db.expunge_all()
+    assert (await db.get(TaskEvaluation, first)).prediction == "roh geschrieben"
+    assert (await db.get(TaskEvaluation, second)).ground_truth == "alt"

@@ -1,35 +1,39 @@
 """Move the stored ground truths, predictions and case data into content_blobs
 
-Migration 209 added the content-addressed store; this revision moves the
-values every row still carries inline (``task_evaluations.ground_truth`` and
-``prediction``, ``generations.case_data``) into it, so each distinct text is
-stored once and the rows reference it (services/shared/content_blobs.py).
+Migration 209 added the content-addressed store; this revision makes sure
+every value the rows still carry inline (``task_evaluations.ground_truth``
+and ``prediction``, ``generations.case_data``) ends up in it, so each
+distinct text is stored once and the rows reference it
+(services/shared/content_blobs.py).
 
 * A trigger on each table moves any inline value a writer still sends into
   the store as the row is written: a worker of the previous release during
-  the rollout, a raw SQL script. From here on no row keeps an inline value,
-  so the cleanup migration that drops the columns has nothing left to move.
-* The backfill: every row with an inline value gets the reference of its
-  text and loses the inline copy. A blob's key is the SHA-256 of the exact
+  the rollout, a raw SQL script. A blob's key is the SHA-256 of the exact
   stored text (the JSON text for the JSON columns), byte for byte what the
-  row held, so nothing changes for a reader and the rows of equal texts
-  share one blob.
+  row held, so nothing changes for a reader and rows of equal texts share
+  one blob.
+* A partial index per table lists the rows that still hold an inline value.
+  The rows written before this revision are moved by the worker in the
+  background (``content_blobs.move_inline_texts``, the beat task
+  ``tasks.move_inline_content_texts``, every ten minutes), in batches of 500
+  rows that skip rows other transactions hold, until the indexes are empty.
+  Readers fall back to the inline value until then, so nothing waits for it.
 
-Operational note: the backfill runs outside the migration transaction
-(``autocommit_block``), like migration 203: ``FILL_BLOCKS`` heap blocks per
-statement, each its own short transaction. A statement hashes the batch's
-texts, writes the blobs not stored yet (only then is a text read a second
-time) and updates the rows that are still the version it read (``xmin``), so
-a concurrent write is never overwritten; a row skipped that way is picked up
-by the next pass, which reads only rows that still hold a value. The update
-touches no column of the metric-keys mirror trigger and leaves
-``updated_at`` alone: the row's content does not change. A run cut short keeps
-the batches it committed. The space of the old copies is reused by later
-writes; returning it to the operating system needs a ``VACUUM FULL`` of
-``task_evaluations`` and ``generations``, an operator step.
+Why not in the migration job: on a copy shaped like production (733,594 task
+evaluations, 71,176 generations, 12.5 GB of inline text) moving everything
+in ctid batches took 335 s on 2 CPUs, about 60 percent of it writing the new
+row versions into the twelve indexes of task_evaluations, which production
+has more of than the copy. The job's limit is 300 s. Here the job only
+builds two partial indexes (under a second on that copy); the background
+move took about 0.4 ms per row there.
 
-Downgrade puts every value back inline (batched the same way) after dropping
-the triggers; the blobs stay until migration 209's downgrade drops the table.
+Freed space is reused by later writes; returning it to the operating system
+needs a ``VACUUM FULL task_evaluations, generations`` (197 s on that copy,
+17 GB down to 3.75 GB), an operator step.
+
+Downgrade drops the triggers and the indexes, then puts every value back
+inline, in batches of heap blocks outside a transaction (437 s on that copy);
+the blobs stay until migration 209's downgrade drops the table.
 
 Revision ID: 210_content_blobs_backfill
 Revises: 209_content_blobs
@@ -47,16 +51,14 @@ down_revision = "209_content_blobs"
 branch_labels = None
 depends_on = None
 
-# Batched rewrite in an autocommit block: keeps the 5 s lock_timeout but gets
-# no 60 s statement_timeout (utils/migration_timeouts.py).
+# CONCURRENTLY index builds and batched writes in an autocommit block: keeps
+# the 5 s lock_timeout but gets no 60 s statement_timeout
+# (utils/migration_timeouts.py).
 concurrently = True
 
 logger = logging.getLogger("alembic.runtime.migration")
 
-FILL_BLOCKS = 500
-#: Passes over the table: the first moves nearly everything, a later one the
-#: rows a concurrent write made the first skip.
-MAX_PASSES = 3
+RESTORE_BLOCKS = 500
 
 PUT_FUNCTION = """
 CREATE OR REPLACE FUNCTION content_blobs_put(content text) RETURNS varchar AS $fn$
@@ -78,7 +80,7 @@ END;
 $fn$ LANGUAGE plpgsql
 """
 
-#: table -> (trigger function, trigger, [(inline column, reference, json?)])
+#: table -> [(inline column, reference, json?)]
 TABLES = {
     "task_evaluations": [
         ("ground_truth", "ground_truth_sha256", True),
@@ -88,17 +90,21 @@ TABLES = {
 }
 
 
-def _as_text(column: str, is_json: bool, alias: str = "NEW") -> str:
-    return f"CAST({alias}.{column} AS text)" if is_json else f"{alias}.{column}"
+def _inline_index(table: str) -> str:
+    return f"ix_{table}_inline_texts"
+
+
+def _any_inline(table: str) -> str:
+    return " OR ".join(f"{inline} IS NOT NULL" for inline, _r, _j in TABLES[table])
 
 
 def _move_function(table: str) -> str:
     moves = "\n".join(
         f"""    IF NEW.{inline} IS NOT NULL THEN
-        NEW.{ref} := content_blobs_put({_as_text(inline, is_json)});
+        NEW.{ref} := content_blobs_put(CAST(NEW.{inline} AS text));
         NEW.{inline} := NULL;
     END IF;"""
-        for inline, ref, is_json in TABLES[table]
+        for inline, ref, _json in TABLES[table]
     )
     return f"""
 CREATE OR REPLACE FUNCTION {table}_move_texts() RETURNS trigger AS $fn$
@@ -121,109 +127,52 @@ EXECUTE FUNCTION {table}_move_texts()
 """
 
 
-def _fill_sql(table: str, where: str) -> str:
-    """One statement moving the inline values of the rows ``where`` selects
-    (alias ``t``)."""
-    fields = TABLES[table]
-    any_inline = " OR ".join(f"t.{inline} IS NOT NULL" for inline, _r, _j in fields)
-    hashes = ",\n           ".join(
-        f"encode(sha256(convert_to({_as_text(inline, j, 't')}, 'UTF8')), 'hex') AS h{i}"
-        for i, (inline, _r, j) in enumerate(fields)
-    )
-    new_ctes = ",\n".join(
-        f"""new{i} AS (
-    SELECT DISTINCT ON (h.h{i}) h.h{i} AS sha256, h.ct FROM h
-     WHERE h.h{i} IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM content_blobs c WHERE c.sha256 = h.h{i})
-     ORDER BY h.h{i}
-)"""
-        for i in range(len(fields))
-    )
-    bodies = "\n    UNION ALL\n".join(
-        f"    SELECT n.sha256, {_as_text(inline, j, 't')} FROM new{i} n "
-        f"JOIN {table} t ON t.ctid = n.ct"
-        for i, (inline, _r, j) in enumerate(fields)
-    )
-    sets = ",\n    ".join(
-        [f"{inline} = NULL" for inline, _r, _j in fields]
-        + [f"{ref} = COALESCE(h.h{i}, r.{ref})" for i, (_inline, ref, _j) in enumerate(fields)]
-    )
-    return f"""
-WITH h AS MATERIALIZED (
-    SELECT t.ctid AS ct, t.xmin AS x,
-           {hashes}
-      FROM {table} t
-     WHERE {where} AND ({any_inline})
-),
-{new_ctes},
-stored AS (
-    INSERT INTO content_blobs (sha256, body)
-{bodies}
-    ON CONFLICT (sha256) DO NOTHING
-)
-UPDATE {table} r SET
-    {sets}
-FROM h
-WHERE r.ctid = h.ct AND r.xmin = h.x
-"""
+def _index_state(bind, name: str):
+    """None (missing), True (valid) or False (left invalid by an
+    interrupted concurrent build)."""
+    return bind.execute(
+        text(
+            "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.relname = :name AND n.nspname = current_schema()"
+        ),
+        {"name": name},
+    ).scalar()
+
+
+def install(bind) -> None:
+    """The move triggers and the partial indexes of the rows left to move
+    (``bind`` in autocommit mode; idempotent)."""
+    bind.execute(text(PUT_FUNCTION))
+    for table in TABLES:
+        bind.execute(text(_move_function(table)))
+        bind.execute(text(_move_trigger(table)))
+    for table in TABLES:
+        name = _inline_index(table)
+        state = _index_state(bind, name)
+        if state is False:
+            bind.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {name}"))
+        if state is not True:
+            bind.execute(
+                text(f"CREATE INDEX CONCURRENTLY {name} ON {table} (id) WHERE {_any_inline(table)}")
+            )
+
+
+def upgrade() -> None:
+    with op.get_context().autocommit_block():
+        bind = op.get_bind()
+        install(bind)
+        for table in TABLES:
+            left = bind.execute(
+                text(f"SELECT count(*) FROM {table} WHERE {_any_inline(table)}")
+            ).scalar()
+            logger.info("%s: %s rows left for the background move into content_blobs", table, left)
 
 
 _RANGE = (
     "t.ctid >= CAST('(' || CAST(:first AS text) || ',0)' AS tid) "
     "AND t.ctid < CAST('(' || CAST(:last AS text) || ',0)' AS tid)"
 )
-
-
-def _blocks(bind, table: str) -> int:
-    return int(
-        bind.execute(
-            text(f"SELECT pg_relation_size('{table}') / current_setting('block_size')::int")
-        ).scalar()
-    )
-
-
-def _remaining(bind, table: str) -> bool:
-    any_inline = " OR ".join(f"{inline} IS NOT NULL" for inline, _r, _j in TABLES[table])
-    return bool(bind.execute(text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE {any_inline})")).scalar())
-
-
-def install_triggers(bind) -> None:
-    bind.execute(text(PUT_FUNCTION))
-    for table in TABLES:
-        bind.execute(text(_move_function(table)))
-        bind.execute(text(_move_trigger(table)))
-
-
-def move(bind, table: str, blocks: int = FILL_BLOCKS) -> int:
-    """Move the inline values of ``table`` into content_blobs, ``blocks``
-    heap blocks per statement, in up to ``MAX_PASSES`` passes. Returns the
-    number of rows rewritten. On an autocommit connection each batch commits
-    on its own."""
-    statement = text(_fill_sql(table, _RANGE))
-    written = 0
-    for _ in range(MAX_PASSES):
-        if not _remaining(bind, table):
-            break
-        end = _blocks(bind, table)
-        for first in range(0, end + 1, blocks):
-            result = bind.execute(statement, {"first": first, "last": first + blocks})
-            written += max(result.rowcount or 0, 0)
-    return written
-
-
-def upgrade() -> None:
-    with op.get_context().autocommit_block():
-        bind = op.get_bind()
-        install_triggers(bind)
-        for table in TABLES:
-            written = move(bind, table)
-            logger.info("%s: moved the stored texts of %s rows into content_blobs", table, written)
-            if _remaining(bind, table):
-                logger.warning(
-                    "%s: rows written concurrently still hold inline texts; readers fall "
-                    "back to them and the next write moves them",
-                    table,
-                )
 
 
 def _restore_sql(table: str) -> str:
@@ -251,12 +200,21 @@ WHERE r.ctid = t.ctid AND {_RANGE} AND ({any_ref})
 """
 
 
-def restore(bind, blocks: int = FILL_BLOCKS) -> None:
-    """Drop the triggers and put every value back inline, ``blocks`` heap
-    blocks per statement."""
+def _blocks(bind, table: str) -> int:
+    return int(
+        bind.execute(
+            text(f"SELECT pg_relation_size('{table}') / current_setting('block_size')::int")
+        ).scalar()
+    )
+
+
+def restore(bind, blocks: int = RESTORE_BLOCKS) -> None:
+    """Drop the triggers and the indexes and put every value back inline,
+    ``blocks`` heap blocks per statement (``bind`` in autocommit mode)."""
     for table in TABLES:
         bind.execute(text(f"DROP TRIGGER IF EXISTS trg_{table}_move_texts ON {table}"))
         bind.execute(text(f"DROP FUNCTION IF EXISTS {table}_move_texts()"))
+        bind.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {_inline_index(table)}"))
     bind.execute(text("DROP FUNCTION IF EXISTS content_blobs_put(text)"))
     for table in TABLES:
         statement = text(_restore_sql(table))

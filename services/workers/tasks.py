@@ -7057,6 +7057,32 @@ def purge_project(self, job_id: str) -> Dict[str, Any]:
     return result
 
 
+# The texts rows written before migration 210 still hold inline move into
+# content_blobs (content_blobs.move_inline_texts): every ten minutes via beat,
+# a no-op once the partial indexes of those rows are empty. A run stops after
+# its budget and the next one goes on; two runs at once only split the rows
+# (each batch skips the rows another holds).
+MOVE_INLINE_TEXTS_BUDGET_SECONDS = 300
+
+
+@app.task(name="tasks.move_inline_content_texts", bind=True)
+def move_inline_content_texts(self) -> Dict[str, Any]:
+    import content_blobs
+
+    db = SessionLocal()
+    try:
+        moved = content_blobs.move_inline_texts(db, budget_seconds=MOVE_INLINE_TEXTS_BUDGET_SECONDS)
+    except Exception:
+        db.rollback()
+        logger.exception("move_inline_content_texts failed")
+        raise
+    finally:
+        db.close()
+    if any(moved.values()):
+        logger.info("move_inline_content_texts: moved %s", moved)
+    return {"moved": moved}
+
+
 # Stored texts no row references any more (content_blobs.sweep_orphans):
 # daily via beat, and after every project purge.
 @app.task(name="tasks.sweep_orphan_content_blobs", bind=True)
