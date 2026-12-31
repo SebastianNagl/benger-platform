@@ -8,7 +8,8 @@ resolved through the ``tasks`` module at call time so that test monkeypatches
 like ``patch("tasks.SessionLocal")`` continue to apply.
 
 The public, decorated Celery task wrappers (with their original names, task
-names, and decorator args) remain in ``tasks.py`` and delegate here.
+names, and decorator args) live in ``worker_tasks/immediate_grading.py``
+(re-exported from ``tasks``) and delegate here.
 """
 
 import tasks
@@ -133,7 +134,7 @@ def _evaluate_llm_judge_single_impl(
     # Per-metric floor on the DEFAULT max_tokens: a Bewertungsbogen judge
     # emits 40-100 step reasons in one JSON object, which the 1500-token
     # system default truncates. An explicit metric_parameters.max_tokens
-    # always wins (mirror of the bulk path in tasks.py).
+    # always wins (mirror of the bulk path in worker_tasks/evaluation_run.py).
     _judge_max_tokens, _max_tokens_source = _resolve_judge_with_source("max_tokens", 500)
     _judge_max_tokens = tasks._apply_metric_max_tokens_floor(
         metric_type, _judge_max_tokens, _max_tokens_source

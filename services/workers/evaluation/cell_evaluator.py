@@ -9,8 +9,9 @@ monkeypatches like ``patch("tasks.SessionLocal")`` keep applying and the import
 graph stays one-way (``tasks`` imports this module; this module imports
 ``tasks`` only lazily inside the functions).
 
-The ``@app.task`` wrappers (and every per-cell helper they call) stay in
-``tasks.py`` — only the ~1100-line bodies live here. The registered task names
+The ``@app.task`` wrappers (and every per-cell helper they call) live in
+``worker_tasks/evaluation_cells.py`` (re-exported from ``tasks``) — only the
+~1100-line bodies live here. The registered task names
 (``tasks.evaluate_generation_cell`` / ``tasks.evaluate_annotation_cell``) are
 unchanged.
 """

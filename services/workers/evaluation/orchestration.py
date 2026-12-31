@@ -7,10 +7,10 @@ globals (``SessionLocal``, ``logger``, monkeypatched helpers, etc.) are
 resolved through the ``tasks`` module at call time so that test monkeypatches
 like ``patch("tasks.SessionLocal")`` continue to apply.
 
-``run_single_sample_evaluation`` stays in ``tasks.py`` (its nested
-``_get_or_create_judge_run_for_config`` is pinned by a source-contract test);
-its parallel per-config worker, ``_run_immediate_config_job``, lives here and
-is invoked via the ``tasks._run_immediate_config_job`` wrapper.
+``run_single_sample_evaluation`` lives in ``worker_tasks/immediate_grading.py``
+(re-exported from ``tasks``); its parallel per-config worker,
+``_run_immediate_config_job``, lives here and is invoked via the
+``tasks._run_immediate_config_job`` wrapper.
 """
 
 from typing import Any, Callable, Dict, List, Optional
