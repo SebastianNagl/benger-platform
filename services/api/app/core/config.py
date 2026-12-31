@@ -85,7 +85,9 @@ class Settings(BaseSettings):
     # Startup migrations: each API process runs `alembic upgrade head` (one at
     # a time, under an advisory lock) and the schema check in its lifespan.
     # The Helm chart sets RUN_STARTUP_MIGRATIONS=false whenever its migration
-    # Job runs, which does both once per deploy before the new pods start.
+    # Job runs, which does both once per deploy before the new pods start,
+    # except with demoReset.enabled (the nightly reset restores an older dump
+    # that only the startup runner migrates).
     # Docker Compose and a bare `docker run` keep the default.
     run_startup_migrations: bool = True
 

@@ -11,7 +11,9 @@
 #   "false", listed before api.env and api.extraEnv so an explicit entry of
 #   the same name still wins;
 # - with migrations.enabled=false there is no Job and the API pods migrate
-#   themselves (no RUN_STARTUP_MIGRATIONS, the application default is true).
+#   themselves (no RUN_STARTUP_MIGRATIONS, the application default is true);
+# - with demoReset.enabled the Job still runs, but the API pods also keep
+#   migrating on startup, which is what migrates a restored older demo dump.
 # Needs helm and python3 with PyYAML.
 
 set -euo pipefail
@@ -153,6 +155,15 @@ if find("Job", "benger-migrations") is not None:
 if any(e["name"] == "RUN_STARTUP_MIGRATIONS" for e in api_env()):
     print("RUN_STARTUP_MIGRATIONS set although no Job migrates")
 ' <<<"$(helm template benger . --set migrations.enabled=false)"
+
+check "demoReset.enabled: the Job still migrates, the API pods keep migrating on startup" '
+if find("Job", "benger-migrations") is None:
+    print("benger-migrations Job missing with demoReset.enabled")
+if find("CronJob", "benger-reset") is None:
+    print("benger-reset CronJob missing with demoReset.enabled")
+if any(e["name"] == "RUN_STARTUP_MIGRATIONS" for e in api_env()):
+    print("RUN_STARTUP_MIGRATIONS set although the demo reset needs startup migrations")
+' <<<"$(helm template benger . --set demoReset.enabled=true)"
 
 echo ""
 echo "======================================="

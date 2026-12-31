@@ -46,7 +46,9 @@ Where it runs depends on who migrates. Under Docker Compose every API
 process migrates and checks in its lifespan. The Helm chart's migration Job
 runs both once per deploy (`alembic upgrade head`, then
 `python -m app.core.schema_check`) before the new pods start, and sets
-`RUN_STARTUP_MIGRATIONS=false` on the API pods so they skip both. In strict
+`RUN_STARTUP_MIGRATIONS=false` on the API pods so they skip both, except
+with `demoReset.enabled`, where the pods keep migrating on startup so that a
+restored older demo dump reaches head. In strict
 mode a failed check stops the API from starting, or fails the Job and so the
 Helm upgrade.
 
