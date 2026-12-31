@@ -166,7 +166,9 @@ def resolve_inline_judge(metric: str) -> Optional[Any]:
     # Through the registry so the judge follows the package's runtime switch
     # (WORKER_ATTR_GATING: gated): while the owning package is off for the
     # task, the metric falls back to the generic path.
-    for package, get_inline_judge in extension_registry.worker_attrs("get_inline_judge"):
+    for package, get_inline_judge in extension_registry.worker_attrs(
+        "get_inline_judge"
+    ):
         try:
             judge = get_inline_judge(metric)
         except Exception:  # pragma: no cover - a broken overlay must not stop grading

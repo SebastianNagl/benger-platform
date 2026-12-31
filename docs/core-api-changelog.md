@@ -3833,10 +3833,14 @@ event loop.
   (`evaluation/inline_judges.py`) may provide `aggregate(results, *,
   requested)`: the platform then runs `compute` `metric_parameters.aggregated_runs`
   times (1 to 5) on the same answer, concurrently and each in a copy of the
-  caller's context, passes `run_index` and `max_output_tokens` (the judge
-  model's recorded output limit) to a `compute` that takes them, and
+  caller's context, passes `run_index`, `seed` (the seed the platform
+  resolved for the judge) and `max_output_tokens` (the judge model's
+  recorded output limit) to a `compute` that takes them, and
   stores one row from the aggregate, in the bulk cells and on submit alike
   (`evaluation.judge_evaluator.evaluate_inline_judge_single`, which also
   builds the judge through the extracted `build_immediate_judge`); a judge
   without `aggregate` keeps one call and its own `evaluate_single`. A cost
   profile (`judge_cost_profiles`) of such a judge covers all its calls.
+  `resolve_inline_judge` asks every active package's `get_inline_judge` in
+  load order and takes the first judge that is not None, so several
+  overlays can ship inline judges for different metrics.
