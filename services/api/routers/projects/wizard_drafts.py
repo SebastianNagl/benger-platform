@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -632,8 +633,7 @@ async def finish_wizard_draft(
         from routers.projects.crud import _notify_project_created_sync
 
         try:
-            await run_sync_on_session(
-                db,
+            await run_in_threadpool(
                 _notify_project_created_sync,
                 project_id=str(project_id),
                 project_title=str(project.title),

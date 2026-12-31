@@ -3707,7 +3707,10 @@ event loop.
   - `database.run_sync_on_session(db, fn, *args, **kwargs)` runs a sync-only
     service on the request's `AsyncSession` connection (`run_sync`, rolled
     back when `fn` raises), the replacement for a `SessionLocal()` in a
-    worker thread inside an async route.
+    worker thread inside an async route. `run_sync` runs `fn` on the event
+    loop thread, so it suits services that do database I/O only; a service
+    with other blocking I/O (Redis, the Celery broker, as the notification
+    helpers have) stays on its own `SessionLocal()` in a worker thread.
   - `services.usage_limits.enforce_bearer_rate_limit_async`, the event-loop
     twin of `enforce_bearer_rate_limit`.
   - `services.project_access.websocket_may_watch_project(db, user_id,

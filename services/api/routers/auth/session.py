@@ -397,6 +397,7 @@ def _create_signup_account(db: Session, user_data: UserCreate, request: Request)
     except Exception as e:
         logger.error(f"after_user_signup hook failed (non-fatal): {e}", exc_info=True)
 
+    db.refresh(user)
     return user, invitation
 
 

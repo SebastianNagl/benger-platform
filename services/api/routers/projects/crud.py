@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -17,7 +18,7 @@ from auth_module import require_user
 from auth_module.dependencies import get_current_user
 from auth_module.models import User as AuthUser
 from celery_client import send_task_safe
-from database import get_async_db, run_sync_on_session
+from database import SessionLocal, get_async_db, run_sync_on_session
 from feature_flags.deps import flag_on
 from feature_flags.registry import VARIANT_EXPERIMENTS
 from grade_scale_history import apply_grade_scale_write
@@ -107,11 +108,18 @@ from utils.json_merge import deep_merge_dicts
 logger = logging.getLogger(__name__)
 
 
-def _notify_project_created_sync(sync_db, **kwargs) -> None:
-    """The sync ``notify_project_created`` (queries + commits on ``db``), for
-    ``run_sync_on_session``: ``sync_db`` is the sync facade of the request's
-    ``AsyncSession``, never the ``AsyncSession`` itself."""
-    notify_project_created(db=sync_db, **kwargs)
+def _notify_project_created_sync(**kwargs) -> None:
+    """Run the sync ``notify_project_created`` on a fresh short-lived sync
+    session, for ``run_in_threadpool``. The notification path does Redis and
+    Celery broker I/O besides its queries and commit, so it must run in a
+    worker thread, not on the event loop through ``AsyncSession.run_sync``;
+    its own session also keeps its commit and rollback away from the
+    request's pending changes."""
+    sync_db = SessionLocal()
+    try:
+        notify_project_created(db=sync_db, **kwargs)
+    finally:
+        sync_db.close()
 
 
 _CREATOR_ROLE_DETAIL = (
@@ -211,10 +219,14 @@ async def _validate_group_attachment(
     await _require_attachment_creator_role(db, current_user, org_id, group_id)
 
 
-def _notify_project_deleted_sync(sync_db, **kwargs) -> None:
-    """The sync ``notify_project_deleted`` (see
-    :func:`_notify_project_created_sync`)."""
-    notify_project_deleted(db=sync_db, **kwargs)
+def _notify_project_deleted_sync(**kwargs) -> None:
+    """Run the sync ``notify_project_deleted`` on a fresh short-lived sync
+    session in a worker thread (see :func:`_notify_project_created_sync`)."""
+    sync_db = SessionLocal()
+    try:
+        notify_project_deleted(db=sync_db, **kwargs)
+    finally:
+        sync_db.close()
 
 
 def _create_initial_report_draft_sync(sync_db, project_id: str, user_id: str) -> None:
@@ -748,13 +760,12 @@ async def create_project(
     db_project = result.scalars().unique().one_or_none()
 
     # Send notification about project creation (only for org projects). The
-    # notification path is sync-only (queries + commits); it runs on the
-    # request session's connection via run_sync. Failures are swallowed by
-    # design.
+    # notification path is sync-only (queries, commit, Redis and broker
+    # I/O); it runs on a short-lived sync session in a worker thread.
+    # Failures are swallowed by design.
     if target_org_id:
         try:
-            await run_sync_on_session(
-                db,
+            await run_in_threadpool(
                 _notify_project_created_sync,
                 project_id=str(db_project.id),
                 project_title=str(db_project.title),
@@ -1291,8 +1302,7 @@ async def _notify_deleted(db, project_id, project_title, current_user):
         )
     ).scalar_one_or_none()
     try:
-        await run_sync_on_session(
-            db,
+        await run_in_threadpool(
             _notify_project_deleted_sync,
             project_id=project_id,
             project_title=project_title,

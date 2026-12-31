@@ -178,9 +178,15 @@ class PasswordResetService:
 
         from email_service import EmailService
 
-        # ``db`` is a sync session: write the token in a worker thread, off
-        # the event loop.
-        token = await asyncio.to_thread(self.create_password_reset_token, db, user)
+        # ``db`` is a sync session: write the token and reload ``user`` in a
+        # worker thread, so no expired attribute is lazily reloaded on the
+        # event loop.
+        def _write_token() -> str:
+            token = self.create_password_reset_token(db, user)
+            db.refresh(user)
+            return token
+
+        token = await asyncio.to_thread(_write_token)
 
         frontend_url = base_url or os.getenv("FRONTEND_URL", "")
         reset_link = f"{frontend_url}/reset-password/{token}"
