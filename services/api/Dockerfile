@@ -7,10 +7,14 @@
 ARG PYTHON_VERSION=3.13
 FROM python:${PYTHON_VERSION}-slim AS base
 
-# Install system dependencies
+# curl for the HEALTHCHECK below. No compiler: every package in uv.lock
+# installs from a wheel, so gcc only added about 150 MB and a C toolchain to
+# the internet-facing runtime image (services/workers/Dockerfile.base dropped
+# it for the same reason). If a dependency ever ships as an sdist only, add
+# the compiler to the `deps` stage, never to `base`, which every stage
+# inherits. scripts/tests/test_api_dockerfile.py keeps compilers out.
 RUN apt-get update && apt-get install -y \
     curl \
-    gcc \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv for dependency management. Pinned: it reads uv.lock, so the
