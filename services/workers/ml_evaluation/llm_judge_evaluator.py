@@ -19,6 +19,8 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from ai_services.prompt_cache import cache_prefix_kwargs, invariant_prefix, sentinel_values
+
 from .base_evaluator import BaseEvaluator, EvaluationConfig, EvaluationResult
 from .evidence_check import EvidenceIndex, verify_evidence
 from .grading_provenance import grading_code
@@ -870,6 +872,10 @@ DEFAULT_CRITERIA = {
 }
 
 # Prompt templates
+# The answer under assessment comes after everything that is the same for
+# every answer of a task (case, reference, criterion, rubric), so that start
+# is a prompt-cache prefix (ai_services.prompt_cache); only the instructions
+# follow it.
 SINGLE_EVALUATION_PROMPT = """You are an expert evaluator assessing the quality of an AI-generated response.
 
 ## Task Context
@@ -878,14 +884,14 @@ SINGLE_EVALUATION_PROMPT = """You are an expert evaluator assessing the quality 
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
-## Model Response to Evaluate
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model Response to Evaluate
+{prediction}
 
 ## Instructions
 1. Carefully compare the model response to the reference answer
@@ -907,14 +913,14 @@ PAIRWISE_COMPARISON_PROMPT = """You are an expert evaluator comparing two AI-gen
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
+## Evaluation Criterion: {criterion_name}
+{criterion_description}
+
 ## Response A
 {response_a}
 
 ## Response B
 {response_b}
-
-## Evaluation Criterion: {criterion_name}
-{criterion_description}
 
 ## Instructions
 1. Compare both responses against the reference answer
@@ -1534,14 +1540,26 @@ class LLMJudgeEvaluator(BaseEvaluator):
         if task_data and self.field_mappings:
             template_vars = self._apply_field_mappings(task_data, template_vars)
 
-        try:
-            prompt = prompt_template.format(**template_vars)
-        except KeyError as e:
-            logger.warning(f"Unknown template variable {e}, using partial format")
-            # Fallback to partial format for unknown variables
-            for key, value in template_vars.items():
-                prompt_template = prompt_template.replace("{" + key + "}", str(value))
-            prompt = prompt_template
+        def _render(variables: Dict[str, Any], warn: bool = False) -> str:
+            try:
+                return prompt_template.format(**variables)
+            except KeyError as e:
+                if warn:
+                    logger.warning(f"Unknown template variable {e}, using partial format")
+                # Fallback to partial format for unknown variables
+                rendered = prompt_template
+                for key, value in variables.items():
+                    rendered = rendered.replace("{" + key + "}", str(value))
+                return rendered
+
+        prompt = _render(template_vars, warn=True)
+        # The start of the prompt that is the same for every answer (the
+        # template renders the case, the reference and the rubric before the
+        # answer): a cache breakpoint for providers that cache on request.
+        cache_kwargs = cache_prefix_kwargs(
+            "You are an expert evaluator. Respond only with valid JSON.",
+            invariant_prefix(prompt, _render(sentinel_values(template_vars, [prediction]))),
+        )
 
         # Phase 6.6 (#3): on full retry exhaustion we return a failure
         # dict (with ``error: True`` and ``_call_metadata``) instead of
@@ -1568,6 +1586,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_kwargs,
                 )
 
                 if not response.get("success"):
@@ -2018,19 +2037,35 @@ class LLMJudgeEvaluator(BaseEvaluator):
         if self.field_mappings:
             template_vars = self._apply_field_mappings(task_data or {}, template_vars)
 
+        # The same values with a stand-in for everything that changes with
+        # the answer (the answer and its fields): the renderings of both
+        # agree on the start of the prompt every answer of the task shares,
+        # the cache breakpoint passed to the provider.
+        varying_vars = sentinel_values(
+            template_vars, [prediction, *(field_outputs or {}).values()]
+        )
+
         if rubric_mode:
             # Every input carries its role: <sachverhalt>, <musterloesung>,
             # <bewertungsbogen>, <bearbeitung>. The stored template supplies
             # headings and wording; the tags come from here.
-            for key, tag in RUBRIC_INPUT_TAGS.items():
-                if key in template_vars:
-                    template_vars[key] = _wrap_rubric_input(tag, str(template_vars[key]))
+            for variables in (template_vars, varying_vars):
+                for key, tag in RUBRIC_INPUT_TAGS.items():
+                    if key in variables:
+                        variables[key] = _wrap_rubric_input(tag, str(variables[key]))
 
-        try:
-            prompt = prompt_template.format(**template_vars)
-        except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
-            logger.warning(f"Unknown template variable {e}, falling back to partial substitution")
-            prompt = _substitute_placeholders(prompt_template, template_vars)
+        def _render(variables: Dict[str, Any], warn: bool = False) -> str:
+            try:
+                return prompt_template.format(**variables)
+            except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
+                if warn:
+                    logger.warning(
+                        f"Unknown template variable {e}, falling back to partial substitution"
+                    )
+                return _substitute_placeholders(prompt_template, variables)
+
+        prompt = _render(template_vars, warn=True)
+        cache_prefix = invariant_prefix(prompt, _render(varying_vars))
 
         system_prompt = "You are an expert evaluator. Respond only with valid JSON."
         evidence_index: Optional[EvidenceIndex] = None
@@ -2332,6 +2367,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_prefix_kwargs(provenance["system_prompt"], cache_prefix),
                 )
                 count_usage(response)
                 counted = True

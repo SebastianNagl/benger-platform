@@ -22,6 +22,7 @@ from .base_service import (
     require_model_name,
     retry_provider_call,
 )
+from .prompt_cache import CACHE_PREFIX_KWARG, anthropic_system, anthropic_user_content
 from .request_capture import record_request
 from . import tool_calls
 from .reasoning import thinking_blocks
@@ -262,10 +263,16 @@ class AnthropicService(BaseAIService):
             # API, so send it through extra_body (temperature 0 is what
             # makes benchmark generations reproducible).
             "extra_body": {"temperature": temperature},
-            "system": system_prompt,
+            # A long system prompt and the invariant start of the prompt
+            # (cache_prefix) are cache breakpoints: the same text, split
+            # into blocks, so later calls read it at the cached price.
+            "system": anthropic_system(system_prompt),
             "messages": [{"role": "user", "content": (
                 anthropic_content(prompt, kwargs["attachments"])
-                if kwargs.get("attachments") else prompt
+                if kwargs.get("attachments")
+                else anthropic_user_content(
+                    prompt, kwargs.get(CACHE_PREFIX_KWARG), system_prompt
+                )
             )}, *(
                 tool_calls.anthropic_turns(tool_request.turns)
                 if tool_request else continuation_turns(kwargs)
@@ -468,9 +475,16 @@ class AnthropicService(BaseAIService):
             "max_tokens": max_tokens,
             # See generate(): temperature rides in extra_body since anthropic 1.0.
             "extra_body": {"temperature": temperature},
-            "system": enhanced_system,
+            # Cache breakpoints as in generate(); the schema instruction
+            # makes the system prompt the same for every call of a run.
+            "system": anthropic_system(enhanced_system),
             "messages": [
-                {"role": "user", "content": prompt},
+                {
+                    "role": "user",
+                    "content": anthropic_user_content(
+                        prompt, kwargs.get(CACHE_PREFIX_KWARG), enhanced_system
+                    ),
+                },
                 *continuation_turns(kwargs),
             ],
         }

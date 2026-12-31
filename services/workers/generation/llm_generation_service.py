@@ -27,6 +27,7 @@ from ai_services.base_service import (
     derive_truncated,
     split_leaked_reasoning,
 )
+from ai_services.prompt_cache import cache_prefix_kwargs
 from ai_services.request_capture import build_request_record, request_sha256
 from generation.endpoint_slots import is_custom_model_id
 from generation_fidelity import (
@@ -257,6 +258,38 @@ def _call_provider(
         with capture_requests() as captured:
             response_data = _run()
     return response_data, list(captured)
+
+
+def _sentinel_tree(value: Any) -> Any:
+    """``value`` (task data) with :data:`VARYING_SENTINEL` for every leaf."""
+    from ai_services.prompt_cache import VARYING_SENTINEL
+
+    if isinstance(value, dict):
+        return {k: _sentinel_tree(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sentinel_tree(v) for v in value]
+    return VARYING_SENTINEL
+
+
+def _instruction_cache_prefix(
+    structure_parser: Any, generation_structure: Any, task_content: Any, user_prompt: str
+) -> Optional[str]:
+    """The start of ``user_prompt`` every task of the structure shares: the
+    common start of the instruction rendered from this task and from task
+    data whose every value is a stand-in (``prompt_cache.invariant_prefix``).
+    ``None`` when the structure renders no shared start or cannot be
+    rendered from the stand-ins."""
+    from ai_services.prompt_cache import invariant_prefix
+
+    try:
+        varying, _ = structure_parser.process_generation_structure(
+            task_data=_sentinel_tree(task_content or {}),
+            generation_structure=generation_structure,
+        )
+    except Exception:
+        return None
+    rendered = (varying or {}).get("instruction_prompt") or ""
+    return invariant_prefix(user_prompt, rendered) if isinstance(rendered, str) else None
 
 
 def _worker_call_entry(
@@ -1131,6 +1164,13 @@ def generate_llm_responses_impl(
                         )
                         system_prompt = prompts.get("system_prompt") or ""
                         user_prompt = prompts.get("instruction_prompt") or ""
+                        # The start of the instruction that is the same for
+                        # every task of the structure (the text before the
+                        # first task field): a cache breakpoint for providers
+                        # that cache on request.
+                        instruction_cache_prefix = _instruction_cache_prefix(
+                            structure_parser, generation_structure, task_content, user_prompt
+                        )
                         missing = [
                             name
                             for name, value in (
@@ -1458,6 +1498,7 @@ def generate_llm_responses_impl(
                             "temperature": temperature,
                             "max_tokens": max_tokens,
                             **reasoning_kwargs,
+                            **cache_prefix_kwargs(system_prompt, instruction_cache_prefix),
                         }
                         if use_structured_output:
                             call_kwargs["json_schema"] = json_schema
