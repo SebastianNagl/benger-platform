@@ -636,6 +636,53 @@ def test_generation_loop_structured_output_parses_via_response_parser(
     )
 
 
+def test_generation_stores_the_label_config_version_and_snapshot_it_ran_on(
+    db_conn, make_user, make_llm_model, make_project, make_task, monkeypatch,
+):
+    """Schema evolution: each generated response stores the project's label
+    config version and the label config itself as they were when it ran, so a
+    later edit of the schema does not change what an old response was
+    generated and parsed against."""
+    from conftest import FakeAIService
+
+    choices_config = (
+        '<View><Text name="text" value="$text"/>'
+        '<Choices name="sentiment" toName="text">'
+        '<Choice value="positive"/><Choice value="negative"/></Choices></View>'
+    )
+    user = make_user()
+    model = make_llm_model(provider="OpenAI")
+    project = make_project(created_by=user.id, label_config=choices_config,
+                           generation_config=GEN_CONFIG)
+    project.label_config_version = "v3"
+    db_conn.commit()
+    task = make_task(project.id, {"text": "Ein toller Tag."}, created_by=user.id)
+    rg = _make_parent(db_conn, project.id, task.id, model.id, user.id)
+    db_conn.commit()
+
+    fake = FakeAIService(response_text='{"sentiment": "positive"}')
+    monkeypatch.setattr(
+        tasks.user_aware_ai_service, "get_ai_service_for_user",
+        lambda db, user_id, provider, *a, **k: fake,
+    )
+
+    result = tasks.generate_llm_responses(
+        generation_id=rg.id,
+        structure_key=STRUCTURE_KEY,
+        config_data={"project_id": project.id, "rate_limit_delay": 0},
+        model_id=model.id, user_id=user.id, run_index=0,
+    )
+    assert result["status"] == "success"
+
+    project.label_config = choices_config.replace("negative", "neutral")
+    project.label_config_version = "v4"
+    db_conn.commit()
+    db_conn.expire_all()
+
+    (child,) = db_conn.query(Generation).filter(Generation.generation_id == rg.id).all()
+    assert (child.label_config_version, child.label_config_snapshot) == ("v3", choices_config)
+
+
 # ---------------------------------------------------------------------------
 # Test 6 — cooperative mid-loop cancel (issue #198, implemented)
 # ---------------------------------------------------------------------------

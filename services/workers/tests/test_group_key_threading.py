@@ -9,7 +9,7 @@ whose keys are all group-scoped (the migrated Uni-Saarland shape) that means
 "no key configured" and a failed run.
 
 Layer 1: signature + forwarding contracts on the factories.
-Layer 2: source contracts pinning each leaf call site's ``project_id=``.
+Layer 2: each leaf call site's ``project_id=``.
 DB-free and fast, mirroring test_evaluation_fanout.py's style.
 """
 
@@ -122,15 +122,39 @@ def test_cell_evaluator_threads_project_id():
         assert "project_id=project_id" in block, block
 
 
-def test_tasks_judge_sites_thread_project_id():
-    from tasks_source import tasks_source
+def test_cell_judge_reconstruction_threads_project_id(monkeypatch):
+    """The cell sub-task rebuilds its judges with the run's project, so the
+    key lookup can find a group-scoped key. The orchestrator's own judge init
+    is checked on a real run in
+    ``tests/integration/test_orchestration_branches_e2e.py``."""
+    import tasks
+    from ml_evaluation import llm_judge_evaluator
 
-    src = tasks_source()
-    blocks = _call_block(src, "create_llm_judge_for_user(")
-    call_blocks = [b for b in blocks if "db=db" in b]
-    assert len(call_blocks) >= 2, "expected orchestrator + sub-task judge init sites"
-    for block in call_blocks:
-        assert "project_id=" in block, block
+    judge_inits = []
+    evaluator = MagicMock(ai_service=object())
+    monkeypatch.setattr(
+        llm_judge_evaluator, "create_llm_judge_for_user",
+        lambda **kw: judge_inits.append(kw) or evaluator,
+    )
+    monkeypatch.setattr(tasks, "_batch_cell_billing_authorized", lambda *a, **k: True)
+
+    judge_runs, evaluators = tasks._reconstruct_judge_evaluators_for_cell(
+        configs_for_cell=[{"id": "jcfg", "metric": "llm_judge_correctness"}],
+        judge_run_ids_by_config={"jcfg": [
+            {"judge_model_id": "gpt-4o", "run_index": 0, "judge_run_id": "jr-1",
+             "judge_evaluator_kwargs": {"judge_model": "gpt-4o"}},
+        ]},
+        triggered_by_user_id="u1",
+        organization_id="org1",
+        db=MagicMock(),
+        project_id="proj-1",
+    )
+
+    assert [(kw["project_id"], kw["organization_id"]) for kw in judge_inits] == [
+        ("proj-1", "org1")
+    ]
+    assert judge_runs["jcfg"][0]["evaluator"] is evaluator
+    assert evaluators == {"jcfg": evaluator}
 
 
 def test_single_sample_judge_threads_project_id():

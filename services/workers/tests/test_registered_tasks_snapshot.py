@@ -7,8 +7,9 @@ the routing table sends it to a worker pool by that name, so a split that
 renames, drops or re-routes a task would break running deployments quietly.
 
 ``contracts/registered_tasks.json`` holds, per task, the queue it routes to, its
-run signature and the options that decide how the worker runs it (retry, time
-limits, acknowledgement); it also holds the beat schedule. Changing a task on
+run signature (parameter names, kinds and defaults) and the options that decide
+how the worker runs it (retry, time limits, acknowledgement); it also holds the
+beat schedule. Changing a task on
 purpose means regenerating the file with::
 
     UPDATE_REGISTERED_TASKS=1 pytest tests/test_registered_tasks_snapshot.py
@@ -48,6 +49,17 @@ def _jsonable(value):
     return getattr(value, "__qualname__", repr(value))
 
 
+def _call_signature(fn) -> str:
+    """Parameter names, kinds and defaults: what a queued message's args and
+    kwargs bind against. Annotations are left out, since their text depends
+    on the Python version (``Optional[int]`` against ``int | None``)."""
+    sig = inspect.signature(fn)
+    return str(sig.replace(
+        parameters=[p.replace(annotation=inspect.Parameter.empty) for p in sig.parameters.values()],
+        return_annotation=inspect.Signature.empty,
+    ))
+
+
 def describe_registered_tasks():
     import celery_queues
     import tasks  # noqa: F401  -- importing registers every task onto the app
@@ -61,7 +73,7 @@ def describe_registered_tasks():
         task = app.tasks[name]
         registered[name] = {
             "queue": celery_queues.queue_for(name),
-            "signature": str(inspect.signature(task.run)),
+            "signature": _call_signature(task.run),
             "options": {opt: _jsonable(getattr(task, opt, None)) for opt in _OPTIONS},
         }
     beat = {

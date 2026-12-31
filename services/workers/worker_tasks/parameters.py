@@ -25,8 +25,9 @@ SYSTEM_DEFAULTS: Dict[str, Any] = {
 }
 
 # METRIC_MAX_TOKENS_FLOOR (read by _apply_metric_max_tokens_floor at call
-# time) is imported from model_defaults further down, once /shared is on
-# sys.path: the worker image's PYTHONPATH is /app only.
+# time) is imported from model_defaults at the top of this module. That is
+# safe only because tasks.py puts /shared on sys.path before it imports
+# worker_tasks.parameters: the worker image's PYTHONPATH is /app only.
 
 
 def _apply_metric_max_tokens_floor(
