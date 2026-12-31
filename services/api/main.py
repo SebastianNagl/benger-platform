@@ -124,7 +124,6 @@ def _seed_llm_models_if_changed(db) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events"""
-    from app.core.schema_validator import ValidationMode, create_validator_from_env
     from auth_module import initialize_database
     from database import (
         SessionLocal,
@@ -168,69 +167,44 @@ async def lifespan(app: FastAPI):
             # Add robust error handling for database connection
             database_available = False
             try:
-                # Use Alembic for database migrations instead of create_all()
-                from alembic.config import Config
-                from app.core.startup_migrations import run_startup_migrations
+                if settings.run_startup_migrations:
+                    # Use Alembic for database migrations instead of create_all()
+                    from alembic.config import Config
+                    from app.core.startup_migrations import run_startup_migrations
 
-                alembic_cfg = Config("/app/alembic.ini")
-                alembic_cfg.set_main_option(
-                    "sqlalchemy.url",
-                    settings.database_url,
-                )
+                    alembic_cfg = Config("/app/alembic.ini")
+                    alembic_cfg.set_main_option(
+                        "sqlalchemy.url",
+                        settings.database_url,
+                    )
 
-                try:
-                    # One API process at a time migrates; see the module
-                    # docstring for why the lock wait must not block the
-                    # upgrade's CREATE INDEX CONCURRENTLY.
-                    run_startup_migrations(settings.database_url, alembic_cfg)
+                    try:
+                        # One API process at a time migrates; see the module
+                        # docstring for why the lock wait must not block the
+                        # upgrade's CREATE INDEX CONCURRENTLY.
+                        run_startup_migrations(settings.database_url, alembic_cfg)
 
-                except Exception as migration_error:
-                    logger.warning(f"Migration error (non-fatal): {migration_error}")
-                    # Don't fail startup if migrations have issues - log and continue
+                    except Exception as migration_error:
+                        logger.warning(f"Migration error (non-fatal): {migration_error}")
+                        # Don't fail startup if migrations have issues - log and continue
 
-                logger.info("Database connection established")
-                database_available = True
+                    logger.info("Database connection established")
+                    database_available = True
 
-                # Perform schema validation
-                logger.info("Validating database schema...")
-                validator = create_validator_from_env()
-                validation_result = validator.validate()
+                    # Raises SchemaCheckFailed (a RuntimeError) in strict mode.
+                    from app.core.schema_check import check_schema
 
-                if validation_result.is_valid:
-                    logger.info(validation_result.get_summary())
+                    check_schema()
                 else:
-                    logger.info(validation_result.get_summary())
-                    for error in validation_result.errors:
-                        logger.error(f"  {error}")
-                    for warning in validation_result.warnings:
-                        logger.warning(f"  {warning}")
-
-                    # In strict mode, refuse to start with schema errors
-                    if validator.mode == ValidationMode.STRICT and not validation_result.is_valid:
-                        raise RuntimeError(
-                            f"Schema validation failed with {len(validation_result.errors)} errors. "
-                            "Set SCHEMA_VALIDATION_MODE=lenient to start anyway."
-                        )
-
-                # Check type consistency
-                type_result = validator.check_type_consistency()
-                if not type_result.is_valid:
-                    logger.warning("Type consistency issues detected:")
-                    for error in type_result.errors:
-                        logger.error(f"  {error}")
-
-                # Check migration history
-                migration_result = validator.check_migration_history()
-                if not migration_result.is_valid:
-                    logger.warning("Migration history issues detected:")
-                    for error in migration_result.errors:
-                        logger.error(f"  {error}")
-
-                # The validator's engine is only needed at startup; close its
-                # pooled connection instead of keeping it for the process life.
-                _validator_engine = getattr(validator, "engine", None)
-                if _validator_engine is not None:
-                    _validator_engine.dispose()
+                    # The Helm chart's migration Job ran `alembic upgrade head`
+                    # and the schema check once for this release, before any
+                    # of its pods started; every uvicorn worker of every
+                    # replica repeating both only slowed the rollout.
+                    logger.info(
+                        "Skipping startup migrations and the schema check "
+                        "(RUN_STARTUP_MIGRATIONS=false): the deploy's migration job ran them"
+                    )
+                    database_available = True
 
             except RuntimeError:
                 raise  # Re-raise schema validation errors

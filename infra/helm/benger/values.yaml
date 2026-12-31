@@ -20,8 +20,9 @@ api:
   # 2 replicas removes the SPOF — rolling restarts no longer cause downtime.
   # 2 uvicorn workers per replica, as production runs it (the Dockerfile CMD
   # starts 4 for a plain `docker run`; the chart passes its own --workers).
-  # Several processes are safe because main.py wraps `alembic upgrade` in a
-  # Postgres advisory lock.
+  # With migrations.enabled the pods do not migrate at all (the migration Job
+  # does, RUN_STARTUP_MIGRATIONS=false); otherwise several processes are safe
+  # because main.py wraps `alembic upgrade` in a Postgres advisory lock.
   # DB connections: every uvicorn process holds a sync pool (DB_POOL_SIZE 5
   # + DB_MAX_OVERFLOW 5) and an async pool (DB_ASYNC_POOL_SIZE 3 +
   # DB_ASYNC_MAX_OVERFLOW 3), at most 16 (services/api/database.py, set

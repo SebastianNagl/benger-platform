@@ -3014,3 +3014,12 @@ def project_is_wizard_draft(project) -> bool:
     """Instance twin of the draft half of :func:`project_listable`."""
     return bool(getattr(project, "is_wizard_draft", False))
 
+
+
+# The relationships above name classes of models.py by string ("User",
+# "Organization", ...). SQLAlchemy resolves those names when the mappers are
+# first configured, so a process (a script, a test, an overlay worker) that
+# imported only this module failed its first query with "expression 'User'
+# failed to locate a name". Importing models here registers them. models.py
+# never imports this module, so there is no cycle.
+import models  # noqa: E402,F401

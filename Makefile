@@ -24,7 +24,26 @@ DOCKER_COMPOSE_DEV := $(DOCKER_COMPOSE_CMD) -p $(DEV_COMPOSE_PROJECT) -f infra/d
 # free host port and several such stacks never collide on 5433/6380, which
 # the default benger-test keeps (docker-compose.test.yml).
 TEST_PORTS_ENV := $(if $(filter-out benger-test,$(TEST_COMPOSE_PROJECT)),TEST_DB_PORT=$${TEST_DB_PORT-} TEST_REDIS_PORT=$${TEST_REDIS_PORT-})
-DOCKER_COMPOSE_TEST := BENGER_TRAEFIK_PROJECT=$(TEST_COMPOSE_PROJECT) $(TEST_PORTS_ENV) $(DOCKER_COMPOSE_CMD) -p $(TEST_COMPOSE_PROJECT) -f $(CURDIR)/infra/docker-compose.test.yml
+# The API, Traefik (the frontend), the Traefik dashboard and MinIO cannot get
+# a free port from Docker the same way: the API signs presigned URLs for the
+# MinIO host port and builds links from the frontend port, so both must be
+# known before the containers start, and stay the same on every make call
+# for the stack (a changed value would recreate its containers). benger-test
+# keeps 8002, 8090, 8091 and 9100. A custom test project gets four
+# consecutive ports from TEST_PORT_BASE, derived from its name (20000-29999,
+# below the ephemeral ranges of Linux and macOS), so parallel stacks never
+# collide on the defaults. Set TEST_API_PORT, TEST_TRAEFIK_PORT,
+# TEST_TRAEFIK_DASHBOARD_PORT or TEST_MINIO_PORT to pick one yourself.
+# scripts/tests/test_make_test_ports.py checks this.
+TEST_PORT_BASE := $(if $(filter-out benger-test,$(TEST_COMPOSE_PROJECT)),$(shell printf '%s' '$(TEST_COMPOSE_PROJECT)' | cksum | awk '{print 20000 + ($$1 % 2500) * 4}'))
+TEST_API_PORT ?= $(if $(TEST_PORT_BASE),$(TEST_PORT_BASE),8002)
+TEST_TRAEFIK_PORT ?= $(if $(TEST_PORT_BASE),$(shell expr $(TEST_PORT_BASE) + 1),8090)
+TEST_TRAEFIK_DASHBOARD_PORT ?= $(if $(TEST_PORT_BASE),$(shell expr $(TEST_PORT_BASE) + 2),8091)
+TEST_MINIO_PORT ?= $(if $(TEST_PORT_BASE),$(shell expr $(TEST_PORT_BASE) + 3),9100)
+TEST_APP_PORTS_ENV := TEST_API_PORT=$(TEST_API_PORT) TEST_TRAEFIK_PORT=$(TEST_TRAEFIK_PORT) TEST_TRAEFIK_DASHBOARD_PORT=$(TEST_TRAEFIK_DASHBOARD_PORT) TEST_MINIO_PORT=$(TEST_MINIO_PORT)
+TEST_API_URL := http://localhost:$(TEST_API_PORT)
+TEST_FRONTEND_URL := http://benger-test.localhost:$(TEST_TRAEFIK_PORT)
+DOCKER_COMPOSE_TEST := BENGER_TRAEFIK_PROJECT=$(TEST_COMPOSE_PROJECT) $(TEST_PORTS_ENV) $(TEST_APP_PORTS_ENV) $(DOCKER_COMPOSE_CMD) -p $(TEST_COMPOSE_PROJECT) -f $(CURDIR)/infra/docker-compose.test.yml
 TEST_PROJECT_FILTER := label=com.docker.compose.project=$(TEST_COMPOSE_PROJECT)
 API_DIR := services/api
 FRONTEND_DIR := services/frontend
@@ -252,8 +271,9 @@ db-restore: ## Restore database from backup (requires BACKUP_FILE=path/to/backup
 #
 # Ports (isolated from dev):
 #   PostgreSQL: 5433, Redis: 6380 (a free port for a custom
-#   COMPOSE_PROJECT_NAME; test-start and test-status print them),
-#   API: 8002, Frontend: 8090
+#   COMPOSE_PROJECT_NAME), API: 8002, Frontend: 8090, MinIO: 9100 (a fixed
+#   block per custom COMPOSE_PROJECT_NAME, see TEST_PORT_BASE); test-start
+#   and test-status print them
 #
 # NOTE: test-start does NOT rebuild images to avoid memory spikes that
 # can kill the dev environment. Use test-build after code changes.
@@ -279,7 +299,7 @@ test: ## Run full test suite (clean -> build -> seed -> test all -> stop -> prun
 	done
 	@echo "$(YELLOW)⏳ Verifying API responds...$(NC)"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
-		if curl -sf http://localhost:8002/health > /dev/null 2>&1; then \
+		if curl -sf $(TEST_API_URL)/health > /dev/null 2>&1; then \
 			echo "$(GREEN)  API responding!$(NC)"; \
 			break; \
 		fi; \
@@ -317,7 +337,7 @@ test-start: ## Start test infrastructure (all services)
 	done
 	@echo "$(YELLOW)⏳ Verifying API responds...$(NC)"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
-		if curl -sf http://localhost:8002/health > /dev/null 2>&1; then \
+		if curl -sf $(TEST_API_URL)/health > /dev/null 2>&1; then \
 			echo "$(GREEN)  API responding!$(NC)"; \
 			break; \
 		fi; \
@@ -333,7 +353,7 @@ test-start: ## Start test infrastructure (all services)
 	fi
 	@echo "$(YELLOW)⏳ Verifying frontend→API proxy chain...$(NC)"
 	@for i in 1 2 3 4 5 6 7 8 9 10 11 12; do \
-		if curl -sf -X POST http://benger-test.localhost:8090/api/auth/login \
+		if curl -sf -X POST $(TEST_FRONTEND_URL)/api/auth/login \
 			-H "Content-Type: application/json" \
 			-d '{"username":"admin","password":"admin"}' > /dev/null 2>&1; then \
 			echo "$(GREEN)  Frontend→API proxy OK!$(NC)"; \
@@ -345,8 +365,9 @@ test-start: ## Start test infrastructure (all services)
 	@echo ""
 	@echo "$(GREEN)✅ Test infrastructure ready!$(NC)"
 	@echo ""
-	@echo "  📍 Frontend: http://benger-test.localhost:8090"
-	@echo "  📍 API: http://localhost:8002"
+	@echo "  📍 Frontend: $(TEST_FRONTEND_URL)"
+	@echo "  📍 API: $(TEST_API_URL)"
+	@echo "  📍 MinIO: http://benger-test.localhost:$(TEST_MINIO_PORT)"
 	@echo "  📍 PostgreSQL: $$($(DOCKER_COMPOSE_TEST) port test-db 5432 2>/dev/null)"
 	@echo "  📍 Redis: $$($(DOCKER_COMPOSE_TEST) port test-redis 6379 2>/dev/null)"
 	@echo ""
@@ -417,6 +438,10 @@ test-status: ## Check test infrastructure health
 		echo "$(GREEN)✅ Test infrastructure is running$(NC)"; \
 		echo ""; \
 		docker ps --filter "$(TEST_PROJECT_FILTER)" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"; \
+		echo ""; \
+		echo "  📍 Frontend: $(TEST_FRONTEND_URL)"; \
+		echo "  📍 API: $(TEST_API_URL)"; \
+		echo "  📍 MinIO: http://benger-test.localhost:$(TEST_MINIO_PORT)"; \
 	else \
 		echo "$(YELLOW)⚠️  Test infrastructure is not running$(NC)"; \
 		echo "$(YELLOW)💡 Run 'make test-start' to start it$(NC)"; \
@@ -476,7 +501,7 @@ test-all: ## Run all tests (requires test-start first)
 	echo "$(BLUE)4️⃣  E2E Tests (Playwright)$(NC)"; \
 	cd $(CURDIR)/services/frontend && \
 	E2E_ISOLATED=true \
-	PLAYWRIGHT_BASE_URL=http://benger-test.localhost:8090 \
+	PLAYWRIGHT_BASE_URL=$(TEST_FRONTEND_URL) \
 	E2E_OVERLAYS="$(E2E_OVERLAYS)" npx playwright test --reporter=line && E2E_RESULT=0 || E2E_RESULT=1; \
 	echo ""; \
 	echo "$(BLUE)─── TEST RESULTS ───$(NC)"; \
@@ -528,7 +553,7 @@ test-e2e: ## Run E2E Playwright tests (skips tests of overlays not in E2E_OVERLA
 	@cd $(FRONTEND_DIR) && npx playwright install chromium --with-deps 2>/dev/null || npx playwright install chromium
 	@cd $(FRONTEND_DIR) && \
 	E2E_ISOLATED=true \
-	PLAYWRIGHT_BASE_URL=http://benger-test.localhost:8090 \
+	PLAYWRIGHT_BASE_URL=$(TEST_FRONTEND_URL) \
 	$(if $(GREP),,E2E_OVERLAYS="$(E2E_OVERLAYS)") \
 	npx playwright test $(if $(FILE),$(FILE),) $(if $(GREP),--grep "$(GREP)",) --reporter=$(if $(E2E_REPORTER),$(E2E_REPORTER),line)
 
@@ -663,7 +688,7 @@ test-quiet: ## Run tests with minimal output (for agents/CI)
 	$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner 2>&1 | tail -5 && API_RESULT=0 || API_RESULT=1; \
 	$(DOCKER_COMPOSE_TEST) --profile test run --rm test-workers-runner 2>&1 | tail -5 && WORKER_RESULT=0 || WORKER_RESULT=1; \
 	cd $(CURDIR)/services/frontend && npm test -- --silent 2>&1 | tail -5 && FRONTEND_RESULT=0 || FRONTEND_RESULT=1; \
-	cd $(CURDIR)/services/frontend && E2E_ISOLATED=true PLAYWRIGHT_BASE_URL=http://benger-test.localhost:8090 \
+	cd $(CURDIR)/services/frontend && E2E_ISOLATED=true PLAYWRIGHT_BASE_URL=$(TEST_FRONTEND_URL) \
 	npx playwright test --reporter=dot 2>&1 | tail -10 && E2E_RESULT=0 || E2E_RESULT=1; \
 	\
 	$(MAKE) -C $(CURDIR) --no-print-directory test-prune >/dev/null 2>&1 || true; \

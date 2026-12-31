@@ -1,0 +1,116 @@
+name: Overlay Check
+
+# A platform PR can break an overlay without failing a single platform test:
+# the platform suites check only that the names an overlay imports still
+# exist (tests/contracts/overlay_imports*.json), not what they do. A changed
+# response shape, SQL filter or serializer field passes here and breaks the
+# overlay later, on its own dev branch or in the release build.
+#
+# This workflow asks the private release repository to run the overlays'
+# smoke tests against the head commit of this PR, before it merges. Its
+# handler for the event checks the overlays out next to the platform at that
+# commit, runs each overlay's smoke suite (the extended overlay's "Extended
+# Tests" smoke set, which loads the rubric tier, and the other overlays'
+# own) and reports the result on the PR head as the commit status "Overlay
+# Smoke". Until that handler exists there, the event is received and
+# ignored, and PRs carry no such status.
+# The tests run there, not here, because this repository is public and so
+# are its Actions logs: the overlays' code, test names and tracebacks must
+# not show up in them. The event type is platform-pr-check, which starts no
+# build and no release there (those listen for core-updated).
+#
+# It runs for PRs into dev and main that touch the backend or the
+# extension contract. A PR from a fork, and one opened by Dependabot, gets
+# no Actions secrets: the job says so in its summary and dispatches nothing,
+# so such a PR carries no "Overlay Smoke" status.
+#
+# The receiving repository is named by the EXTENDED_REPO secret (owner/repo)
+# and EXTENDED_REPO_NAME (the repo name, the App token scope), the same
+# secrets and GitHub App as the core-updated dispatch in ci.yml, so the
+# public YAML names no private repository. Required secrets:
+#   DEPLOY_DISPATCH_APP_ID, DEPLOY_DISPATCH_APP_PRIVATE_KEY - GitHub App
+#     installed only on the release repository, Contents read and write
+#   EXTENDED_REPO, EXTENDED_REPO_NAME
+# scripts/tests/test_overlay_check_workflow.py checks this file.
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'services/api/**'
+      - 'services/shared/**'
+      - 'services/workers/**'
+      - 'infra/docker-compose.test.yml'
+      - '.github/workflows/overlay-check.yml'
+
+# A newer push to the PR replaces the older request.
+concurrency:
+  group: overlay-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    name: Request overlay smoke tests
+    # Forks never get the secrets; their PRs are reviewed and tested by hand.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the dispatch secrets
+        id: gate
+        env:
+          EXTENDED_REPO: ${{ secrets.EXTENDED_REPO }}
+          APP_ID: ${{ secrets.DEPLOY_DISPATCH_APP_ID }}
+        run: |
+          if [ -z "$EXTENDED_REPO" ] || [ -z "$APP_ID" ]; then
+            msg="No overlay smoke tests requested: this run has no dispatch secrets (EXTENDED_REPO, DEPLOY_DISPATCH_APP_ID). Dependabot runs never get them; on another PR, set them in the repository's Actions secrets."
+            echo "::notice::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate token
+        if: steps.gate.outputs.configured == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.DEPLOY_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_DISPATCH_APP_PRIVATE_KEY }}
+          # Token scoped to the release repository only.
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ secrets.EXTENDED_REPO_NAME }}
+
+      - name: Dispatch the overlay smoke tests
+        if: steps.gate.outputs.configured == 'true'
+        uses: peter-evans/repository-dispatch@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          repository: ${{ secrets.EXTENDED_REPO }}
+          event-type: platform-pr-check
+          # The PR's head commit, not github.sha (the merge ref of this run):
+          # the commit status has to land on the commit the PR shows. The
+          # overlays are tested at their branch of the same name as the PR's
+          # base (dev pairs with dev, main with main).
+          client-payload: >-
+            {"platform_repository": "${{ github.repository }}",
+             "platform_sha": "${{ github.event.pull_request.head.sha }}",
+             "pr_number": ${{ github.event.pull_request.number }},
+             "base_ref": "${{ github.base_ref }}",
+             "status_context": "Overlay Smoke"}
+
+      - name: Summary
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          {
+            echo "Requested the overlay smoke tests for $HEAD_SHA against the overlays' $BASE_REF branches."
+            echo "The result arrives on this PR as the commit status \"Overlay Smoke\"."
+          } >> "$GITHUB_STEP_SUMMARY"
