@@ -231,6 +231,30 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
         engine.dispose()
 
 
+def test_downgrade_puts_the_values_back_into_jsonb_columns(empty_database_url):
+    """A database built from the migrations has jsonb columns; restoring into
+    them used to fail with "COALESCE could not convert type json to jsonb"."""
+    engine = _engine(empty_database_url)
+    try:
+        with engine.connect() as conn:
+            conn.execute(sa.text(tables_sql("jsonb")))
+            migration(209).apply(conn)
+            _insert_rows(conn)
+            mig = migration(210)
+            mig.install(conn)
+            assert _move(engine)["task_evaluations"] == 3
+            mig.restore(conn, blocks=1)
+            rows = conn.execute(
+                sa.text(
+                    "SELECT ground_truth, prediction, ground_truth_sha256, prediction_sha256 "
+                    "FROM task_evaluations ORDER BY id"
+                )
+            ).all()
+            assert rows == [(json.loads(MUSTER), json.loads(a), None, None) for a in ANSWERS]
+    finally:
+        engine.dispose()
+
+
 def test_the_trigger_moves_values_a_writer_still_sends_inline(engine):
     mig = migration(210)
     with engine.connect() as conn:

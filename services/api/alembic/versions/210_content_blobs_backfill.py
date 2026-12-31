@@ -182,12 +182,28 @@ _RANGE = (
 )
 
 
-def _restore_sql(table: str) -> str:
+def _column_type(bind, table: str, column: str) -> str:
+    """The column's own type: ``json`` on production, ``jsonb`` on a database
+    built from the migrations."""
+    return bind.execute(
+        text(
+            "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
+            "WHERE attrelid = CAST(:table AS regclass) AND attname = :column"
+        ),
+        {"table": table, "column": column},
+    ).scalar()
+
+
+def _restore_sql(bind, table: str) -> str:
     fields = TABLES[table]
     sets = ",\n    ".join(
         [
             f"{inline} = COALESCE(r.{inline}, "
-            + (f"CAST(b{i}.body AS json)" if j else f"b{i}.body")
+            + (
+                f"CAST(b{i}.body AS {_column_type(bind, table, inline)})"
+                if j
+                else f"b{i}.body"
+            )
             + ")"
             for i, (inline, _ref, j) in enumerate(fields)
         ]
@@ -224,7 +240,7 @@ def restore(bind, blocks: int = RESTORE_BLOCKS) -> None:
         bind.execute(text(f"DROP INDEX CONCURRENTLY IF EXISTS {_inline_index(table)}"))
     bind.execute(text("DROP FUNCTION IF EXISTS content_blobs_put(text)"))
     for table in TABLES:
-        statement = text(_restore_sql(table))
+        statement = text(_restore_sql(bind, table))
         end = _blocks(bind, table)
         for first in range(0, end + 1, blocks):
             bind.execute(statement, {"first": first, "last": first + blocks})
