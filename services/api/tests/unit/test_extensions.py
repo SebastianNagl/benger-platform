@@ -355,7 +355,10 @@ class TestExtensionLoader:
         # 2.139 reads the caller through the session the route uses
         # (require_user_sync / get_current_user_sync, auth_dependency) and
         # adds the async route guard (app.core.async_route_guard).
-        assert CORE_API_VERSION == "2.139"
+        # 2.140 adds benger_shared, the stable extension API, and from now on
+        # versions only it, the hook keys and the registry attributes
+        # (services/shared/benger_shared/surface.json records the surface).
+        assert CORE_API_VERSION == "2.140"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

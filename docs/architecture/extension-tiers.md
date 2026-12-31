@@ -42,10 +42,20 @@ exam form), and the frontend's shared components and helpers.
   `/api/ext/<id>`. Routes it took over from another overlay keep their paths
   only when it declares them in `LEGACY_ROUTES` and the platform lists them
   for it in `shared/legacy_overlay_routes.json`, route by route.
-- **Imports.** Each overlay's platform imports are pinned in a pair of
-  contract files of its own (`tests/contracts/overlay_imports*.json`), so a
-  platform change that breaks one fails platform CI. The rubric overlay may
-  pin no `routers.*` or private name at all.
+- **Imports.** The stable extension API is the `benger_shared` package
+  (`shared/benger_shared/`): the schema, database sessions, authentication
+  and access checks, task dispatch, storage, flags and the other primitives
+  every overlay needs, under one name each, whatever module holds them
+  inside the platform. `CORE_API_VERSION` versions that surface (recorded in
+  `shared/benger_shared/surface.json`, which the api and workers suites
+  check), the hook keys and the registry attributes, and nothing else. An
+  import of any other platform module is an internal: each overlay's such
+  imports are still pinned in a pair of contract files of its own
+  (`tests/contracts/overlay_imports*.json`), so a platform change that
+  breaks one fails platform CI, and the platform PR check
+  `.github/workflows/overlay-check.yml` asks the release repository to run
+  the overlays' smoke tests against the PR head. The rubric overlay may pin
+  no `routers.*` or private name at all.
 - **End-to-end tests.** Overlay specs carry their overlay's tag (`@rubric`,
   `@extended`, `@compliance`) and run against a stack built with that
   overlay (`E2E_OVERLAYS`, `services/frontend/e2e/overlayTags.js`).

@@ -1,11 +1,28 @@
 # Core API changelog
 
 `CORE_API_VERSION` in `services/shared/core_version.py` is the contract
-version the platform exposes to extension packages (overlays). Bump it
-whenever a platform symbol an overlay imports is added, renamed or removed,
-and add an entry here that names what changed. Overlays accept a range of
-core versions (for example every 2.x from a minimum on), so nothing reads
-this log at runtime; it tells overlay authors which core a symbol needs.
+version the platform exposes to extension packages (overlays). Since 2.140 it
+versions the stable extension API only: the `benger_shared` package (its
+explicit exports and the schema modules it re-exports, recorded in
+`services/shared/benger_shared/surface.json`), the hook keys of `HOOK_SPECS`
+and the attributes the extension registry reads from an overlay. Bump it when
+one of those changes, rewrite the surface record
+(`python3 services/shared/benger_shared/surface.py --write`, which refuses a
+changed surface under the old version) and add an entry here that names what
+changed.
+
+An overlay import of any other platform module is an internal of the
+platform and needs no bump: the pinned import lists
+(`services/api/tests/contracts/overlay_imports*.json`) keep its names
+resolving, and the platform PR check (`.github/workflows/overlay-check.yml`)
+asks the release repository to run the overlays' smoke tests against the PR
+head, which catches what a change there breaks. Up to 2.139 the
+version was bumped for every symbol an overlay started to import, about
+1.5 times a day, which made it a commit counter rather than a contract.
+
+Overlays accept a range of core versions (for example every 2.x from a
+minimum on), so nothing reads this log at runtime; it tells overlay authors
+which core a symbol needs.
 
 ## What each version added
 
@@ -3721,3 +3738,24 @@ event loop.
   - `services.project_access.websocket_may_watch_project(db, user_id,
     project_id)`, the websocket progress channels' access check (sync, for a
     worker thread; closes `db`).
+
+- 2.140: `benger_shared`, the stable extension API (services/shared/benger_shared/):
+  one lazy namespace for the primitives overlays build on, whatever module
+  holds them inside the platform. It exports every class and function that
+  `models`, `project_models` and `report_models` define (looked up in that
+  order, so one name configures every mapper), the database sessions
+  (`get_db`, `get_async_db`, `SessionLocal`, `engine`, `Base`),
+  `require_user`, the project access checks of `services.project_access`,
+  the nine router helpers the extended overlay still imports from
+  `routers.*` (`ProjectAccess`, `require_project_access`,
+  `STUDENT_SHARE_KINDS`, `select_due_counts_by_project`,
+  `resolve_user_org_for_project`, `can_manage_organization`,
+  `add_existing_user`, `invite_or_reuse`, `pending_invitation`), task
+  dispatch, cache, object storage, encryption, feature flags and extension
+  activation, the model provider resolver, display names and
+  `AnnotationWriteRejected`; each name is marked as resolving in both images
+  or in the api image only. From this version on the version covers that
+  surface, the hook keys and the registry attributes only (see the top of
+  this page). Also: `project_models` imports `models` itself, so a process
+  that imports only `project_models` no longer fails its first query with
+  "expression 'User' failed to locate a name".

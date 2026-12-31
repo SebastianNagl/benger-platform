@@ -15,13 +15,23 @@ on a single line in the form: CORE_API_VERSION = "<version>". The parser
 takes the first line that starts with the constant's name, so no line of
 this docstring may start with it either.
 
-Bump the version whenever a symbol an overlay imports is added, renamed or
-removed, and log what changed in docs/core-api-changelog.md.
+What the version covers (core 2.140 on): the stable extension API, that is
+the ``benger_shared`` package (its explicit exports and the schema modules
+it re-exports, recorded in services/shared/benger_shared/surface.json), the
+hook keys in services/api/extensions.py HOOK_SPECS and the attributes the
+extension registry reads from an overlay. Bump it when one of those changes,
+rewrite the surface record (``python3 services/shared/benger_shared/surface.py
+--write``) and log what changed in docs/core-api-changelog.md. Do not bump it
+when an overlay starts to import some other platform module: that is an
+internal of the platform, guarded by the pinned import lists
+(services/api/tests/contracts/overlay_imports*.json) and by the overlays'
+smoke tests, which the platform PR check requests for the PR head
+(.github/workflows/overlay-check.yml), not by a version.
 """
 
 import os
 
-CORE_API_VERSION = "2.139"
+CORE_API_VERSION = "2.140"
 
 
 def extended_required() -> bool:
