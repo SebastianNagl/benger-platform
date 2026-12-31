@@ -421,6 +421,8 @@ project (`any`) or only for its own projects (`bound`).
 | PUT | `/api/projects/{project_id}/task-rubrics/{rubric_id}` | `tasks:write` | bound |
 | POST | `/api/projects/{project_id}/task-rubrics/{rubric_id}/activate` | `tasks:write` | bound |
 | POST | `/api/projects/{project_id}/task-rubrics/{rubric_id}/archive` | `tasks:write` | bound |
+| GET | `/api/projects/{project_id}/task-rubrics/{rubric_id}/graphs` | `tasks:read_reference` | bound |
+| GET | `/api/projects/{project_id}/task-rubrics/{rubric_id}/graphs/{version}` | `tasks:read_reference` | bound |
 | GET | `/api/projects/{project_id}/tasks` | `tasks:read_reference` | bound |
 | POST | `/api/projects/{project_id}/tasks/assign` | `tasks:write` | bound |
 | POST | `/api/projects/{project_id}/tasks/bulk-archive` | `tasks:write` | bound |

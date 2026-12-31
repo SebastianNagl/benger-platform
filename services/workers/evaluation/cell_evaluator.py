@@ -453,14 +453,19 @@ def _stamp_rubric_result(result, judge_prompts, task_rubric, project_config=None
     """Stamp an ``llm_judge_rubric`` judge result with its rubric provenance
     and grade (in place), for every lane that grades against a task rubric.
 
-    ``result`` gets ``rubric_id`` plus the Notenpunkte fields from
-    ``_stamp_rubric_grade``; ``judge_prompts`` (the ``_judge_prompts_used``
-    dict) gets ``task_rubric_id`` / ``task_rubric_generator`` so a reader
-    can tell which sheet and generator the row was scored against.
+    ``result`` gets ``rubric_id`` (and ``graph_revision_id`` when the sheet
+    carries a solution graph: the immutable revision it was graded with)
+    plus the Notenpunkte fields from ``_stamp_rubric_grade``;
+    ``judge_prompts`` (the ``_judge_prompts_used`` dict) gets
+    ``task_rubric_id`` / ``task_rubric_generator`` so a reader can tell
+    which sheet and generator the row was scored against.
     Non-dict inputs (error paths) are left untouched.
     """
+    revision = getattr(task_rubric, "graph_revision_id", None)
     if isinstance(result, dict):
         result["rubric_id"] = task_rubric.id
+        if revision:
+            result["graph_revision_id"] = revision
         _stamp_rubric_grade(result, task_rubric, project_config)
     if isinstance(judge_prompts, dict):
         judge_prompts["task_rubric_id"] = task_rubric.id

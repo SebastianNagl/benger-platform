@@ -13,6 +13,23 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
 
 - default: the task's single ``status='active'`` sheet (unique per task,
   ``ux_task_rubrics_one_active``);
+- ``metric_parameters.rubric_selector.slot: 2``: the task's second active
+  sheet (``status='second_active'``, unique per task,
+  ``ux_task_rubrics_one_second_active``), for the second of two practice
+  grades per submission; no fallback, a task without one has no sheet.
+  ``slot: 1`` is the default path;
+- ``metric_parameters.rubric_selector.graph_revisions``, a map
+  ``{task_id: revision_id}``: the sheet of the task whose current solution
+  graph (``task_rubric_graphs``) is that immutable revision, whatever its
+  status (an archived sheet still grades what it graded), so a pinned
+  campaign or a replay grades with exactly the content it names. Among
+  several such sheets the active one comes first, then the second active
+  one, a candidate and an archived one, newest first in each; on a project
+  with ``rubric_review_required`` a confirmed sheet comes before one
+  nobody reviewed, and a rejected one never grades. A task the map does not
+  name, or whose revision no sheet carries as its current graph, has no
+  sheet: a pinned grading never falls back to other content. The map wins
+  over ``generator_model_id`` and ``slot``;
 - ``metric_parameters.rubric_selector.generator_model_id``: that generator's
   newest non-archived sheet, the lever for crossed rubric-source x judge
   designs. On a project with ``rubric_review_required`` a sheet a person
@@ -70,6 +87,12 @@ USE_TASK_RUBRIC_PARAM = "use_task_rubric"
 #: held immediate grading (``eval_metadata.billing_block.reason``) and of a
 #: held config (``eval_metadata.held_configs[].reason``).
 RUBRIC_MISSING = "rubric_missing"
+
+#: ``status`` of a task's second active sheet (``task_rubric_service``).
+STATUS_SECOND_ACTIVE = "second_active"
+
+#: Order of the statuses among the sheets a revision selector finds.
+_STATUS_RANK = {"active": 0, STATUS_SECOND_ACTIVE: 1, "candidate": 2, "archived": 3}
 
 #: ``review_state`` of a sheet a person checked and confirmed. Same value as
 #: ``task_rubric_service.REVIEW_STATE_CONFIRMED`` (that module is async-only
@@ -150,17 +173,42 @@ def _newest_first(rows) -> list:
     )
 
 
+def _pick_by_revision(rows, revision, review_required):
+    found = [
+        r
+        for r in rows or ()
+        if revision
+        and getattr(r, "graph_revision_id", None) == revision
+        and _has_scored_step(r)
+    ]
+    found = sorted(
+        _newest_first(found),
+        key=lambda r: _STATUS_RANK.get(getattr(r, "status", None), len(_STATUS_RANK)),
+    )
+    if not review_required:
+        return found[0] if found else None
+    return _checked_or_unreviewed(found)
+
+
 def pick_grading_rubric(
     rows: Iterable[Any],
     *,
     generator: Optional[str] = None,
     review_required: bool = False,
+    slot: int = 1,
+    revision: Optional[str] = None,
+    pinned: bool = False,
 ):
     """The sheet a sheet judge grades one task with, picked from ``rows``
     (that task's ``task_rubrics`` rows, any status), else None. Pure: the
     selection rule of the module doc. ``generator`` is the selector's
     ``generator_model_id``; ``review_required`` the project's
-    ``rubric_review_required``."""
+    ``rubric_review_required``; ``slot`` the selector's ``slot``.
+    ``pinned`` says the selector carries a ``graph_revisions`` map, and
+    ``revision`` is what it names for this task (None: nothing), matched
+    against each row's ``graph_revision_id``."""
+    if pinned:
+        return _pick_by_revision(rows, revision, review_required)
     usable = [
         r for r in rows or () if getattr(r, "status", None) != "archived" and _has_scored_step(r)
     ]
@@ -171,6 +219,8 @@ def pick_grading_rubric(
         if not review_required:
             return own[0] if own else None
         return _checked_or_unreviewed(own)
+    if slot == 2:
+        return next((r for r in usable if r.status == STATUS_SECOND_ACTIVE), None)
     active = next((r for r in usable if r.status == "active"), None)
     if active is not None:
         return active
@@ -185,17 +235,44 @@ def is_unchecked_fallback(row, *, review_required: bool) -> bool:
     return bool(review_required) and row is not None and _is_unreviewed(row)
 
 
+def _selector(metric_parameters) -> dict:
+    selector = (metric_parameters or {}).get("rubric_selector") if isinstance(
+        metric_parameters, dict
+    ) else None
+    return selector if isinstance(selector, dict) else {}
+
+
 def _selector_generator(metric_parameters) -> Optional[str]:
-    selector = (metric_parameters or {}).get("rubric_selector") or {}
-    generator = selector.get("generator_model_id") if isinstance(selector, dict) else None
+    generator = _selector(metric_parameters).get("generator_model_id")
     return generator if generator else None
 
 
-def _strict_pick_found(rows, generator) -> bool:
+def selector_slot(metric_parameters) -> int:
+    """The active slot the selector asks for: 2 for ``slot: 2``, else 1."""
+    slot = _selector(metric_parameters).get("slot")
+    return 2 if slot == 2 and not isinstance(slot, bool) else 1
+
+
+def selector_revisions(metric_parameters) -> Optional[dict]:
+    """The selector's ``graph_revisions`` map (``{task_id: revision_id}``),
+    else None. A map that is no object counts as an empty one, so a broken
+    pin grades nothing instead of grading something else."""
+    selector = _selector(metric_parameters)
+    if "graph_revisions" not in selector:
+        return None
+    revisions = selector.get("graph_revisions")
+    if not isinstance(revisions, dict):
+        return {}
+    return {str(t): r for t, r in revisions.items() if isinstance(r, str) and r}
+
+
+def _strict_pick_found(rows, generator, slot=1) -> bool:
     """Whether the rule without the unchecked fallback finds a sheet, which
     then needs no review flag to be read."""
     if generator:
         return False
+    if slot == 2:
+        return True
     return any(getattr(r, "status", None) == "active" and _has_scored_step(r) for r in rows)
 
 
@@ -209,16 +286,34 @@ def resolve_grading_rubric(db, task, metric_parameters, *, review_required: Opti
     """
     from project_models import TaskRubric
 
+    revisions = selector_revisions(metric_parameters)
+    if revisions is not None:
+        revision = revisions.get(str(task.id))
+        if not revision:
+            return None
+        rows = (
+            db.query(TaskRubric)
+            .filter(TaskRubric.task_id == task.id, TaskRubric.graph_revision_id == revision)
+            .all()
+        )
+        if review_required is None:
+            review_required = _project_requires_review(db, task)
+        return pick_grading_rubric(
+            rows, review_required=bool(review_required), pinned=True, revision=revision
+        )
     generator = _selector_generator(metric_parameters)
+    slot = selector_slot(metric_parameters)
     query = db.query(TaskRubric).filter(
         TaskRubric.task_id == task.id, TaskRubric.status != "archived"
     )
     if generator:
         query = query.filter(TaskRubric.generator_model_id == generator)
     rows = query.all()
-    if review_required is None and not _strict_pick_found(rows, generator):
+    if review_required is None and not _strict_pick_found(rows, generator, slot):
         review_required = _project_requires_review(db, task)
-    return pick_grading_rubric(rows, generator=generator, review_required=bool(review_required))
+    return pick_grading_rubric(
+        rows, generator=generator, review_required=bool(review_required), slot=slot
+    )
 
 
 _TASK_ID_CHUNK = 1000
@@ -234,16 +329,24 @@ def resolve_grading_rubric_ids(
     from project_models import Task, TaskRubric
 
     wanted = [str(t) for t in task_ids or () if t]
+    revisions = selector_revisions(metric_parameters)
+    if revisions is not None:
+        wanted = [t for t in wanted if revisions.get(t)]
     if not wanted:
         return {}
     generator = _selector_generator(metric_parameters)
+    slot = selector_slot(metric_parameters)
     if review_required is None:
         project_id = db.query(Task.project_id).filter(Task.id == wanted[0]).scalar()
         review_required = _project_id_requires_review(db, project_id)
 
-    query = db.query(TaskRubric).filter(TaskRubric.status != "archived")
-    if generator:
-        query = query.filter(TaskRubric.generator_model_id == generator)
+    query = db.query(TaskRubric)
+    if revisions is None:
+        query = query.filter(TaskRubric.status != "archived")
+        if generator:
+            query = query.filter(TaskRubric.generator_model_id == generator)
+    else:
+        query = query.filter(TaskRubric.graph_revision_id.isnot(None))
 
     by_task: dict = {}
     for i in range(0, len(wanted), _TASK_ID_CHUNK):
@@ -252,7 +355,17 @@ def resolve_grading_rubric_ids(
 
     picked: dict = {}
     for task_id, rows in by_task.items():
-        row = pick_grading_rubric(rows, generator=generator, review_required=bool(review_required))
+        if revisions is not None:
+            row = pick_grading_rubric(
+                rows,
+                review_required=bool(review_required),
+                pinned=True,
+                revision=revisions.get(task_id),
+            )
+        else:
+            row = pick_grading_rubric(
+                rows, generator=generator, review_required=bool(review_required), slot=slot
+            )
         if row is not None:
             picked[task_id] = row.id
     return picked
@@ -331,6 +444,7 @@ __all__ = [
     "REVIEW_STATE_CONFIRMED",
     "RUBRIC_JUDGE_METRIC",
     "RUBRIC_MISSING",
+    "STATUS_SECOND_ACTIVE",
     "USE_TASK_RUBRIC_PARAM",
     "is_rubric_judge",
     "is_unchecked_fallback",
@@ -339,6 +453,8 @@ __all__ = [
     "register_sheet_judge_metric",
     "resolve_grading_rubric",
     "resolve_grading_rubric_ids",
+    "selector_revisions",
+    "selector_slot",
     "split_held_rubric_judges",
     "unregister_sheet_judge_metric",
 ]

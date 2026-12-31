@@ -256,6 +256,27 @@ describe('ProjectDataTab — grading sheets column', () => {
     expect(candidate).toHaveTextContent('annotationTab.rubrics.unchecked')
   })
 
+  it('labels the second active sheet apart from the active one', () => {
+    mockTasks = [
+      {
+        ...examTask({ sachverhalt: 'S' }),
+        project_id: 'project-1',
+        rubrics: [
+          sheet({}),
+          sheet({ id: 'sheet-two', status: 'second_active' }),
+        ],
+      },
+    ]
+    render(<ProjectDataTab projectId="project-1" />)
+
+    expect(screen.getByTestId('task-rubric-sheet-a')).toHaveTextContent(
+      'rubricPanel.active',
+    )
+    const second = screen.getByTestId('task-rubric-sheet-two')
+    expect(second).toHaveTextContent('rubricPanel.secondActive')
+    expect(second).not.toHaveTextContent('rubricPanel.candidate')
+  })
+
   it('adds the column when a page with sheets arrives', () => {
     mockTasks = [examTask({ sachverhalt: 'S' })]
     const { rerender } = render(<ProjectDataTab projectId="project-1" />)

@@ -391,7 +391,7 @@ export interface Task {
 export interface TaskRubricSummary {
   id: string
   title: string | null
-  status: 'active' | 'candidate'
+  status: 'active' | 'second_active' | 'candidate'
   // null while no check is recorded, else 'confirmed' / 'unusable'
   review_state: string | null
   source: string

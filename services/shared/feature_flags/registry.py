@@ -129,6 +129,17 @@ LEADERBOARDS = "leaderboards"
 #: switching it off never opens a task early.
 TASK_SCHEDULES = "task_schedules"
 
+#: Solution graphs on grading sheets (core 2.141): the immutable graph
+#: revisions a sheet carries (``task_rubric_graphs``, the ``routes-v1``
+#: contract), their read route, and a second active sheet per task
+#: (``status = 'second_active'``) for two practice grades per submission.
+#: Off: the graph route answers 404 ``feature_disabled`` and a sheet cannot
+#: be made a task's second active sheet; graph revisions and second active
+#: sheets already stored keep their meaning (a stored revision stays
+#: selectable, a second active sheet keeps grading where a config asks for
+#: it), so switching the flag off never changes a grade.
+SOLUTION_GRAPHS = "solution_graphs"
+
 
 # ---------------------------------------------------------------------------
 # Multi-owner registry
@@ -453,6 +464,16 @@ def platform_flags() -> Tuple[FlagDefinition, ...]:
             "Aus: Liste fehlt, Änderungen antworten mit 404. Gespeicherte "
             "Zeitpläne gelten weiter. Erst einschalten, "
             "wenn auch die Erweiterungspakete Zeitpläne pro Aufgabe beachten.",
+            STATE_OFF,
+        ),
+        FlagDefinition(
+            SOLUTION_GRAPHS,
+            "Lösungsgraphen: unveränderliche Graph-Revisionen eines "
+            "Bewertungsbogens (Vertrag routes-v1) mit ihrer Historie und ein "
+            "zweiter aktiver Bogen pro Aufgabe für zwei Übungsnoten je Abgabe. "
+            "Aus: die Graph-Route antwortet mit 404, und kein Bogen wird zum "
+            "zweiten aktiven Bogen. Gespeicherte Revisionen und zweite aktive "
+            "Bögen behalten ihre Bedeutung, Noten ändern sich nicht.",
             STATE_OFF,
         ),
     )

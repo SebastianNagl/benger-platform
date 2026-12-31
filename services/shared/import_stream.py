@@ -1099,9 +1099,10 @@ def run_nested_import(
             task_id_mapping[original_task_id] = task_id
 
         # Import per-task rubrics (Bewertungsbogen). Fresh ids; the exported
-        # status round-trips (at most one 'active' per task can exist in a
-        # valid export, matching the partial unique index).
-        active_rubric_seen = False
+        # status round-trips (at most one 'active' and one 'second_active'
+        # per task can exist in a valid export, matching the partial unique
+        # indexes).
+        active_rubric_seen: Set[str] = set()
         for rub_data in rubrics_to_import:
             if not isinstance(rub_data, dict) or not isinstance(
                 rub_data.get("criteria"), dict
@@ -1111,27 +1112,12 @@ def run_nested_import(
             old_rubric_id = rub_data.get("id")
             if isinstance(old_rubric_id, str) and old_rubric_id:
                 rubric_id_mapping[old_rubric_id] = new_rubric_id
-            # A valid export has at most one active sheet per task, matching
-            # ux_task_rubrics_one_active. A malformed one must not abort the
-            # whole import on that index: keep the first, demote the rest.
-            rubric_status = rub_data.get("status") or "candidate"
-            if rubric_status == "active" and _activation_needs_check(
-                rubric_review_required, rub_data
-            ):
-                logger.warning(
-                    f"[import {project_id}] task {task_id}: the project requires a "
-                    f"confirmed check; importing unchecked {old_rubric_id!r} as candidate"
-                )
-                rubric_status = "candidate"
-            if rubric_status == "active":
-                if active_rubric_seen:
-                    logger.warning(
-                        f"[import {project_id}] task {task_id} carries more than one "
-                        f"active Bewertungsbogen; importing {old_rubric_id!r} as candidate"
-                    )
-                    rubric_status = "candidate"
-                else:
-                    active_rubric_seen = True
+            rubric_status = _imported_sheet_status(
+                rub_data,
+                seen=active_rubric_seen,
+                review_required=rubric_review_required,
+                log_prefix=f"[import {project_id}] task {task_id}",
+            )
             # structure / grade_scale round-trip as exported (dict or None);
             # no validation or regeneration on import. total_points is a
             # float since migration 100 (half BE); fall back to 100.0.
@@ -1865,6 +1851,7 @@ class _FullImportContext:
         "questionnaire_by_trigger",
         "questionnaire_subjects_seen",
         "active_rubric_tasks",
+        "second_active_rubric_tasks",
         "imported_rubric_ids",
         "rubric_review_required",
         "rubric_review_events",
@@ -1926,8 +1913,10 @@ class _FullImportContext:
             # so `_insert_task_evaluation` can repoint `details.rubric_id`.
             "task_rubrics": {},
         }
-        # New task ids that already received an active Bewertungsbogen.
+        # New task ids that already received an active Bewertungsbogen,
+        # and a second active one.
         self.active_rubric_tasks: Set[str] = set()
+        self.second_active_rubric_tasks: Set[str] = set()
         # The sheets this import inserted (_remap_imported_rubric_links).
         self.imported_rubric_ids: List[str] = []
         # The target project requires a confirmed check before a sheet is
@@ -2446,27 +2435,24 @@ def _insert_task_rubric(ctx: _FullImportContext, rubric_data: dict) -> None:
     except (TypeError, ValueError):
         total = 100.0
 
-    # A valid export has at most one active sheet per task, matching the
-    # ux_task_rubrics_one_active index. A malformed one must not abort the
-    # whole import on that index: keep the first, demote the rest.
-    status = rubric_data.get("status") or "candidate"
-    if status == "active" and _activation_needs_check(
-        ctx.rubric_review_required, rubric_data
-    ):
-        logger.warning(
-            f"[import {ctx.new_project_id}] task {task_id}: the project requires a "
-            f"confirmed check; importing unchecked {old_id!r} as candidate"
+    seen = {
+        status
+        for status, tasks in (
+            ("active", ctx.active_rubric_tasks),
+            ("second_active", ctx.second_active_rubric_tasks),
         )
-        status = "candidate"
+        if task_id in tasks
+    }
+    status = _imported_sheet_status(
+        rubric_data,
+        seen=seen,
+        review_required=ctx.rubric_review_required,
+        log_prefix=f"[import {ctx.new_project_id}] task {task_id}",
+    )
     if status == "active":
-        if task_id in ctx.active_rubric_tasks:
-            logger.warning(
-                f"[import {ctx.new_project_id}] task {task_id} carries more than "
-                f"one active Bewertungsbogen; importing {old_id!r} as candidate"
-            )
-            status = "candidate"
-        else:
-            ctx.active_rubric_tasks.add(task_id)
+        ctx.active_rubric_tasks.add(task_id)
+    elif status == "second_active":
+        ctx.second_active_rubric_tasks.add(task_id)
 
     ctx.db.add(
         TaskRubric(
@@ -2536,6 +2522,42 @@ def _activation_needs_check(review_required: bool, rubric_data: dict) -> bool:
     """True when an exported active sheet may not stay active in the target
     project, which requires a confirmed check the sheet does not have."""
     return review_required and rubric_data.get("review_state") != REVIEW_STATE_CONFIRMED
+
+
+#: The statuses of which a task has at most one sheet (the partial unique
+#: indexes ux_task_rubrics_one_active and ux_task_rubrics_one_second_active).
+_ACTIVE_SHEET_STATUSES = ("active", "second_active")
+
+
+def _imported_sheet_status(
+    rubric_data: dict, *, seen: Set[str], review_required: bool, log_prefix: str
+) -> str:
+    """The status an exported sheet is imported with.
+
+    A valid export has at most one active and one second active sheet per
+    task. A malformed one must not abort the whole import on those indexes:
+    the first of each status is kept and the rest become candidates, as
+    does an unchecked active sheet in a project that requires the check.
+    ``seen`` holds the active statuses the task already received and is
+    updated."""
+    status = rubric_data.get("status") or "candidate"
+    if status not in _ACTIVE_SHEET_STATUSES:
+        return status
+    old_id = rubric_data.get("id")
+    if _activation_needs_check(review_required, rubric_data):
+        logger.warning(
+            f"{log_prefix}: the project requires a confirmed check; importing "
+            f"unchecked {old_id!r} as candidate"
+        )
+        return "candidate"
+    if status in seen:
+        logger.warning(
+            f"{log_prefix} carries more than one {status} Bewertungsbogen; "
+            f"importing {old_id!r} as candidate"
+        )
+        return "candidate"
+    seen.add(status)
+    return status
 
 
 def _review_fields(rubric_data: dict, reviewed_by: Optional[str]) -> dict:
@@ -4814,6 +4836,7 @@ class _MergeState:
         task_ids = list(self.tasks_by_id)
         self.rubrics: Dict[tuple, str] = {}
         self.active_rubric_tasks: Set[str] = set()
+        self.second_active_rubric_tasks: Set[str] = set()
         if task_ids:
             for rubric in (
                 db.query(TaskRubric)
@@ -4829,6 +4852,8 @@ class _MergeState:
                 self.rubrics[(rubric.task_id, _rubric_digest(shape))] = rubric.id
                 if rubric.status == "active":
                     self.active_rubric_tasks.add(rubric.task_id)
+                elif rubric.status == "second_active":
+                    self.second_active_rubric_tasks.add(rubric.task_id)
         self.jobs: Dict[tuple, str] = {}
         self.generations: Dict[tuple, str] = {}
         # Models with generation jobs here before the merge, oldest first.
@@ -5497,6 +5522,7 @@ def run_merge_import(
     # One active Bewertungsbogen per task: an added sheet becomes a candidate
     # where the task already has one (see _insert_task_rubric).
     ctx.active_rubric_tasks = set(state.active_rubric_tasks)
+    ctx.second_active_rubric_tasks = set(state.second_active_rubric_tasks)
 
     handled = 0
     for rtype, record in records:

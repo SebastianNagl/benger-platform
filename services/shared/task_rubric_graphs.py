@@ -1,0 +1,380 @@
+"""Solution graphs on grading sheets: the immutable revisions a sheet carries.
+
+A grading sheet (``task_rubrics`` row) may carry a solution graph, a JSON
+document of a graph contract: today ``routes-v1``, the rubric overlay's
+Lösungsgraph (its specification is the overlay's ``docs/routes-v1.md``). The
+platform stores the graph and its history and knows only its envelope; what
+the nodes mean, how the graph is validated, apportioned, scored and
+projected to ``criteria``, ``structure`` and ``penalties`` is the overlay's.
+
+Storage (``task_rubric_graphs``, migration 212, :class:`TaskRubricGraph`):
+one append-only row per revision of a sheet's graph, numbered per sheet
+(``version``); the newest is the sheet's current graph, whose revision id
+the database copies to ``task_rubrics.graph_revision_id``. A sheet's
+``criteria``, ``structure`` and ``penalties`` are that graph's projection,
+written by the same writer in the same transaction
+(``task_rubric_service.create_task_rubric`` / ``edit_task_rubric`` with
+``graph=``).
+
+The envelope (:func:`validate_graph_document`):
+
+- ``contract`` is one of :data:`GRAPH_CONTRACTS`; ``scoring_version`` a
+  positive integer; ``root`` a string; ``nodes`` and ``edges`` lists;
+- ``revision.revision_id`` is the sha256 of the canonical JSON (sorted
+  keys, no spaces, UTF-8 kept: :func:`canonical_json`) of everything but
+  the ``revision`` record. The platform recomputes it and refuses a
+  document whose id does not match, so a revision id names one content for
+  good and a selector by revision (``task_rubric_resolution``) can never
+  grade with other content than the one named;
+- ``revision.parent_revision`` is null or a revision id;
+- the canonical document is at most :data:`MAX_DOCUMENT_BYTES`.
+
+Writing a revision (:func:`record_graph_revision`) checks the base: a
+sheet's first graph names no parent, or a revision already recorded for
+the same task (a revised copy of another sheet's graph); every later one
+names the sheet's current revision as its parent (a stale base, for
+example a concurrent save, raises :class:`GraphRevisionConflict`). A
+document whose revision id equals the current one changes only its
+``revision`` record (approvals, header defaults): it is recorded as a new
+row with the same revision id, and an identical document records nothing.
+
+``document_sha256`` hashes the whole document, ``revision`` record
+included, so two rows of the same revision id are told apart where their
+records differ.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm.attributes import set_committed_value
+
+from project_models import TaskRubric, TaskRubricGraph
+
+if TYPE_CHECKING:  # the workers read through sync sessions only
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+#: The graph contracts a sheet may carry.
+GRAPH_CONTRACTS = ("routes-v1",)
+
+#: Upper bound of a graph document, as canonical UTF-8 JSON. A graph of the
+#: overlay's pilot limits (160 nodes besides requirements) stays far below.
+MAX_DOCUMENT_BYTES = 2_000_000
+
+#: ``task_rubric_graphs.change`` values.
+CHANGE_RECORDED = "recorded"
+CHANGE_CLONED = "cloned"
+
+_REVISION_ID = re.compile(r"^[0-9a-f]{64}$")
+
+
+class GraphDocumentError(ValueError):
+    """A graph document that is not a valid envelope (``errors`` lists why)."""
+
+    code = "graph_invalid"
+
+    def __init__(self, errors: List[str]):
+        self.errors = list(errors)
+        super().__init__("; ".join(self.errors))
+
+
+class GraphRevisionConflict(Exception):
+    """A graph revision written against a base that is not the sheet's
+    current revision (a stale editor or a concurrent save)."""
+
+    code = "graph_revision_conflict"
+
+    def __init__(self, rubric_id: str, current: Optional[str], parent: Optional[str]):
+        self.rubric_id = rubric_id
+        self.current_revision = current
+        self.parent_revision = parent
+        super().__init__(
+            f"graph revision of sheet {rubric_id} names parent {parent!r}, "
+            f"but the sheet's current revision is {current!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Hashing (the same canonical JSON as the overlay's routes/schema.py)
+# ---------------------------------------------------------------------------
+
+
+def canonical_json(value: Any) -> str:
+    """The canonical JSON of ``value``: sorted keys, no spaces, UTF-8 kept."""
+    return json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
+
+
+def sha256_of(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def revision_id_of(document: Mapping[str, Any]) -> str:
+    """sha256 over everything of ``document`` but its ``revision`` record."""
+    return sha256_of({k: v for k, v in document.items() if k != "revision"})
+
+
+def is_revision_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(_REVISION_ID.match(value))
+
+
+# ---------------------------------------------------------------------------
+# The envelope
+# ---------------------------------------------------------------------------
+
+
+def validate_graph_document(document: Any) -> List[str]:
+    """Why ``document`` is not a valid graph envelope (empty: it is)."""
+    if not isinstance(document, dict):
+        return ["Der Lösungsgraph muss ein JSON-Objekt sein."]
+    errors: List[str] = []
+    contract = document.get("contract")
+    if contract not in GRAPH_CONTRACTS:
+        errors.append(
+            f"Unbekannter Graph-Vertrag {contract!r}; erlaubt: {', '.join(GRAPH_CONTRACTS)}."
+        )
+    scoring = document.get("scoring_version")
+    if not isinstance(scoring, int) or isinstance(scoring, bool) or scoring < 1:
+        errors.append("scoring_version muss eine positive ganze Zahl sein.")
+    if not isinstance(document.get("root"), str) or not document.get("root"):
+        errors.append("root muss die id des Wurzelknotens nennen.")
+    for key in ("nodes", "edges"):
+        if not isinstance(document.get(key), list):
+            errors.append(f"{key} muss eine Liste sein.")
+    try:
+        size = len(canonical_json(document).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        return errors + [f"Der Lösungsgraph ist kein gültiges JSON: {exc}"]
+    if size > MAX_DOCUMENT_BYTES:
+        errors.append(
+            f"Der Lösungsgraph ist {size} Bytes groß; höchstens {MAX_DOCUMENT_BYTES} sind erlaubt."
+        )
+    revision = document.get("revision")
+    if not isinstance(revision, dict):
+        return errors + ["revision muss ein JSON-Objekt sein."]
+    stated = revision.get("revision_id")
+    actual = revision_id_of(document)
+    if stated != actual:
+        errors.append(
+            f"revision.revision_id {stated!r} stimmt nicht mit dem Inhalt überein "
+            f"(sha256 {actual})."
+        )
+    parent = revision.get("parent_revision")
+    if parent is not None and not is_revision_id(parent):
+        errors.append("revision.parent_revision muss null oder eine Revisions-id sein.")
+    return errors
+
+
+def _checked(document: Any) -> Dict[str, Any]:
+    errors = validate_graph_document(document)
+    if errors:
+        raise GraphDocumentError(errors)
+    return document
+
+
+def graph_summary(row: Optional[TaskRubricGraph]) -> Optional[Dict[str, Any]]:
+    """The envelope fields of a stored revision (no document), or None."""
+    if row is None:
+        return None
+    return {
+        "version": row.version,
+        "change": row.change,
+        "contract": row.contract,
+        "scoring_version": row.scoring_version,
+        "revision_id": row.revision_id,
+        "parent_revision": row.parent_revision,
+        "document_sha256": row.document_sha256,
+        "actor_id": row.actor_id,
+        "created_at": row.created_at,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reads
+# ---------------------------------------------------------------------------
+
+
+def _current_query(rubric_id: str):
+    return (
+        select(TaskRubricGraph)
+        .where(TaskRubricGraph.rubric_id == rubric_id)
+        .order_by(TaskRubricGraph.version.desc())
+        .limit(1)
+    )
+
+
+async def current_graph(db: AsyncSession, rubric_id: str) -> Optional[TaskRubricGraph]:
+    """The sheet's current graph revision (its newest), else None."""
+    return (await db.execute(_current_query(rubric_id))).scalar_one_or_none()
+
+
+def current_graph_sync(db, rubric_id: str) -> Optional[TaskRubricGraph]:
+    """:func:`current_graph` on a sync session (the workers)."""
+    return db.execute(_current_query(rubric_id)).scalar_one_or_none()
+
+
+async def graph_history(db: AsyncSession, rubric_id: str) -> List[TaskRubricGraph]:
+    """Every graph revision of the sheet, oldest first."""
+    rows = await db.execute(
+        select(TaskRubricGraph)
+        .where(TaskRubricGraph.rubric_id == rubric_id)
+        .order_by(TaskRubricGraph.version)
+    )
+    return list(rows.scalars().all())
+
+
+async def _revision_known_for_task(db: AsyncSession, task_id: str, revision_id: str) -> bool:
+    found = await db.execute(
+        select(TaskRubricGraph.id)
+        .where(TaskRubricGraph.task_id == task_id, TaskRubricGraph.revision_id == revision_id)
+        .limit(1)
+    )
+    return found.first() is not None
+
+
+# ---------------------------------------------------------------------------
+# Writes
+# ---------------------------------------------------------------------------
+
+
+def _row(
+    rubric: TaskRubric,
+    document: Dict[str, Any],
+    *,
+    version: int,
+    change: str,
+    actor_id: Optional[str],
+) -> TaskRubricGraph:
+    revision = document["revision"]
+    return TaskRubricGraph(
+        rubric_id=rubric.id,
+        task_id=rubric.task_id,
+        project_id=rubric.project_id,
+        version=version,
+        change=change,
+        contract=document["contract"],
+        scoring_version=document["scoring_version"],
+        revision_id=revision["revision_id"],
+        parent_revision=revision.get("parent_revision"),
+        document_sha256=sha256_of(document),
+        document=document,
+        actor_id=actor_id,
+    )
+
+
+async def _lock_sheet(db: AsyncSession, rubric: TaskRubric) -> None:
+    """Serialize graph writers of one sheet (row lock until commit)."""
+    if (await db.connection()).dialect.name == "postgresql":
+        await db.execute(
+            select(TaskRubric.id).where(TaskRubric.id == rubric.id).with_for_update()
+        )
+
+
+async def check_graph_base(
+    db: AsyncSession, rubric: TaskRubric, document: Mapping[str, Any]
+) -> Optional[TaskRubricGraph]:
+    """Check that the valid envelope ``document`` may become the sheet's
+    next graph revision (the base rule of the module doc) and return the
+    sheet's current revision (None: it has none). Writes nothing, so a
+    caller runs it before its first write."""
+    current = await current_graph(db, rubric.id)
+    revision_id = document["revision"]["revision_id"]
+    parent = document["revision"].get("parent_revision")
+    if current is None:
+        if parent is not None and not await _revision_known_for_task(db, rubric.task_id, parent):
+            raise GraphDocumentError(
+                [
+                    f"revision.parent_revision {parent} ist für diese Aufgabe nicht "
+                    "gespeichert."
+                ]
+            )
+    elif revision_id != current.revision_id and parent != current.revision_id:
+        raise GraphRevisionConflict(rubric.id, current.revision_id, parent)
+    return current
+
+
+async def record_graph_revision(
+    db: AsyncSession,
+    rubric: TaskRubric,
+    document: Any,
+    *,
+    actor_id: Optional[str],
+) -> TaskRubricGraph:
+    """Record ``document`` as the sheet's new current graph revision and
+    return its row (the current row when the document is already the
+    current one). Raises :class:`GraphDocumentError` on an invalid envelope
+    or an unknown parent, :class:`GraphRevisionConflict` on a stale base.
+    The caller writes the sheet's projection in the same transaction and
+    owns the commit; this function flushes."""
+    document = _checked(document)
+    await _lock_sheet(db, rubric)
+    current = await check_graph_base(db, rubric, document)
+    if (
+        current is not None
+        and document["revision"]["revision_id"] == current.revision_id
+        and sha256_of(document) == current.document_sha256
+    ):
+        return current
+    row = _row(
+        rubric,
+        document,
+        version=1 if current is None else current.version + 1,
+        change=CHANGE_RECORDED,
+        actor_id=actor_id,
+    )
+    await _add(db, rubric, row)
+    return row
+
+
+async def _add(db: AsyncSession, rubric: TaskRubric, row: TaskRubricGraph) -> None:
+    """Insert ``row``; the database sets the sheet's ``graph_revision_id``
+    (``trg_task_rubric_graphs_current``), mirrored on the loaded ``rubric``
+    without another UPDATE."""
+    db.add(row)
+    await db.flush()
+    set_committed_value(rubric, "graph_revision_id", row.revision_id)
+
+
+async def carry_graph_to_clone(
+    db: AsyncSession,
+    old: TaskRubric,
+    clone: TaskRubric,
+    *,
+    actor_id: Optional[str],
+) -> Optional[TaskRubricGraph]:
+    """Give ``clone`` (an edit's copy of the graded sheet ``old``) the
+    current graph of ``old`` as its first revision, ``change="cloned"``.
+    None when ``old`` carries no graph."""
+    current = await current_graph(db, old.id)
+    if current is None:
+        return None
+    row = _row(clone, current.document, version=1, change=CHANGE_CLONED, actor_id=actor_id)
+    await _add(db, clone, row)
+    return row
+
+
+__all__ = [
+    "CHANGE_CLONED",
+    "CHANGE_RECORDED",
+    "GRAPH_CONTRACTS",
+    "GraphDocumentError",
+    "GraphRevisionConflict",
+    "MAX_DOCUMENT_BYTES",
+    "canonical_json",
+    "carry_graph_to_clone",
+    "check_graph_base",
+    "current_graph",
+    "current_graph_sync",
+    "graph_history",
+    "graph_summary",
+    "is_revision_id",
+    "record_graph_revision",
+    "revision_id_of",
+    "sha256_of",
+    "validate_graph_document",
+]

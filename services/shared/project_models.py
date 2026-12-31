@@ -2008,7 +2008,17 @@ class TaskRubric(Base):
     Multiple rows per task are expected (candidate rubrics from different
     generator models, clones created when a graded rubric is edited); at most
     ONE row per task has ``status='active'`` — enforced by the partial unique
-    index ``ux_task_rubrics_one_active`` (migration 088).
+    index ``ux_task_rubrics_one_active`` (migration 088). A task may also have
+    one second active sheet, ``status='second_active'`` (migration 212,
+    ``ux_task_rubrics_one_second_active``), for two practice grades per
+    submission: it grades only where a judge config asks for it
+    (``rubric_selector.slot: 2``); every reader of "the active sheet" keeps
+    reading the ``'active'`` one.
+
+    A sheet may carry a solution graph: its immutable graph revisions are
+    rows of ``task_rubric_graphs`` (:class:`TaskRubricGraph`), the newest
+    being the sheet's current graph, of which ``criteria``, ``structure``
+    and ``penalties`` are the projection.
     """
 
     __tablename__ = "task_rubrics"
@@ -2028,6 +2038,11 @@ class TaskRubric(Base):
     structure = Column(JSONB, nullable=True)
     # Per-rubric Notenschlüssel; NULL → default table scaled to total_points.
     grade_scale = Column(JSONB, nullable=True)
+    # The revision id of the sheet's current solution graph (migration 212):
+    # the newest ``task_rubric_graphs`` row of the sheet, kept by the trigger
+    # ``trg_task_rubric_graphs_current`` on every insert there. NULL = the
+    # sheet carries no graph. Never written by hand.
+    graph_revision_id = Column(String(64), nullable=True)
     # Optional penalty lines (migration 192): ``{"version": 1, "lines": [...]}``,
     # each deducting points and/or failing the exam when a grader applies it
     # (contract in ``services/shared/rubric_penalties.py``). NULL = none. Kept
@@ -2045,7 +2060,7 @@ class TaskRubric(Base):
     # Provider params, token usage, latency, retry counts — provenance only.
     generation_metadata = Column(JSONB, nullable=True)
 
-    # 'candidate' | 'active' | 'archived'
+    # 'candidate' | 'active' | 'second_active' | 'archived'
     status = Column(String(16), nullable=False, server_default="candidate", index=True)
 
     # Check step (migration 137). ``review_state`` is NULL while no check is
@@ -2070,6 +2085,12 @@ class TaskRubric(Base):
             "task_id",
             unique=True,
             postgresql_where=sa.text("status = 'active'"),
+        ),
+        sa.Index(
+            "ux_task_rubrics_one_second_active",
+            "task_id",
+            unique=True,
+            postgresql_where=sa.text("status = 'second_active'"),
         ),
         sa.Index("ix_task_rubrics_task_status", "task_id", "status"),
         sa.Index("ix_task_rubrics_generator", "project_id", "generator_model_id"),
@@ -2547,6 +2568,135 @@ TASK_RUBRIC_VERSIONS_DDL = (
 for _statement in TASK_RUBRIC_VERSIONS_DDL:
     sa.event.listen(
         Base.metadata,
+        "after_create",
+        sa.DDL(_statement).execute_if(dialect="postgresql"),
+    )
+del _statement
+
+
+#: ``task_rubric_graphs.change``: how a graph revision row came to be.
+TASK_RUBRIC_GRAPH_CHANGES = ("recorded", "cloned")
+
+
+class TaskRubricGraph(Base):
+    """One immutable revision of the solution graph a grading sheet carries
+    (migration 212; contract and rules in ``services/shared/task_rubric_graphs.py``).
+
+    The graph is a JSON document of a graph contract (``routes-v1``, the
+    rubric overlay's solution graph). Its ``revision.revision_id`` is the
+    sha256 of the canonical JSON of everything but the ``revision`` record;
+    the platform recomputes it on every write and refuses a document whose
+    id does not match, so a revision id names one content for good.
+    ``document_sha256`` hashes the whole document, ``revision`` record
+    included (parent, header defaults, approvals).
+
+    - ``rubric_id`` is the sheet (no foreign key, like
+      ``task_rubric_versions``: the history of a deleted candidate is kept;
+      the task and project cascades remove it). ``version`` counts the
+      sheet's revisions from 1; the newest is the sheet's current graph, of
+      which the row's ``criteria``, ``structure`` and ``penalties`` are the
+      projection.
+    - ``change`` is ``"recorded"`` (a writer stored this revision) or
+      ``"cloned"`` (an edit of a graded sheet made a clone, which carries
+      its graph on).
+    - ``parent_revision`` is the document's ``revision.parent_revision``.
+
+    Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
+    setting ``actor_id`` to NULL (its ``ON DELETE SET NULL``). DELETE stays
+    allowed (task and project cascades). An ``AFTER INSERT`` trigger
+    (``trg_task_rubric_graphs_current``) copies the new row's revision id to
+    ``task_rubrics.graph_revision_id`` of its sheet, so every writer keeps
+    the sheet's current revision, raw SQL included.
+    """
+
+    __tablename__ = "task_rubric_graphs"
+
+    id = Column(BigInteger, sa.Identity(always=False), primary_key=True)
+    rubric_id = Column(String, nullable=False)
+    task_id = Column(
+        String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id = Column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version = Column(Integer, nullable=False)
+    # TASK_RUBRIC_GRAPH_CHANGES
+    change = Column(String(16), nullable=False)
+    contract = Column(String(32), nullable=False)
+    scoring_version = Column(Integer, nullable=True)
+    revision_id = Column(String(64), nullable=False)
+    parent_revision = Column(String(64), nullable=True)
+    document_sha256 = Column(String(64), nullable=False)
+    document = Column(JSONB, nullable=False)
+    actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        sa.UniqueConstraint("rubric_id", "version", name="uq_task_rubric_graphs_rubric_version"),
+        sa.Index("ix_task_rubric_graphs_task_revision", "task_id", "revision_id"),
+        sa.CheckConstraint(
+            "change IN ('recorded', 'cloned')", name="ck_task_rubric_graphs_change"
+        ),
+        sa.CheckConstraint(
+            "revision_id ~ '^[0-9a-f]{64}$'", name="ck_task_rubric_graphs_revision_id"
+        ),
+    )
+
+
+# The append-only rule of ``task_rubric_graphs`` and the trigger that keeps
+# ``task_rubrics.graph_revision_id``. Migration 212 runs the same
+# statements (kept verbatim there; a migration never imports the models); a
+# schema built with ``Base.metadata.create_all`` (the test databases) gets
+# them through the ``after_create`` listener below.
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_graphs_append_only() RETURNS trigger AS $fn$
+BEGIN
+    IF (to_jsonb(NEW) - 'actor_id') IS DISTINCT FROM (to_jsonb(OLD) - 'actor_id')
+       OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'task_rubric_graphs is append-only'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_graphs_append_only ON task_rubric_graphs"
+)
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER = """
+CREATE TRIGGER trg_task_rubric_graphs_append_only
+BEFORE UPDATE ON task_rubric_graphs
+FOR EACH ROW EXECUTE FUNCTION task_rubric_graphs_append_only()
+"""
+# Rows are inserted in version order, so the newest insert is the sheet's
+# current graph. The UPDATE touches no column the version trigger watches.
+TASK_RUBRIC_GRAPHS_CURRENT_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_graphs_current() RETURNS trigger AS $fn$
+BEGIN
+    UPDATE task_rubrics SET graph_revision_id = NEW.revision_id WHERE id = NEW.rubric_id;
+    RETURN NULL;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_graphs_current ON task_rubric_graphs"
+)
+TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER = """
+CREATE TRIGGER trg_task_rubric_graphs_current
+AFTER INSERT ON task_rubric_graphs
+FOR EACH ROW EXECUTE FUNCTION task_rubric_graphs_current()
+"""
+TASK_RUBRIC_GRAPHS_DDL = (
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_FUNCTION,
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER_DROP,
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER,
+    TASK_RUBRIC_GRAPHS_CURRENT_FUNCTION,
+    TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER_DROP,
+    TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER,
+)
+for _statement in TASK_RUBRIC_GRAPHS_DDL:
+    sa.event.listen(
+        TaskRubricGraph.__table__,
         "after_create",
         sa.DDL(_statement).execute_if(dialect="postgresql"),
     )

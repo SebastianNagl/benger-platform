@@ -8,11 +8,12 @@ sheet without replacing the active one. Lists that show a task's data
 (the project data table, the flat CSV/TSV export) show every sheet that is
 not archived from here, so a candidate is never missing there.
 
-Each summary names the sheet's role (``status``: ``active`` or
-``candidate``), its check state (``review_state``: ``None`` while unchecked,
+Each summary names the sheet's role (``status``: ``active``,
+``second_active`` (the task's second active sheet) or ``candidate``), its check state (``review_state``: ``None`` while unchecked,
 ``confirmed``, ``unusable``), how it was made (``source``) and the display
 name of the model that generated it (``generator_model_name``, ``None`` when
-the model has no catalog row). Active first, then the newest candidate.
+the model has no catalog row). Active first, then the second active sheet,
+then the newest candidate.
 Sheets are solution content: callers return them only to readers of every
 task's content (``can_read_all_task_content``).
 """
@@ -26,6 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 ARCHIVED = "archived"
+#: The order of the roles in a task's list of sheets.
+_ROLE_ORDER = {"active": 0, "second_active": 1}
 
 
 def _get(row: Any, key: str) -> Any:
@@ -41,14 +44,15 @@ def _created(row: Any) -> str:
 
 def summaries(rows: Iterable[Any], names: Optional[Mapping[str, str]] = None) -> List[dict]:
     """The summaries of ``rows`` (``TaskRubric`` rows or their export dicts)
-    that are not archived, active first, then newest first. ``names`` maps
+    that are not archived, active first, then the second active one, then
+    newest first. ``names`` maps
     model ids to display names (:func:`model_names_sync` /
     :func:`model_names_async`)."""
     names = names or {}
     kept = sorted(
         (row for row in rows if _get(row, "status") != ARCHIVED), key=_created, reverse=True
     )
-    kept.sort(key=lambda row: _get(row, "status") != "active")
+    kept.sort(key=lambda row: _ROLE_ORDER.get(_get(row, "status"), len(_ROLE_ORDER)))
     return [
         {
             "id": _get(row, "id"),

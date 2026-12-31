@@ -331,6 +331,10 @@ def _build_multidim_judge_row_metrics(
     # criteria this row was scored against.
     if multidim.get("rubric_id"):
         details["rubric_id"] = multidim["rubric_id"]
+    # ... and, for a sheet that carries a solution graph, the immutable
+    # graph revision (task_rubric_graphs) it was graded with.
+    if multidim.get("graph_revision_id"):
+        details["graph_revision_id"] = multidim["graph_revision_id"]
     metrics: dict = {
         metric: {
             "value": float(normalized),

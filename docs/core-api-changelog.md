@@ -3781,3 +3781,26 @@ event loop.
   `project_models` imports `models` itself, so a process
   that imports only `project_models` no longer fails its first query with
   "expression 'User' failed to locate a name".
+- 2.141: solution graphs on grading sheets, behind the platform flag
+  `solution_graphs` (docs/features/solution-graphs.md). New table
+  `task_rubric_graphs` (mapped class `TaskRubricGraph`, migration 212): the
+  append-only, immutable revisions of the graph a sheet carries (contract
+  `routes-v1`), with `task_rubrics.graph_revision_id` naming the current one,
+  kept by a database trigger. New module `task_rubric_graphs`, exported from
+  `benger_shared` (`SOLUTION_GRAPHS`, `GRAPH_CONTRACTS`, `GraphDocumentError`,
+  `GraphRevisionConflict`, `graph_canonical_json`, `graph_revision_id_of`,
+  `validate_graph_document`, `record_graph_revision`, `current_graph`,
+  `current_graph_sync`, `graph_history`): the platform recomputes each
+  revision id from the document and refuses a mismatch or a stale base.
+  `task_rubric_service.create_task_rubric` and `edit_task_rubric` take
+  `graph=` (the graph whose projection the given outline and penalty lines
+  are), a clone carries the graph on, and an outline or penalty edit of a
+  sheet that carries a graph without a new graph is refused. A task may have
+  a second active sheet (`status = 'second_active'`, unique per task;
+  `activate_task_rubric(..., slot=2)`, `POST .../activate?slot=2`), which
+  grades only where a sheet judge's `rubric_selector` says `slot: 2`; every
+  reader of the task's active sheet still reads exactly one. The selector
+  `rubric_selector.graph_revisions` (`{task_id: revision_id}`) grades with the
+  sheet whose current graph is that revision, archived sheets included, and
+  never falls back to other content. Sheet gradings record
+  `details.graph_revision_id`.
