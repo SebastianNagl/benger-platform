@@ -579,6 +579,7 @@ async def update_profile(
     if new_email:
         token = email_change.stage_email_change(updated_user, new_email)
         await asyncio.to_thread(db.commit)
+        # sync-db-ok: commits via asyncio.to_thread
         await email_change.send_email_change_mail(
             db,
             updated_user,

@@ -20,6 +20,7 @@ The link expires :data:`EMAIL_CHANGE_LINK_EXPIRY` after the mail went out.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -187,7 +188,8 @@ async def send_email_change_mail(
     else:
         user.pending_email_token = None
         logger.warning(f"Email change confirmation not sent for user {user.id}")
-    db.commit()
+    # ``db`` is a sync session: commit in a worker thread, off the event loop.
+    await asyncio.to_thread(db.commit)
     emit_ops_event("mail_outcome", mail_type="verification", outcome="sent" if sent else "failed")
     return sent
 

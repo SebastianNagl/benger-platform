@@ -51,14 +51,14 @@ class TestRequireUserBranches:
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
     def test_no_user_id_in_payload_raises_401(self, mock_verify):
         """Line 52-53: payload has no user_id key."""
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.return_value = {"sub": "someone"}  # no user_id
         request = Mock()
         db = Mock()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request, db)
+            require_user_sync(request, db)
         assert exc_info.value.status_code == 401
         assert "Invalid authentication credentials" in exc_info.value.detail
 
@@ -66,7 +66,7 @@ class TestRequireUserBranches:
     @patch("auth_module.dependencies.get_user_by_id")
     def test_user_not_found_raises_401(self, mock_get_user, mock_verify):
         """Line 60-66: user not in DB."""
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.return_value = {"user_id": "nonexistent"}
         mock_get_user.return_value = None
@@ -74,7 +74,7 @@ class TestRequireUserBranches:
         db = Mock()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request, db)
+            require_user_sync(request, db)
         assert exc_info.value.status_code == 401
         assert "User not found" in exc_info.value.detail
 
@@ -82,7 +82,7 @@ class TestRequireUserBranches:
     @patch("auth_module.dependencies.get_user_by_id")
     def test_inactive_user_raises_401(self, mock_get_user, mock_verify):
         """Line 68-74: user found but inactive."""
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.return_value = {"user_id": "user-1"}
         mock_db_user = Mock(is_active=False)
@@ -91,21 +91,21 @@ class TestRequireUserBranches:
         db = Mock()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request, db)
+            require_user_sync(request, db)
         assert exc_info.value.status_code == 401
         assert "Inactive user" in exc_info.value.detail
 
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
     def test_unexpected_exception_raises_401(self, mock_verify):
         """Lines 79-84: generic Exception during auth."""
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.side_effect = ValueError("Unexpected error")
         request = Mock()
         db = Mock()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request, db)
+            require_user_sync(request, db)
         assert exc_info.value.status_code == 401
         assert "Could not validate credentials" in exc_info.value.detail
 
@@ -127,13 +127,13 @@ class TestAuthLookupWithoutDatabase:
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
     @patch("auth_module.dependencies.get_user_by_id")
     def test_require_user_answers_503(self, mock_get_user, mock_verify):
-        from auth_module.dependencies import AUTH_UNAVAILABLE_DETAIL, require_user
+        from auth_module.dependencies import AUTH_UNAVAILABLE_DETAIL, require_user_sync
 
         mock_verify.return_value = {"user_id": "user-1"}
         mock_get_user.side_effect = _database_down()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(Mock(), Mock())
+            require_user_sync(Mock(), Mock())
         assert exc_info.value.status_code == 503
         assert exc_info.value.detail == AUTH_UNAVAILABLE_DETAIL
         assert exc_info.value.headers == {"Retry-After": "2"}
@@ -141,14 +141,14 @@ class TestAuthLookupWithoutDatabase:
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
     @patch("auth_module.dependencies.get_user_by_id")
     def test_require_user_keeps_401_for_a_bad_token(self, mock_get_user, mock_verify):
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.side_effect = HTTPException(
             status_code=401, detail="Could not validate credentials"
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(Mock(), Mock())
+            require_user_sync(Mock(), Mock())
         assert exc_info.value.status_code == 401
         mock_get_user.assert_not_called()
 
@@ -157,36 +157,36 @@ class TestAuthLookupWithoutDatabase:
     def test_pool_timeout_answers_503(self, mock_get_user, mock_verify):
         from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_verify.return_value = {"user_id": "user-1"}
         mock_get_user.side_effect = PoolTimeoutError("QueuePool limit reached")
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(Mock(), Mock())
+            require_user_sync(Mock(), Mock())
         assert exc_info.value.status_code == 503
 
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
     @patch("auth_module.dependencies.get_user_by_id")
     def test_optional_user_answers_503_not_anonymous(self, mock_get_user, mock_verify):
-        from auth_module.dependencies import get_current_user
+        from auth_module.dependencies import get_current_user_sync
 
         mock_verify.return_value = {"user_id": "user-1"}
         mock_get_user.side_effect = _database_down()
 
         with pytest.raises(HTTPException) as exc_info:
-            get_current_user(Mock(), Mock())
+            get_current_user_sync(Mock(), Mock())
         assert exc_info.value.status_code == 503
 
     @patch("auth_module.dependencies.extract_api_key", return_value="bgr_key")
     @patch("auth_module.dependencies._authenticate_api_key")
     def test_access_key_lookup_answers_503(self, mock_key_auth, _mock_extract):
-        from auth_module.dependencies import require_user
+        from auth_module.dependencies import require_user_sync
 
         mock_key_auth.side_effect = _database_down()
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(Mock(), Mock())
+            require_user_sync(Mock(), Mock())
         assert exc_info.value.status_code == 503
 
 

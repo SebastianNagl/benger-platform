@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -18,7 +17,7 @@ from auth_module import require_user
 from auth_module.dependencies import get_current_user
 from auth_module.models import User as AuthUser
 from celery_client import send_task_safe
-from database import SessionLocal, get_async_db
+from database import get_async_db, run_sync_on_session
 from feature_flags.deps import flag_on
 from feature_flags.registry import VARIANT_EXPERIMENTS
 from grade_scale_history import apply_grade_scale_write
@@ -108,15 +107,11 @@ from utils.json_merge import deep_merge_dicts
 logger = logging.getLogger(__name__)
 
 
-def _notify_project_created_sync(**kwargs) -> None:
-    """Run the sync ``notify_project_created`` on a fresh short-lived sync
-    session so the async handler never passes its ``AsyncSession`` into the
-    sync notification path (which queries + commits on ``db``)."""
-    sync_db = SessionLocal()
-    try:
-        notify_project_created(db=sync_db, **kwargs)
-    finally:
-        sync_db.close()
+def _notify_project_created_sync(sync_db, **kwargs) -> None:
+    """The sync ``notify_project_created`` (queries + commits on ``db``), for
+    ``run_sync_on_session``: ``sync_db`` is the sync facade of the request's
+    ``AsyncSession``, never the ``AsyncSession`` itself."""
+    notify_project_created(db=sync_db, **kwargs)
 
 
 _CREATOR_ROLE_DETAIL = (
@@ -216,55 +211,37 @@ async def _validate_group_attachment(
     await _require_attachment_creator_role(db, current_user, org_id, group_id)
 
 
-def _notify_project_deleted_sync(**kwargs) -> None:
-    """Run the sync ``notify_project_deleted`` on a fresh short-lived sync
-    session (see :func:`_notify_project_created_sync`)."""
-    sync_db = SessionLocal()
-    try:
-        notify_project_deleted(db=sync_db, **kwargs)
-    finally:
-        sync_db.close()
+def _notify_project_deleted_sync(sync_db, **kwargs) -> None:
+    """The sync ``notify_project_deleted`` (see
+    :func:`_notify_project_created_sync`)."""
+    notify_project_deleted(db=sync_db, **kwargs)
 
 
-def _create_initial_report_draft_sync(project_id: str, user_id: str) -> None:
-    """Run the sync ``create_initial_report_draft`` on a fresh short-lived sync
-    session (the report service is sync-only and lives in /shared)."""
+def _create_initial_report_draft_sync(sync_db, project_id: str, user_id: str) -> None:
+    """The sync ``create_initial_report_draft`` (the report service is
+    sync-only and lives in /shared), for ``run_sync_on_session``."""
     from report_service import create_initial_report_draft
 
-    sync_db = SessionLocal()
-    try:
-        create_initial_report_draft(sync_db, project_id, user_id)
-    finally:
-        sync_db.close()
+    create_initial_report_draft(sync_db, project_id, user_id)
 
 
-def _calculate_project_stats_batch_sync(project_ids):
-    """Run the sync batch stats helper on a fresh short-lived sync session.
+def _calculate_project_stats_batch_sync(sync_db, project_ids):
+    """The sync batch stats helper, for ``run_sync_on_session``.
 
     ``calculate_project_stats_batch`` reads from ``project_summaries`` (with a
-    live fallback) and has no async twin — it stays sync and runs off the event
-    loop via ``run_in_threadpool``. Only primitive ids cross the boundary.
+    live fallback) and has no async twin — it stays sync and runs on the
+    request's asyncpg connection via ``AsyncSession.run_sync``.
     """
-    sync_db = SessionLocal()
-    try:
-        return calculate_project_stats_batch(sync_db, project_ids)
-    finally:
-        sync_db.close()
+    return calculate_project_stats_batch(sync_db, project_ids)
 
 
-def _calculate_generation_stats_batch_sync(projects):
-    """Run the sync batch generation-stats helper on a fresh sync session.
+def _calculate_generation_stats_batch_sync(sync_db, projects):
+    """The sync batch generation-stats helper, for ``run_sync_on_session``.
 
     The helper only reads each project's ``id`` (already loaded on the
-    async-fetched objects) to scope its own ``project_summaries`` query, so
-    handing it the async-loaded Project objects is safe — no relationship is
-    lazily traversed inside the sync session.
+    async-fetched objects) to scope its own ``project_summaries`` query.
     """
-    sync_db = SessionLocal()
-    try:
-        return calculate_generation_stats_batch(sync_db, projects)
-    finally:
-        sync_db.close()
+    return calculate_generation_stats_batch(sync_db, projects)
 
 
 # XSS Prevention (Issue #798):
@@ -473,7 +450,9 @@ async def list_projects(
 
         # Batch fetch statistics for all projects (avoids N+1 query problem)
         project_ids = [project.id for project in projects]
-        stats_map = await run_in_threadpool(_calculate_project_stats_batch_sync, project_ids)
+        stats_map = await run_sync_on_session(
+            db, _calculate_project_stats_batch_sync, project_ids
+        )
         # Completed analysis runs, one grouped count on this session (the
         # same statement as the detail's count).
         # Analysis runs belong to variant_experiments (core 2.75).
@@ -482,8 +461,8 @@ async def list_projects(
             if await flag_on(db, current_user, VARIANT_EXPERIMENTS)
             else {}
         )
-        gen_stats_map = await run_in_threadpool(
-            _calculate_generation_stats_batch_sync, projects
+        gen_stats_map = await run_sync_on_session(
+            db, _calculate_generation_stats_batch_sync, projects
         )
 
         # Creators that are LMS accounts are shown by pseudonym unless the
@@ -743,11 +722,11 @@ async def create_project(
     await db.refresh(db_project)
 
     # Auto-create report draft for progressive building (Issue #770). The
-    # report service is sync-only (lives in /shared); run it on a short-lived
-    # sync session off the event loop so it never touches the AsyncSession.
+    # report service is sync-only (lives in /shared); it runs on the request
+    # session's connection via run_sync, never on the AsyncSession itself.
     try:
-        await run_in_threadpool(
-            _create_initial_report_draft_sync, project_id, current_user.id
+        await run_sync_on_session(
+            db, _create_initial_report_draft_sync, project_id, current_user.id
         )
     except Exception as e:
         logger.error(f"Failed to create initial report draft: {e}")
@@ -769,11 +748,13 @@ async def create_project(
     db_project = result.scalars().unique().one_or_none()
 
     # Send notification about project creation (only for org projects). The
-    # notification path is sync-only (queries + commits); run it on a fresh
-    # sync session off the event loop. Failures are swallowed by design.
+    # notification path is sync-only (queries + commits); it runs on the
+    # request session's connection via run_sync. Failures are swallowed by
+    # design.
     if target_org_id:
         try:
-            await run_in_threadpool(
+            await run_sync_on_session(
+                db,
                 _notify_project_created_sync,
                 project_id=str(db_project.id),
                 project_title=str(db_project.title),
@@ -1310,7 +1291,8 @@ async def _notify_deleted(db, project_id, project_title, current_user):
         )
     ).scalar_one_or_none()
     try:
-        await run_in_threadpool(
+        await run_sync_on_session(
+            db,
             _notify_project_deleted_sync,
             project_id=project_id,
             project_title=project_title,

@@ -2,6 +2,7 @@
 Password reset service for handling password reset requests and token validation
 """
 
+import asyncio
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -177,7 +178,9 @@ class PasswordResetService:
 
         from email_service import EmailService
 
-        token = self.create_password_reset_token(db, user)
+        # ``db`` is a sync session: write the token in a worker thread, off
+        # the event loop.
+        token = await asyncio.to_thread(self.create_password_reset_token, db, user)
 
         frontend_url = base_url or os.getenv("FRONTEND_URL", "")
         reset_link = f"{frontend_url}/reset-password/{token}"

@@ -798,6 +798,29 @@ def check_project_accessible(
     )
 
 
+def websocket_may_watch_project(db: Session, user_id: Optional[str], project_id: str) -> bool:
+    """Whether the user behind a websocket's access token may watch the
+    progress of ``project_id``: an existing, active account with access to
+    the project. A deactivated (e.g. anonymized) account keeps no live
+    channel, even while its access token has not expired yet.
+
+    Sync, for a worker thread (``run_in_threadpool``): the websocket handlers
+    must not run psycopg2 queries on the event loop. Closes ``db`` before
+    returning, so the session does not linger for the socket's lifetime.
+    """
+    from auth_module.user_service import get_user_by_id
+
+    try:
+        user = get_user_by_id(db, user_id) if user_id else None
+        return bool(
+            user
+            and getattr(user, "is_active", True) is not False
+            and check_project_accessible(db, user, project_id)
+        )
+    finally:
+        db.close()
+
+
 async def check_project_accessible_async(
     db: AsyncSession,
     user,

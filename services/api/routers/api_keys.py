@@ -9,10 +9,9 @@ from typing import Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 
 from auth_module import User, require_user
-from database import get_async_db, get_db, release_db_sessions
+from database import get_async_db, release_db_sessions
 from models import LLMModel as DBLLMModel
 from models import llm_model_display_order
 
@@ -42,7 +41,6 @@ async def set_user_api_key(
     request: Dict[str, str],
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
-    request_db: Session = Depends(get_db),
 ):
     """Set API key for a provider"""
     api_key = request.get("api_key")
@@ -64,11 +62,6 @@ async def set_user_api_key(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported provider. Valid providers: {', '.join(valid_providers)}",
         )
-
-    # The provider round-trip can be slow: don't hold the auth lookup's
-    # transaction open across it (Postgres kills idle-in-transaction backends).
-    # The async session is untouched until the write below, so leave it be.
-    await release_db_sessions(request_db)
 
     # Validate the key against the provider (returns (is_valid, message,
     # error_type)). Reject only when the provider refused the key; if the
@@ -141,7 +134,6 @@ async def test_user_api_key(
     provider: str,
     request: Dict[str, str],
     current_user: User = Depends(require_user),
-    request_db: Session = Depends(get_db),
 ):
     """Test API key connection for a provider"""
     api_key = request.get("api_key")
@@ -163,9 +155,6 @@ async def test_user_api_key(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported provider. Valid providers: {', '.join(valid_providers)}",
         )
-
-    # End the auth lookup's transaction before the provider round-trip.
-    await release_db_sessions(request_db)
 
     try:
         is_valid, message, error_type = await user_api_key_service.validate_api_key(
@@ -189,7 +178,6 @@ async def test_saved_user_api_key(
     provider: str,
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
-    request_db: Session = Depends(get_db),
 ):
     """Test saved API key connection for a provider"""
     # Validate provider
@@ -216,8 +204,8 @@ async def test_saved_user_api_key(
             detail=f"No API key found for provider {provider}",
         )
 
-    # End both read transactions before the provider round-trip.
-    await release_db_sessions(request_db, db)
+    # End the read transaction before the provider round-trip.
+    await release_db_sessions(db)
 
     try:
         is_valid, message, error_type = await user_api_key_service.validate_api_key(

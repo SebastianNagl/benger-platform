@@ -19,7 +19,8 @@ would mean wrapping each single service call in ``run_in_threadpool`` with a
 short-lived ``SessionLocal()`` — pure overhead with no async win, since the
 whole handler body is that one sync call. The SSE ``/stream`` endpoint is
 already ``async def`` for the streaming generator but uses a short sync session
-for each read of the table, for the same reason. Revisit only once
+for each read of the table, for the same reason; each read runs in a worker
+thread so it never blocks the event loop. Revisit only once
 ``NotificationService`` itself grows async twins.
 """
 
@@ -30,6 +31,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
@@ -349,6 +351,22 @@ def _stream_start(db_session: Session, user_id: str):
     return unread_count, datetime(1970, 1, 1, tzinfo=timezone.utc), ""
 
 
+def _read_stream(user_id: str, cursor_dt, cursor_id: Optional[str]):
+    """One read of the notification stream on a short-lived sync session, run
+    in a worker thread: ``(opening, [])`` on the first read (``cursor_dt`` is
+    None: the unread count for the badge and the cursor at the newest existing
+    row, see :func:`_stream_start`), else ``(None, rows after the cursor)``."""
+    db_session = None
+    try:
+        db_session = next(get_db())
+        if cursor_dt is None:
+            return _stream_start(db_session, user_id), []
+        return None, _rows_after(db_session, user_id, cursor_dt, cursor_id)
+    finally:
+        if db_session:
+            db_session.close()
+
+
 def _rows_after(db_session: Session, user_id: str, cursor_dt, cursor_id: str):
     """Rows strictly after the cursor, oldest first. The comparison is on the
     tuple (created_at, id): the id tie-break keeps rows committed in the same
@@ -467,23 +485,10 @@ async def notification_stream(
                     last_read = loop.time()
                     retry_at = None
                     try:
-                        db_session = None
-                        opening = None
-                        new_notifications = []
-                        try:
-                            db_session = next(get_db())
-                            if cursor_dt is None:
-                                # First read: send the current unread count so
-                                # the badge syncs, and start the cursor at the
-                                # newest existing row.
-                                opening = _stream_start(db_session, user_id)
-                            else:
-                                new_notifications = _rows_after(
-                                    db_session, user_id, cursor_dt, cursor_id
-                                )
-                        finally:
-                            if db_session:
-                                db_session.close()
+                        # Off the event loop: the read is sync psycopg2 I/O.
+                        opening, new_notifications = await run_in_threadpool(
+                            _read_stream, user_id, cursor_dt, cursor_id
+                        )
 
                         if opening is not None:
                             unread_count, cursor_dt, cursor_id = opening
@@ -849,9 +854,7 @@ def generate_all_test_notifications(
 
 
 @router.post("/email/test")
-async def send_test_email(
-    current_user: User = Depends(require_user), db: Session = Depends(get_db)
-):
+async def send_test_email(current_user: User = Depends(require_user)):
     """Send test email to current user"""
     if not EMAIL_SERVICE_AVAILABLE:
         raise HTTPException(

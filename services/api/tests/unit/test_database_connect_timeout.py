@@ -153,6 +153,10 @@ def _run(probe: str, database_url: str, *args: str, **env) -> dict:
         if k not in ("DB_CONNECT_TIMEOUT", "DATABASE_URI", "ASYNC_DATABASE_URL")
     }
     base["DATABASE_URL"] = database_url
+    # The probe imports main, which needs the shared modules: in the test
+    # container they sit at /shared, on a host checkout in services/shared
+    # (conftest puts it on this process's path, the child inherits it here).
+    base["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
     base.update(env)
     out = subprocess.run(
         [sys.executable, "-c", probe, *args],

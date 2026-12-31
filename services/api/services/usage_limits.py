@@ -79,23 +79,49 @@ def _too_many(kind: str, code: str, message: str, retry_after: int, headers=None
 # --------------------------------------------------------------------------- #
 
 
+def _bearer_limit_to_count(request, user) -> int:
+    """The ``BEARER_TOKEN_RPM`` limit when this request still has to be
+    counted against it, else 0 (no limit, no user, a superadmin, or already
+    counted). Marks the request as counted."""
+    rpm = _limit(_settings().bearer_token_rpm)
+    if not rpm or user is None or getattr(user, "is_superadmin", False):
+        return 0
+    state = getattr(request, "state", None)
+    if state is not None and getattr(state, _COUNTED_ATTR, False) is True:
+        return 0
+    try:
+        setattr(state, _COUNTED_ATTR, True)
+    except Exception:  # pragma: no cover - requests without state
+        pass
+    return rpm
+
+
+def _bearer_too_many(rpm: int, error: dict) -> HTTPException:
+    return _too_many(
+        "user_bearer",
+        "rate_limited",
+        f"Too many requests with this token: at most {rpm} per minute per user. "
+        "Wait for Retry-After, or use an access key with its own limits.",
+        error["retry_after"],
+        headers={
+            "X-RateLimit-Limit": str(error["limit"]),
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(error["reset"]),
+        },
+    )
+
+
 def enforce_bearer_rate_limit(request, user) -> None:
     """Count one request of ``user`` made with a session token sent in the
     Authorization header; 429 ``rate_limited`` above ``BEARER_TOKEN_RPM``.
 
     The caller decides that the token came from the header. A request is
-    counted once even when several auth dependencies run for it.
+    counted once even when several auth dependencies run for it. Blocks on
+    Redis: async callers use :func:`enforce_bearer_rate_limit_async`.
     """
-    rpm = _limit(_settings().bearer_token_rpm)
-    if not rpm or user is None or getattr(user, "is_superadmin", False):
+    rpm = _bearer_limit_to_count(request, user)
+    if not rpm:
         return
-    state = getattr(request, "state", None)
-    if state is not None and getattr(state, _COUNTED_ATTR, False) is True:
-        return
-    try:
-        setattr(state, _COUNTED_ATTR, True)
-    except Exception:  # pragma: no cover - requests without state
-        pass
     error = _rl.rate_limiter.check_rate_limit_sync(
         request,
         BEARER_RATE_ENDPOINT,
@@ -103,18 +129,23 @@ def enforce_bearer_rate_limit(request, user) -> None:
         client_id=f"user:{user.id}",
     )
     if error:
-        raise _too_many(
-            "user_bearer",
-            "rate_limited",
-            f"Too many requests with this token: at most {rpm} per minute per user. "
-            "Wait for Retry-After, or use an access key with its own limits.",
-            error["retry_after"],
-            headers={
-                "X-RateLimit-Limit": str(error["limit"]),
-                "X-RateLimit-Remaining": "0",
-                "X-RateLimit-Reset": str(error["reset"]),
-            },
-        )
+        raise _bearer_too_many(rpm, error)
+
+
+async def enforce_bearer_rate_limit_async(request, user) -> None:
+    """:func:`enforce_bearer_rate_limit` for the event loop (the Redis round
+    trip runs in a worker thread)."""
+    rpm = _bearer_limit_to_count(request, user)
+    if not rpm:
+        return
+    error = await _rl.rate_limiter.check_rate_limit(
+        request,
+        BEARER_RATE_ENDPOINT,
+        {"minute": (rpm, 60)},
+        client_id=f"user:{user.id}",
+    )
+    if error:
+        raise _bearer_too_many(rpm, error)
 
 
 # --------------------------------------------------------------------------- #

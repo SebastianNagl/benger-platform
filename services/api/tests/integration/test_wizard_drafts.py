@@ -323,7 +323,7 @@ async def test_finish_applies_visibility_and_attachments_in_one_step(
             ],
         }
 
-        def _notify(**kwargs):
+        def _notify(sync_db, **kwargs):
             # Runs after the commit: the project is already finished.
             calls.append(kwargs)
 

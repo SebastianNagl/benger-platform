@@ -355,9 +355,10 @@ async def release_db_sessions(*sessions: "Session | AsyncSession | None") -> Non
 
     Call this before awaiting anything slow that is not the database (provider
     API calls, S3 requests, a long-lived stream), so no backend sits idle in a
-    transaction long enough for Postgres to kill it. Pass the request's sync
-    session too (``Depends(get_db)`` is cached per request, so it is the same
-    session ``require_user`` used).
+    transaction long enough for Postgres to kill it. Pass every session the
+    route took (both dependencies are cached per request; ``require_user``
+    reads the caller through the one the route uses, see
+    ``auth_module.dependencies.request_db_lane``).
 
     The sessions stay usable; the next query opens a fresh transaction.
     Closing expunges loaded ORM objects: their loaded attributes remain
@@ -370,6 +371,25 @@ async def release_db_sessions(*sessions: "Session | AsyncSession | None") -> Non
             await aclose_session_safely(db)
         else:
             close_session_safely(db)
+
+
+async def run_sync_on_session(db: AsyncSession, fn, *args, **kwargs):
+    """Run the sync service ``fn(session, *args, **kwargs)`` on the request's
+    ``AsyncSession``.
+
+    ``AsyncSession.run_sync`` hands ``fn`` the session's sync facade on the
+    same asyncpg connection, so an async request calls a sync-only service
+    without a worker thread, a ``SessionLocal()`` and a second connection
+    from the sync pool. ``fn`` may commit; the caller's own changes should be
+    committed first. When ``fn`` raises, the session is rolled back before
+    the exception propagates, so a caller that swallows a best-effort failure
+    can keep using ``db``.
+    """
+    try:
+        return await db.run_sync(fn, *args, **kwargs)
+    except Exception:
+        await db.rollback()
+        raise
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -177,6 +177,12 @@ jobs:
       - name: Lint API, Workers, Shared
         run: ruff check --select=F821,F823 --exclude="*/scripts/*" services/api/ services/workers/ services/shared/
 
+      # No `async def` route may run sync (psycopg2) session I/O on the event
+      # loop: it stalls every request, stream and probe of that uvicorn
+      # worker. Static (ast, stdlib only); overlays import the same check.
+      - name: Check async routes for sync database I/O
+        run: python3 services/api/app/core/async_route_guard.py services/api
+
       # The api and workers images install exactly services/<svc>/uv.lock
       # (`uv sync --locked` in the Dockerfiles). A pyproject.toml edit without
       # a matching `uv lock` would fail the image build late, in the extended

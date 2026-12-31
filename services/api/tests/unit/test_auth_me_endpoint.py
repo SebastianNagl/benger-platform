@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 # Import the modules we're testing
-from auth_module.dependencies import require_user
+from auth_module.dependencies import require_user_sync
 from auth_module.models import User
 
 
@@ -108,7 +108,7 @@ class TestAuthMeEndpoint:
         mock_db = Mock(spec=Session)
 
         # Call require_user
-        result = require_user(request=mock_request, db=mock_db)
+        result = require_user_sync(request=mock_request, db=mock_db)
 
         # Verify it called get_user_by_id with the user_id from JWT
         mock_get_user_by_id.assert_called_once_with(mock_db, "test-user-id")
@@ -140,7 +140,7 @@ class TestAuthMeEndpoint:
 
         # Should raise 401 when user not found
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request=mock_request, db=mock_db)
+            require_user_sync(request=mock_request, db=mock_db)
 
         assert exc_info.value.status_code == 401
         assert "User not found" in str(exc_info.value.detail)
@@ -164,7 +164,7 @@ class TestAuthMeEndpoint:
 
         # Should raise 401 for inactive user
         with pytest.raises(HTTPException) as exc_info:
-            require_user(request=mock_request, db=mock_db)
+            require_user_sync(request=mock_request, db=mock_db)
 
         assert exc_info.value.status_code == 401
         assert "Inactive user" in str(exc_info.value.detail)

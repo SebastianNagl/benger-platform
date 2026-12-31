@@ -68,6 +68,10 @@ class _AsyncOverSyncSession:
     async def rollback(self):
         self._session.rollback()
 
+    async def run_sync(self, fn, *args, **kwargs):
+        # ``require_user`` converts the user row through ``run_sync``.
+        return fn(self._session, *args, **kwargs)
+
 
 @pytest.fixture
 def async_db_on_test_db(test_db):

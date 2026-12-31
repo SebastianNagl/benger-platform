@@ -15,9 +15,12 @@ Public API:
 # Configuration constants
 from .config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, REFRESH_TOKEN_EXPIRE_DAYS, SECRET_KEY
 from .dependencies import (
+    auth_dependency,
     get_current_user,
+    get_current_user_sync,
     require_superadmin,
     require_user,
+    require_user_sync,
 )
 from .models import (
     PasswordUpdate,
@@ -87,8 +90,11 @@ __all__ = [
     "logout_user",
     # Dependencies
     "require_user",
+    "require_user_sync",
     "require_superadmin",
     "get_current_user",
+    "get_current_user_sync",
+    "auth_dependency",
     # Models
     "User",
     "UserCreate",

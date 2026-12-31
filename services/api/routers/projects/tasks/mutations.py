@@ -11,14 +11,15 @@ from project_window import task_schedule_payload
 #: Longest time limit a task may set: seven days.
 MAX_TASK_TIME_LIMIT_SECONDS = 7 * 24 * 3600
 
-from database import SessionLocal
+from database import run_sync_on_session
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 from routers.projects.deps import ProjectAccess, require_project_access
 
 
-def _refresh_project_summary_sync(project_id: str) -> None:
-    """Refresh the project's `project_summaries` rows on a fresh sync session.
+def _refresh_project_summary_sync(sync_db, project_id: str) -> None:
+    """Refresh the project's `project_summaries` rows (for
+    ``run_sync_on_session``).
 
     Task deletion cascades away task_evaluations rows, but the stats read
     (`calculate_project_stats*`) serves evaluation_count from the precomputed
@@ -27,29 +28,21 @@ def _refresh_project_summary_sync(project_id: str) -> None:
     caller, not raised."""
     from aggregate_summaries import refresh_project_summary
 
-    sync_db = SessionLocal()
-    try:
-        refresh_project_summary(sync_db, project_id)
-    finally:
-        sync_db.close()
+    refresh_project_summary(sync_db, project_id)
 
 
-def _update_report_data_section_sync(project_id: str) -> None:
-    """Run the sync ``update_report_data_section`` on a fresh short-lived sync
-    session. The report service is sync-only (lives in /shared) and has no
-    async twin, so the async handler must never hand it its ``AsyncSession``.
-    Best-effort: failures are logged by the caller, not raised."""
+def _update_report_data_section_sync(sync_db, project_id: str) -> None:
+    """The sync ``update_report_data_section`` (the report service is
+    sync-only, lives in /shared and has no async twin), for
+    ``run_sync_on_session``: ``sync_db`` is the sync facade of the request's
+    ``AsyncSession``, never the ``AsyncSession`` itself. Best-effort: failures
+    are logged by the caller, not raised."""
     import logging
 
     from report_service import update_report_data_section
 
-    logger = logging.getLogger(__name__)
-    sync_db = SessionLocal()
-    try:
-        update_report_data_section(sync_db, project_id)
-        logger.info(f"Updated report data section for project {project_id}")
-    finally:
-        sync_db.close()
+    update_report_data_section(sync_db, project_id)
+    logging.getLogger(__name__).info(f"Updated report data section for project {project_id}")
 
 
 @router.put("/{project_id}/tasks/{task_id}")
@@ -442,10 +435,10 @@ async def bulk_delete_tasks(
         await run_in_threadpool(delete_stored_files, file_keys, what="task delete: stored file")
 
     # Update report data section (silent failure to not block deletion). The
-    # report service is sync-only; run it on a fresh short-lived sync session
-    # off the event loop so it never touches the AsyncSession.
+    # report service is sync-only; it runs on the request session's
+    # connection via run_sync, never on the AsyncSession itself.
     try:
-        await run_in_threadpool(_update_report_data_section_sync, project_id)
+        await run_sync_on_session(db, _update_report_data_section_sync, project_id)
     except Exception as e:
         import logging
 
@@ -455,7 +448,7 @@ async def bulk_delete_tasks(
     # Same best-effort treatment for the precomputed stats summary, so the
     # project page's evaluation counter reflects the deletion immediately.
     try:
-        await run_in_threadpool(_refresh_project_summary_sync, project_id)
+        await run_sync_on_session(db, _refresh_project_summary_sync, project_id)
     except Exception as e:
         import logging
 

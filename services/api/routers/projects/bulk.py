@@ -4,13 +4,12 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_module import require_user
 from auth_module.models import User as AuthUser
-from database import SessionLocal, get_async_db
+from database import get_async_db, run_sync_on_session
 from notification_service import notify_project_archived, notify_project_deleted
 from project_models import Project, ProjectOrganization
 from routers.projects.crud import (
@@ -25,25 +24,17 @@ from services.project_access import check_user_can_administer_project_async
 router = APIRouter()
 
 
-def _notify_project_deleted_sync(**kwargs) -> None:
-    """Run the sync ``notify_project_deleted`` on a fresh short-lived sync
-    session so the async handler never hands its ``AsyncSession`` to the sync
-    notification path (which queries + commits on ``db``)."""
-    sync_db = SessionLocal()
-    try:
-        notify_project_deleted(db=sync_db, **kwargs)
-    finally:
-        sync_db.close()
+def _notify_project_deleted_sync(sync_db, **kwargs) -> None:
+    """The sync ``notify_project_deleted`` (queries + commits on ``db``), for
+    ``run_sync_on_session``: ``sync_db`` is the sync facade of the request's
+    ``AsyncSession``, never the ``AsyncSession`` itself."""
+    notify_project_deleted(db=sync_db, **kwargs)
 
 
-def _notify_project_archived_sync(**kwargs) -> None:
-    """Run the sync ``notify_project_archived`` on a fresh short-lived sync
-    session (see :func:`_notify_project_deleted_sync`)."""
-    sync_db = SessionLocal()
-    try:
-        notify_project_archived(db=sync_db, **kwargs)
-    finally:
-        sync_db.close()
+def _notify_project_archived_sync(sync_db, **kwargs) -> None:
+    """The sync ``notify_project_archived`` (see
+    :func:`_notify_project_deleted_sync`)."""
+    notify_project_archived(db=sync_db, **kwargs)
 
 
 @router.post("/bulk-delete")
@@ -112,11 +103,12 @@ async def bulk_delete_projects(
             deleted_count += 1
             logger.info(f"Successfully deleted project {project_id}")
 
-            # Send notification about project deletion (sync-only path; run on a
-            # short-lived sync session off the event loop). Failures don't fail
-            # the deletion.
+            # Send notification about project deletion (sync-only path; runs
+            # on the request session's connection via run_sync). Failures
+            # don't fail the deletion.
             try:
-                await run_in_threadpool(
+                await run_sync_on_session(
+                    db,
                     _notify_project_deleted_sync,
                     project_id=project_id,
                     project_title=project_title,
@@ -254,10 +246,11 @@ async def bulk_archive_projects(
             )
         ).scalar_one_or_none()
 
-        # Send notification about project archival (sync-only path; run on a
-        # short-lived sync session off the event loop).
+        # Send notification about project archival (sync-only path; runs on
+        # the request session's connection via run_sync).
         try:
-            await run_in_threadpool(
+            await run_sync_on_session(
+                db,
                 _notify_project_archived_sync,
                 project_id=project.id,
                 project_title=project.title,

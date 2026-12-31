@@ -3,6 +3,7 @@ Email verification module for user registration
 Handles token generation, validation, and email sending with comprehensive monitoring
 """
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -634,10 +635,11 @@ class EmailVerificationService:
             # Generate token
             token = self.generate_verification_token(user.id, user.email)
 
-            # Store token and timestamp in database
+            # Store token and timestamp in database. ``db`` is a sync
+            # session: commit in a worker thread, off the event loop.
             user.email_verification_token = token
             user.email_verification_sent_at = datetime.now(timezone.utc)
-            db.commit()
+            await asyncio.to_thread(db.commit)
 
             # Resolve email branding (verify-link host, From, brand name) from
             # the signup/request host so vertretbar.net signups get a Vertretbar
@@ -729,7 +731,7 @@ class EmailVerificationService:
                 },
             )
             logger.error(f"Error sending verification email: {e}")
-            db.rollback()
+            await asyncio.to_thread(db.rollback)
             emit_ops_event("mail_outcome", mail_type="verification", outcome="failed")
             return False
 

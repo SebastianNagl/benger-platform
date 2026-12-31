@@ -245,7 +245,7 @@ class TestEmailTestEndpoint:
         db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 503
 
     @pytest.mark.asyncio
@@ -259,7 +259,7 @@ class TestEmailTestEndpoint:
         user = _mock_user()
         db = _mock_db()
 
-        result = await send_test_email(current_user=user, db=db)
+        result = await send_test_email(current_user=user)
         assert "sent successfully" in result["message"]
 
     @pytest.mark.asyncio
@@ -274,7 +274,7 @@ class TestEmailTestEndpoint:
         db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 500
 
     @pytest.mark.asyncio
@@ -289,7 +289,7 @@ class TestEmailTestEndpoint:
         db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 500
 
     @pytest.mark.asyncio
@@ -301,7 +301,7 @@ class TestEmailTestEndpoint:
         db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 503
 
 

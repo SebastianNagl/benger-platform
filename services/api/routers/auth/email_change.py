@@ -65,6 +65,7 @@ async def resend_email_change(
     )
     token = email_change_service.stage_email_change(db_user, db_user.pending_email)
     await asyncio.to_thread(db.commit)
+    # sync-db-ok: commits via asyncio.to_thread
     await email_change_service.send_email_change_mail(
         db, db_user, token, host=_request_host(request), language=body.language
     )

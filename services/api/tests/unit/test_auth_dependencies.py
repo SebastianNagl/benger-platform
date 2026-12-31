@@ -4,13 +4,14 @@ get_current_user, require_superadmin.
 """
 
 from datetime import datetime, timezone
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
 
 from auth_module.dependencies import (
     get_current_user,
+    get_current_user_sync,
     require_superadmin,
     optional_user,
 )
@@ -37,7 +38,7 @@ class TestGetCurrentUser:
 
         request = Mock()
         db = Mock()
-        result = get_current_user(request, db)
+        result = get_current_user_sync(request, db)
         assert result is not None
         assert result.id == "user-1"
 
@@ -46,7 +47,7 @@ class TestGetCurrentUser:
         mock_verify.return_value = {"sub": "something"}  # no user_id
         request = Mock()
         db = Mock()
-        result = get_current_user(request, db)
+        result = get_current_user_sync(request, db)
         assert result is None
 
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
@@ -56,7 +57,7 @@ class TestGetCurrentUser:
         mock_get_user.return_value = None
         request = Mock()
         db = Mock()
-        result = get_current_user(request, db)
+        result = get_current_user_sync(request, db)
         assert result is None
 
     @patch("auth_module.dependencies.verify_token_cookie_or_header")
@@ -64,41 +65,42 @@ class TestGetCurrentUser:
         mock_verify.side_effect = HTTPException(status_code=401, detail="Invalid")
         request = Mock()
         db = Mock()
-        result = get_current_user(request, db)
+        result = get_current_user_sync(request, db)
         assert result is None
 
 
 class TestRequireSuperadmin:
     """Tests for require_superadmin dependency."""
 
-    def test_superadmin_passes(self):
+    async def test_superadmin_passes(self):
         user = User(
             id="admin", username="admin", email="a@t.com", name="Admin",
             is_superadmin=True, is_active=True, email_verified=True,
             use_pseudonym=False, organizations=[], created_at=_NOW,
         )
-        result = require_superadmin(user)
+        result = await require_superadmin(user)
         assert result.id == "admin"
 
-    def test_non_superadmin_raises(self):
+    async def test_non_superadmin_raises(self):
         user = User(
             id="user", username="user", email="u@t.com", name="User",
             is_superadmin=False, is_active=True, email_verified=True,
             use_pseudonym=False, organizations=[], created_at=_NOW,
         )
         with pytest.raises(HTTPException) as exc_info:
-            require_superadmin(user)
+            await require_superadmin(user)
         assert exc_info.value.status_code == 403
 
 
 class TestOptionalUser:
     """Tests for optional_user (alias for get_current_user)."""
 
-    @patch("auth_module.dependencies.get_current_user")
-    def test_delegates_to_get_current_user(self, mock_get):
+    @patch("auth_module.dependencies.get_current_user", new_callable=AsyncMock)
+    async def test_delegates_to_get_current_user(self, mock_get):
         mock_get.return_value = None
         request = Mock()
         db = Mock()
-        optional_user(request, db)
-        mock_get.assert_called_once_with(request, db)
+        async_db = Mock()
+        assert await optional_user(request, db, async_db) is None
+        mock_get.assert_awaited_once_with(request, db, async_db)
 
