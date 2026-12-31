@@ -250,6 +250,10 @@ def _run_immediate_config_job_impl(
     ``cancelled``, neither a grade nor an error.
     """
     db = tasks.SessionLocal()
+    # Loaded rows (the task's sheet) stay readable after the commits that end
+    # a read transaction before slow judge calls, without a lazy reload on
+    # this session from another thread (as the bulk cells do).
+    db.expire_on_commit = False
     try:
         run_cancelled = _drop_rows_once_run_cancelled(db, dispatch_eval_id)
         result = _persist_config_job(

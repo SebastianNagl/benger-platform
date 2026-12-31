@@ -85,6 +85,7 @@ def _evaluator():
     ev.thinking_budget = None
     ev.reasoning_effort = "low"
     ev.max_output_tokens = 32000
+    ev.seed = 42
     return ev
 
 
@@ -113,8 +114,10 @@ class TestInlineJudgeRow:
             "task_data": {},
             "prediction": "answer text",
             "metric_params": {"exam_type": "sample"},
-            # A compute that takes it gets the model's output limit.
+            # A compute that takes them gets the model's output limit and
+            # the judge's resolved seed.
             "max_output_tokens": 32000,
+            "seed": 42,
         }
 
     def test_error_wrapper_becomes_an_error_row(self):

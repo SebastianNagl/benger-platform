@@ -197,7 +197,10 @@ def evaluate_inline_judge_single(
         raise JudgeFailedError(
             f"No AI service available for LLM judge ({provider})", error_type="auth"
         )
-    # The runs take minutes: no transaction stays open meanwhile.
+    # The runs take minutes: no transaction stays open meanwhile. The sheet
+    # stays loaded across the commit, so the concurrent runs read it without
+    # a lazy reload on this (not thread-safe) session.
+    db.expire_on_commit = False
     db.commit()
     row = inline_judge_row(
         judge,

@@ -54,8 +54,9 @@ run as its error wrapper, with ``requested`` the number of runs asked for.
 ``metric_parameters.aggregated_runs`` sets the number (1 by default, at most
 :data:`MAX_AGGREGATED_RUNS`); a ``compute`` that takes ``run_index``
 receives the run's index (0, 1, ...), so it can draw each run with its own
-seed, and one that takes ``max_output_tokens`` the judge model's recorded
-output limit (``ml_evaluation.judge_calls.judge_for`` takes it too). The aggregate's ``_call_metadata`` is what the row meters, so it must
+seed, one that takes ``seed`` the seed the platform resolved for the judge,
+and one that takes ``max_output_tokens`` the judge model's recorded output
+limit (``ml_evaluation.judge_calls.judge_for`` takes both). The aggregate's ``_call_metadata`` is what the row meters, so it must
 cover every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
 without ``aggregate`` keeps one ``compute`` per row and its own
 ``evaluate_single``.
@@ -151,7 +152,13 @@ def compute_judgment(judge: Any, *, runs: int, **compute_kwargs: Any) -> Dict[st
 
 
 def resolve_inline_judge(metric: str) -> Optional[Any]:
-    """The overlay's inline judge for ``metric``, or None (generic path)."""
+    """The overlay's inline judge for ``metric``, or None (generic path).
+
+    Every active package that provides ``get_inline_judge`` is asked in load
+    order (``BENGER_EXTENSIONS``), and the first judge that is not None wins:
+    several overlays ship inline judges for different metrics (the rubric
+    overlay its graph judge, the extended overlay its feedback judge). A
+    package whose lookup raises is logged and the next one is asked."""
     if not metric or metric == "llm_judge_falloesung":
         return None
     import extension_registry
@@ -159,18 +166,17 @@ def resolve_inline_judge(metric: str) -> Optional[Any]:
     # Through the registry so the judge follows the package's runtime switch
     # (WORKER_ATTR_GATING: gated): while the owning package is off for the
     # task, the metric falls back to the generic path.
-    get_inline_judge = extension_registry.first_worker_attr("get_inline_judge")
-    if get_inline_judge is None:
-        return None
-    try:
-        return get_inline_judge(metric)
-    except Exception:  # pragma: no cover - a broken overlay must not stop grading
-        import logging
-
-        logging.getLogger(__name__).exception(
-            "inline judge lookup failed for %s", metric
-        )
-        return None
+    for package, get_inline_judge in extension_registry.worker_attrs("get_inline_judge"):
+        try:
+            judge = get_inline_judge(metric)
+        except Exception:  # pragma: no cover - a broken overlay must not stop grading
+            logging.getLogger(__name__).exception(
+                "inline judge lookup of %s failed for %s", package, metric
+            )
+            continue
+        if judge is not None:
+            return judge
+    return None
 
 
 def inactive_inline_judge_owner(metric: str) -> Optional[str]:
@@ -250,6 +256,10 @@ def inline_judge_row(
     if accepts_keyword(judge.compute, "max_output_tokens"):
         # The model's recorded output limit: the ceiling of a raised budget.
         extra["max_output_tokens"] = getattr(evaluator, "max_output_tokens", None)
+    if accepts_keyword(judge.compute, "seed"):
+        # The seed the platform resolved for the judge (metric parameters,
+        # judge settings, the judge run); a run adds its run_index to it.
+        extra["seed"] = getattr(evaluator, "seed", None)
     result = compute_judgment(
         judge,
         runs=aggregated_runs(judge, metric_params),

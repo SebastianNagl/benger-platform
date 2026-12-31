@@ -471,3 +471,115 @@ class TestImmediateLane:
         assert self._run(judge, {"aggregated_runs": 3}, db)["status"] == "completed"
         judge.evaluate_single.assert_called_once()
         judge.compute.assert_not_called()
+
+
+class TestSeveralOverlays:
+    """The rubric overlay (graph judge) and the extended overlay (feedback
+    judge) both provide get_inline_judge; each metric resolves to its own."""
+
+    @staticmethod
+    def _overlays(rubric_lookup, extended_lookup):
+        import sys
+        import types
+
+        modules = {}
+        for name, lookup in (("benger_rubric", rubric_lookup), ("benger_extended", extended_lookup)):
+            pkg = types.ModuleType(name)
+            workers = types.ModuleType(f"{name}.workers")
+            workers.get_inline_judge = lookup
+            pkg.workers = workers
+            modules[name] = pkg
+            modules[f"{name}.workers"] = workers
+        return patch.dict(sys.modules, modules)
+
+    def test_each_metric_resolves_to_its_overlays_judge(self):
+        from evaluation.inline_judges import resolve_inline_judge
+
+        graph, feedback = object(), object()
+        with self._overlays(
+            lambda metric: graph if metric == "llm_judge_graph" else None,
+            lambda metric: feedback if metric == "llm_judge_feedback" else None,
+        ), patch("extension_registry.configured_names",
+                 return_value=["benger_rubric", "benger_extended", "benger_compliance"]):
+            assert resolve_inline_judge("llm_judge_graph") is graph
+            assert resolve_inline_judge("llm_judge_feedback") is feedback
+            assert resolve_inline_judge("llm_judge_custom") is None
+
+    def test_a_raising_overlay_does_not_hide_the_next_one(self):
+        from evaluation.inline_judges import resolve_inline_judge
+
+        feedback = object()
+
+        def broken(metric):
+            raise RuntimeError("broken overlay")
+
+        with self._overlays(broken, lambda metric: feedback if metric == "llm_judge_feedback" else None), \
+                patch("extension_registry.configured_names",
+                      return_value=["benger_rubric", "benger_extended"]):
+            assert resolve_inline_judge("llm_judge_feedback") is feedback
+
+
+def test_the_seed_reaches_a_compute_that_takes_it():
+    seen = []
+
+    class Seeded(_RunJudge):
+        def compute(self, *, seed=None, run_index=0, **kwargs):
+            seen.append((seed, run_index))
+            return {"score": 0.5}
+
+    evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                          thinking_budget=None, reasoning_effort=None, max_output_tokens=None, seed=1234)
+    inline_judge_row(Seeded([0.5]), evaluator=evaluator, task_data={}, prediction="P",
+                     metric_params={"aggregated_runs": 3}, row={"id": "r1"})
+    assert sorted(seen) == [(1234, 0), (1234, 1), (1234, 2)]
+
+
+class TestSheetSurvivesThePreRunCommit:
+    """The runs read the task's sheet from several threads after the commit
+    that ends the read transaction: the session must not expire it, else each
+    thread would lazy-reload it on the one shared session."""
+
+    def test_the_session_keeps_loaded_rows_across_the_commit(self):
+        from evaluation.judge_evaluator import evaluate_inline_judge_single
+
+        states = []
+        db = MagicMock()
+        db.expire_on_commit = True
+        db.commit.side_effect = lambda: states.append(db.expire_on_commit)
+        sheet = MagicMock(id="rub-7", graph_revision_id="a" * 64)
+        reads = []
+
+        class SheetJudge(_RunJudge):
+            def compute(self, *, task_rubric=None, run_index=0, **kwargs):
+                reads.append(task_rubric.graph_revision_id)
+                return {"score": 0.5}
+
+        evaluator = MagicMock(ai_service="svc", judge_model="m", temperature=0.0, max_tokens=100,
+                              thinking_budget=None, reasoning_effort=None, max_output_tokens=None, seed=42)
+        with patch("evaluation.judge_evaluator.build_immediate_judge", return_value=(evaluator, "openai")):
+            evaluate_inline_judge_single(
+                db, SheetJudge([0.5], metric="llm_judge_graph"), record_id="rec-1",
+                immediate_eval_id="eval-1", judge_run_id="jr-1", project_id="p", task_id="t",
+                annotation_id=None, user_id="u", field_name="loesung", metric_type="llm_judge_graph",
+                prediction="P", task_data={}, metric_params={"aggregated_runs": 3},
+                organization_id=None, task_rubric=sheet,
+            )
+        # Every commit, the one before the runs included, keeps loaded rows.
+        assert states and all(value is False for value in states)
+        assert reads == ["a" * 64] * 3
+
+    def test_the_immediate_job_session_does_not_expire_on_commit(self):
+        import tasks as tasks_module
+        from tasks import _run_immediate_config_job
+
+        db = MagicMock()
+        db.expire_on_commit = True
+        job = {"metric_type": "exact_match", "metric_params": {}, "field_name": "loesung",
+               "prediction_value": "a", "reference_value": "a", "judge_run_id": "jr-1",
+               "evaluation_config_id": "cfg-1", "record_id": "rec-1"}
+        with patch.object(tasks_module, "SessionLocal", return_value=db):
+            _run_immediate_config_job(
+                job=job, dispatch_eval_id="eval-1", project_id="p", task_id="t", annotation_id=None,
+                organization_id=None, user_id="u", task_data={},
+            )
+        assert db.expire_on_commit is False
