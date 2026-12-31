@@ -2634,7 +2634,8 @@ class TaskEvaluation(Base):
     # promoted to discrete columns for SQL slicing (migration 040). These
     # columns and raw_output are the only copy (migration 203): the call
     # keys no column holds (temperature, retries, provider, billing ids,
-    # error_type) stay under metrics[criterion].details.call_metadata.
+    # error_type) stay under metrics[criterion].details.call_metadata, or
+    # metrics["<criterion>_response"]._call_metadata for a single-score judge.
     seed = Column(Integer, nullable=True)
     finish_reason = Column(String(64), nullable=True)
     truncated = Column(Boolean, nullable=False, server_default=text("false"))

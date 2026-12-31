@@ -5,19 +5,20 @@ own columns (``task_evaluations.raw_output``, ``seed``, ``finish_reason``,
 ``truncated``, ``refusal``, ``latency_ms``, ``input_tokens``,
 ``output_tokens``; migration 040). The row builders also copied them into
 the metrics blob, as ``<metric>.details.raw_output`` and under
-``<metric>.details.call_metadata``. Nearly every judge row therefore held the
-10-30 KB answer twice, and every reader of ``metrics`` that only wanted a
-score de-TOASTed it. The workers no longer write the copies
-(``tasks._judge_call_details``); this migration removes them from the rows
-already written.
+``<metric>.details.call_metadata`` (multi-dimension judges), or as
+``_raw_output`` and ``_call_metadata`` of the judge answer stored under
+``<metric>_response`` (single-score judges). Nearly every judge row therefore
+held the 10-30 KB answer twice, and every reader of ``metrics`` that only
+wanted a score de-TOASTed it. The workers no longer write the copies
+(``tasks._judge_call_details``, ``tasks._judge_response_blob``); this
+migration removes them from the rows already written.
 
-Lossless by construction: for each metric blob of a row, ``details.raw_output``
-is removed only when it equals the row's ``raw_output`` column (or is the
-empty string while the column is NULL or empty), and a key of
-``details.call_metadata`` only when it equals its column (``response_time_ms``
-is ``latency_ms``). ``error_type`` stays in the blob, where the missing-only
-retry check reads it. Every other key of ``details`` and of ``call_metadata``
-(temperature, retries, provider, billing ids, reasoning effort) is kept.
+Lossless by construction: in both places, the raw answer is removed only
+when it equals the row's ``raw_output`` column (or is the empty string while
+the column is NULL or empty), and a call metadata key only when it equals its
+column (``response_time_ms`` is ``latency_ms``). ``error_type`` stays in the
+blob, where the missing-only retry check reads it. Every other key (temperature,
+retries, provider, billing ids, reasoning effort) is kept.
 Only rows with a filled call column are read (a heap-only check, so the
 blobs of deterministic metric rows stay untouched); a row whose call
 columns are all NULL could only hold empty copies.
@@ -26,8 +27,11 @@ Operational note: the rewrite runs outside the migration transaction
 (``autocommit_block``), like migration 194's fill: 2000 heap blocks of
 ``task_evaluations`` per statement, each its own short transaction, writing
 only rows whose blob changes. Writers are not blocked beyond the row locks
-of the batch in flight. A catch-up pass covers rows written meanwhile by a
-worker of the previous release. On a copy shaped like production (730k
+of the batch in flight. A row another transaction changes between a batch's
+read and its write is skipped rather than overwritten with the blob computed
+from the older version (the write requires the row's ``xmin`` to be the one
+read), so no concurrent write is lost. A catch-up pass covers rows written
+meanwhile by a worker of the previous release, and the skipped rows. On a copy shaped like production (730k
 task evaluations, 80k judge rows with a 14 KB answer in both places, 490 MB
 of judge metrics) the migration took 83 s and left 120 MB; the migration
 job's limit is 300 s. A run cut short keeps the batches it committed, and
@@ -67,7 +71,9 @@ FILL_BLOCKS = 2000
 # call_metadata names (``response_time_ms`` is ``latency_ms``). For each
 # metric blob with a ``details`` object, ``details.raw_output`` goes when it
 # equals ``raw`` (or is "" while ``raw`` is NULL or empty), then each key of
-# ``details.call_metadata`` that equals its column. A session-local
+# ``details.call_metadata`` that equals its column; the same for
+# ``_raw_output`` and ``_call_metadata`` of each ``<metric>_response``
+# object. A session-local
 # function, so every piece is computed once per row (the same as one SQL
 # expression rebuilt the 10-30 KB details about ten times per row).
 STRIP_FUNCTION = """
@@ -85,7 +91,25 @@ DECLARE
     changed boolean := false;
 BEGIN
     FOR metric, blob IN SELECT * FROM jsonb_each(m) LOOP
-        IF jsonb_typeof(blob) = 'object' AND jsonb_typeof(blob -> 'details') = 'object' THEN
+        IF jsonb_typeof(blob) = 'object' AND right(metric, 9) = '_response' THEN
+            IF blob ? '_raw_output' AND (
+                blob -> '_raw_output' = raw_json
+                OR (blob -> '_raw_output' = '""'::jsonb AND COALESCE(raw, '') = '')
+            ) THEN
+                blob := blob - '_raw_output';
+                changed := true;
+            END IF;
+            call := blob -> '_call_metadata';
+            IF jsonb_typeof(call) = 'object' THEN
+                FOR col IN SELECT jsonb_object_keys(cols) LOOP
+                    IF call ? col AND call -> col = cols -> col THEN
+                        call := call - col;
+                        changed := true;
+                    END IF;
+                END LOOP;
+                blob := jsonb_set(blob, '{_call_metadata}', call);
+            END IF;
+        ELSIF jsonb_typeof(blob) = 'object' AND jsonb_typeof(blob -> 'details') = 'object' THEN
             details := blob -> 'details';
             IF details ? 'raw_output' AND (
                 details -> 'raw_output' = raw_json
@@ -118,23 +142,26 @@ $fn$
 
 # Rows that may carry a copy: a call column is filled (checked on the heap
 # tuple alone, so the metrics blob of the many rows of deterministic metrics
-# is never read) and some metric blob has details.raw_output or
-# details.call_metadata. A row with every call column NULL can only hold
+# is never read) and some metric blob has details.raw_output,
+# details.call_metadata, _raw_output or _call_metadata. A row with every call column NULL can only hold
 # empty copies and is left as it is.
 _CANDIDATE = (
     "(t.raw_output IS NOT NULL OR t.input_tokens IS NOT NULL "
     "OR t.output_tokens IS NOT NULL OR t.latency_ms IS NOT NULL "
     "OR t.seed IS NOT NULL OR t.finish_reason IS NOT NULL) "
     "AND jsonb_typeof(t.metrics) = 'object' AND jsonb_path_exists(t.metrics, "
-    "'$.* ? (exists(@.details.raw_output) || exists(@.details.call_metadata))')"
+    "'$.* ? (exists(@.details.raw_output) || exists(@.details.call_metadata) "
+    "|| exists(@._raw_output) || exists(@._call_metadata))')"
 )
 
 # The cleaned blobs of a batch are computed first (materialized), then only
-# the rows with a copy are written.
+# the rows with a copy are written, and only while they are the version read:
+# a row another transaction updated in between fails the ``xmin`` check of
+# the write's recheck and keeps that transaction's blob.
 _UPDATE_SELECT = (
     """
 WITH s AS MATERIALIZED (
-    SELECT t.id, pg_temp.task_evaluation_strip_judge_copies(
+    SELECT t.id, t.xmin AS x, pg_temp.task_evaluation_strip_judge_copies(
         t.metrics,
         t.raw_output,
         jsonb_build_object(
@@ -155,7 +182,7 @@ WITH s AS MATERIALIZED (
 UPDATE task_evaluations te
 SET metrics = s.metrics
 FROM s
-WHERE te.id = s.id AND s.metrics IS NOT NULL
+WHERE te.id = s.id AND te.xmin = s.x AND s.metrics IS NOT NULL
 """
 )
 

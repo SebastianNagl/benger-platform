@@ -209,20 +209,29 @@ def _llm_judge_columns_from_result(result: Optional[dict]) -> dict:
     }
 
 
-#: The ``_call_metadata`` keys a judge row also stores as columns
-#: (``_llm_judge_columns_from_result``; ``response_time_ms`` is ``latency_ms``).
-#: ``error_type`` has a column too but stays in the blob: the missing-only
-#: retry check reads it from there (``evaluation_planning._error_is_retryable``
-#: and its SQL twin ``_TERMINAL_ERROR_SQL``).
-CALL_METADATA_COLUMN_KEYS = (
-    "seed",
-    "finish_reason",
-    "truncated",
-    "refusal",
-    "response_time_ms",
-    "input_tokens",
-    "output_tokens",
-)
+def _call_metadata_without_columns(meta):
+    """``meta`` without the keys the row's columns hold
+    (``judge_output.CALL_METADATA_COLUMNS``; ``error_type`` and every key no
+    column holds stay); anything but a dict unchanged."""
+    if isinstance(meta, dict):
+        return {k: v for k, v in meta.items() if k not in _CALL_METADATA_COLUMNS}
+    return meta
+
+
+def _judge_response_blob(result: Optional[dict]):
+    """The judge ``result`` as stored under ``metrics["<metric>_response"]``.
+
+    The same rule as :func:`_judge_call_details`: when
+    ``_llm_judge_columns_from_result`` of it fills the row's columns, the raw
+    answer and the column-held call keys live only there. The caller's
+    ``result`` is not changed.
+    """
+    if not _llm_judge_columns_from_result(result):
+        return result
+    blob = {k: v for k, v in result.items() if k != "_raw_output"}
+    if "_call_metadata" in blob:
+        blob["_call_metadata"] = _call_metadata_without_columns(blob["_call_metadata"])
+    return blob
 
 
 def _judge_call_details(multidim: Optional[dict]) -> dict:
@@ -244,9 +253,7 @@ def _judge_call_details(multidim: Optional[dict]) -> dict:
             "raw_output": _strip_control_chars(src.get("_raw_output", "")),
             "call_metadata": meta,
         }
-    if isinstance(meta, dict):
-        meta = {k: v for k, v in meta.items() if k not in CALL_METADATA_COLUMN_KEYS}
-    return {"call_metadata": meta}
+    return {"call_metadata": _call_metadata_without_columns(meta)}
 
 
 def _build_multidim_judge_row_metrics(
@@ -374,6 +381,7 @@ from evaluation_planning import (  # noqa: E402,F401
 )
 
 # Control-character cleaning of judge text (shared with every judge).
+from judge_output import CALL_METADATA_COLUMNS as _CALL_METADATA_COLUMNS  # noqa: E402
 from judge_output import scrub_control_chars as _scrub_control_chars  # noqa: E402
 from judge_output import strip_control_chars as _strip_control_chars  # noqa: E402
 

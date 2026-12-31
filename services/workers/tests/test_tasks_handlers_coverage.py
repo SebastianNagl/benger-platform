@@ -45,6 +45,7 @@ from tasks import (
     _finalize_judge_runs_by_rows,
     get_insensitive,
     _immediate_eval_metadata,
+    _judge_response_blob,
     _llm_judge_columns_from_result,
     _normalize_field_key,
     _record_cell_attempt,
@@ -392,6 +393,70 @@ class TestBuildMultidimJudgeRowMetrics:
         assert metrics["llm_judge_rubric"]["details"]["passed"] is False
         assert metrics["llm_judge_rubric_passed"] == 0.0
         assert metrics["llm_judge_rubric_grade_points"] == 2.0
+
+
+# ===========================================================================
+# _judge_response_blob
+# ===========================================================================
+
+
+class TestJudgeResponseBlob:
+    """The single-score judge answer stored under ``<metric>_response``
+    keeps only what the row's columns do not hold."""
+
+    CALL_METADATA = {
+        "seed": 7,
+        "finish_reason": "stop",
+        "truncated": False,
+        "refusal": False,
+        "response_time_ms": 1234,
+        "input_tokens": 900,
+        "output_tokens": 300,
+        "total_tokens": 1200,
+        "temperature": 0.0,
+        "provider_name": "openai",
+    }
+
+    def test_raw_answer_and_column_keys_live_only_in_the_columns(self):
+        result = {
+            "score": 4,
+            "justification": "gut",
+            "_raw_output": '{"score": 4}',
+            "_call_metadata": dict(self.CALL_METADATA),
+        }
+        original = {**result, "_call_metadata": dict(self.CALL_METADATA)}
+
+        blob = _judge_response_blob(result)
+        columns = _llm_judge_columns_from_result(result)
+
+        assert blob == {
+            "score": 4,
+            "justification": "gut",
+            "_call_metadata": {"total_tokens": 1200, "temperature": 0.0, "provider_name": "openai"},
+        }
+        assert (columns["raw_output"], columns["seed"], columns["finish_reason"],
+                columns["latency_ms"], columns["input_tokens"], columns["output_tokens"]) == (
+            '{"score": 4}', 7, "stop", 1234, 900, 300,
+        )
+        # The caller's result (its grade points, passed flag) is not changed.
+        assert result == original
+
+    def test_timed_out_judge_stays_retryable(self):
+        result = {
+            "error": True,
+            "error_message": "judge failed",
+            "_raw_output": "",
+            "_call_metadata": {"error_type": "timeout", "input_tokens": None},
+        }
+        metrics = {"llm_judge_custom": None, "llm_judge_custom_response": _judge_response_blob(result)}
+
+        assert metrics["llm_judge_custom_response"]["_call_metadata"] == {"error_type": "timeout"}
+        assert _row_is_terminal_error(metrics) is False
+
+    @pytest.mark.parametrize("result", [None, {"score": 3, "_call_metadata": "oops", "_raw_output": "raw"}])
+    def test_without_call_columns_the_answer_is_kept_whole(self, result):
+        assert _llm_judge_columns_from_result(result) == {}
+        assert _judge_response_blob(result) == result
 
 
 # ===========================================================================

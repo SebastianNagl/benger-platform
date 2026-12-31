@@ -1,6 +1,8 @@
 """``judge_output`` (core 2.134): control characters never reach persisted
 judge text, and every judge records the same call metadata."""
 
+import types
+
 import judge_output
 from judge_output import (
     CALL_METADATA_KEYS,
@@ -8,6 +10,7 @@ from judge_output import (
     call_metadata,
     scrub_control_chars,
     strip_control_chars,
+    with_call_columns,
 )
 
 
@@ -58,3 +61,56 @@ class TestCallMetadata:
     def test_keys_are_unique(self):
         assert len(set(CALL_METADATA_KEYS)) == len(CALL_METADATA_KEYS)
         assert judge_output.CONTROL_CHARS.pattern == r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"
+
+
+class TestWithCallColumns:
+    """The detail view shows a judge's whole answer: what the row's columns
+    hold (migration 203) is put back where the blob used to repeat it."""
+
+    @staticmethod
+    def row(**columns):
+        base = {"raw_output": None, "seed": None, "finish_reason": None, "truncated": False,
+                "refusal": False, "latency_ms": None, "input_tokens": None, "output_tokens": None}
+        return types.SimpleNamespace(**{**base, **columns})
+
+    COLUMNS = {"raw_output": '{"score": 4}', "seed": 7, "finish_reason": "stop",
+               "latency_ms": 1234, "input_tokens": 900, "output_tokens": 300}
+    FULL_CALL = {"seed": 7, "finish_reason": "stop", "truncated": False, "refusal": False,
+                 "response_time_ms": 1234, "input_tokens": 900, "output_tokens": 300}
+
+    def test_single_score_answer_gets_its_raw_text_and_call_back(self):
+        metrics = {
+            "llm_judge_custom": 0.75,
+            "llm_judge_custom_response": {"score": 4, "_call_metadata": {"temperature": 0.0}},
+        }
+        shown = with_call_columns(metrics, self.row(**self.COLUMNS))
+        assert shown["llm_judge_custom"] == 0.75
+        assert shown["llm_judge_custom_response"] == {
+            "score": 4,
+            "_raw_output": '{"score": 4}',
+            "_call_metadata": {**self.FULL_CALL, "temperature": 0.0},
+        }
+        # The stored blob itself is not changed.
+        assert metrics["llm_judge_custom_response"] == {"score": 4, "_call_metadata": {"temperature": 0.0}}
+
+    def test_multi_dimension_details_get_their_raw_text_and_call_back(self):
+        metrics = {"llm_judge_rubric": {"value": 0.5, "details": {"scores": {}, "call_metadata": {"error_type": None}}}}
+        shown = with_call_columns(metrics, self.row(**self.COLUMNS))
+        assert shown["llm_judge_rubric"]["details"] == {
+            "scores": {},
+            "raw_output": '{"score": 4}',
+            "call_metadata": {**self.FULL_CALL, "error_type": None},
+        }
+
+    def test_values_still_in_the_blob_win(self):
+        metrics = {"m_response": {"_raw_output": "older text", "_call_metadata": {"seed": 1}}}
+        shown = with_call_columns(metrics, self.row(**self.COLUMNS))
+        assert shown["m_response"]["_raw_output"] == "older text"
+        assert shown["m_response"]["_call_metadata"]["seed"] == 1
+
+    def test_rows_without_call_columns_and_other_metrics_are_unchanged(self):
+        metrics = {"bleu": 0.4, "rouge": {"value": 0.5, "details": {"n": 2}}}
+        assert with_call_columns(metrics, self.row(**self.COLUMNS)) == metrics
+        judge = {"m_response": {"score": 1}}
+        assert with_call_columns(judge, self.row()) is judge
+        assert with_call_columns(None, self.row(**self.COLUMNS)) is None

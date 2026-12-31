@@ -2,10 +2,14 @@
 
 ``task_evaluations`` is shadowed by a temporary table with the columns the
 migration reads, so the shared schema and its mirror trigger are untouched.
+The concurrent-write test needs a table two sessions see, so it uses a
+database of its own.
 """
 
 import importlib.util
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -35,13 +39,7 @@ def migration():
     return module
 
 
-@pytest.fixture
-def connection(test_db):
-    conn = test_db.get_bind()
-    conn.execute(
-        sa.text(
-            """
-            CREATE TEMPORARY TABLE task_evaluations (
+TABLE_COLUMNS = """
                 id text PRIMARY KEY,
                 metrics jsonb NOT NULL,
                 raw_output text,
@@ -54,9 +52,14 @@ def connection(test_db):
                 output_tokens integer,
                 created_at timestamptz NOT NULL DEFAULT now() - interval '1 day',
                 updated_at timestamptz
-            ) ON COMMIT DROP
-            """
-        )
+"""
+
+
+@pytest.fixture
+def connection(test_db):
+    conn = test_db.get_bind()
+    conn.execute(
+        sa.text(f"CREATE TEMPORARY TABLE task_evaluations ({TABLE_COLUMNS}) ON COMMIT DROP")
     )
     yield conn
 
@@ -243,3 +246,125 @@ def test_catch_up_covers_rows_written_during_the_pass(connection):
     connection.execute(sa.text(mig.CATCH_UP_SQL), {"since": since})
 
     assert "raw_output" not in _metrics(connection, "late")["llm_judge_rubric"]["details"]
+
+
+def _response_blob(raw_output, call_metadata):
+    """A single-score judge row: the judge's answer under ``<metric>_response``."""
+    return {
+        "llm_judge_custom": 0.75,
+        "raw_score": 4,
+        "llm_judge_custom_response": {
+            "score": 4,
+            "justification": "gut",
+            "_raw_output": raw_output,
+            "_call_metadata": call_metadata,
+        },
+        "llm_judge_custom_passed": 1.0,
+    }
+
+
+def test_single_score_answer_loses_the_copies_of_its_columns(connection):
+    _insert(connection, "single", _response_blob(ANSWER, CALL_METADATA), **COLUMNS)
+
+    assert migration().dedup(connection) == 1
+
+    expected = _response_blob(ANSWER, EXTRA_CALL_KEYS)
+    del expected["llm_judge_custom_response"]["_raw_output"]
+    assert _metrics(connection, "single") == expected
+
+
+def test_single_score_error_keeps_its_error_type(connection):
+    blob = _response_blob("", {"error_type": "timeout", "input_tokens": None})
+    blob["llm_judge_custom"] = None
+    _insert(connection, "single_err", blob, latency_ms=812)
+
+    migration().dedup(connection)
+
+    response = _metrics(connection, "single_err")["llm_judge_custom_response"]
+    assert "_raw_output" not in response
+    assert response["_call_metadata"] == {"error_type": "timeout"}
+
+
+@pytest.mark.parametrize(
+    "case, blob, columns",
+    [
+        ("single other text", _response_blob("something else", {}), COLUMNS),
+        ("single no column", _response_blob(ANSWER, {}), {}),
+        (
+            "single different values",
+            _response_blob(ANSWER, {"response_time_ms": 1234.6, "seed": 8}),
+            {**COLUMNS, "latency_ms": 1235},
+        ),
+    ],
+)
+def test_single_score_values_that_differ_from_their_column_are_kept(
+    connection, case, blob, columns
+):
+    _insert(connection, case, blob, **columns)
+
+    migration().dedup(connection)
+
+    response = _metrics(connection, case)["llm_judge_custom_response"]
+    original = blob["llm_judge_custom_response"]
+    if columns.get("raw_output") == original["_raw_output"]:
+        assert "_raw_output" not in response
+    else:
+        assert response["_raw_output"] == original["_raw_output"]
+    assert response["_call_metadata"] == original["_call_metadata"]
+
+
+def test_underscore_keys_outside_a_response_answer_are_kept(connection):
+    blob = {"other": {"_raw_output": ANSWER, "_call_metadata": dict(CALL_METADATA)}}
+    _insert(connection, "other", blob, **COLUMNS)
+
+    assert migration().dedup(connection) == 0
+    assert _metrics(connection, "other") == blob
+
+
+@pytest.fixture
+def shared_engine(empty_database_url):
+    engine = sa.create_engine(empty_database_url, isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        conn.execute(sa.text(f"CREATE TABLE task_evaluations ({TABLE_COLUMNS})"))
+    yield engine
+    engine.dispose()
+
+
+def test_a_concurrent_write_is_not_overwritten(shared_engine):
+    """A worker that rewrites a row's metrics while a batch has read it and
+    waits for the row lock keeps its write: the batch skips that row."""
+    mig = migration()
+    newer = {**_judge_blob(ANSWER, CALL_METADATA), "grading_basis": {"stamped": True}}
+    with shared_engine.connect() as setup:
+        _insert(setup, "raced", _judge_blob(ANSWER, CALL_METADATA), **COLUMNS)
+
+    with shared_engine.connect() as worker, shared_engine.connect() as batch, \
+            shared_engine.connect() as observer:
+        batch.execute(sa.text(mig.STRIP_FUNCTION))
+        batch_pid = batch.execute(sa.text("SELECT pg_backend_pid()")).scalar()
+        worker.execute(sa.text("BEGIN"))
+        worker.execute(
+            sa.text("UPDATE task_evaluations SET metrics = CAST(:m AS jsonb) WHERE id = 'raced'"),
+            {"m": json.dumps(newer)},
+        )
+
+        outcome = {}
+
+        def run_batch():
+            result = batch.execute(sa.text(mig.FILL_SQL), {"first": 0, "last": 2000})
+            outcome["rows"] = result.rowcount
+
+        thread = threading.Thread(target=run_batch)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while observer.execute(
+            sa.text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+            {"pid": batch_pid},
+        ).scalar() != "Lock":
+            assert time.monotonic() < deadline, "the batch never waited for the row lock"
+            time.sleep(0.05)
+        worker.execute(sa.text("COMMIT"))
+        thread.join(timeout=10)
+
+        assert outcome == {"rows": 0}
+        assert _metrics(observer, "raced") == newer
