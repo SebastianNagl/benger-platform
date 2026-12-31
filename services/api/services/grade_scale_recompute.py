@@ -51,6 +51,10 @@ would quietly turn a failed exam into a pass. ``gross_score``, the applied
 lines and their own points are what the grader decided and are never
 rewritten.
 
+A pinned replay row (``details.grade_scale_replayed: true``) graded with a
+recorded key table on purpose; drift and recompute skip it and report how
+many they skipped (``replays_skipped``).
+
 What is written back, per row:
 
 * ``details.grade_points``
@@ -166,6 +170,7 @@ class _RunPlan:
 @dataclass
 class _Scan:
     graded: int = 0
+    replays: int = 0
     scanned_rows: int = 0
     plans: List[_RowPlan] = field(default_factory=list)
     sources: Set[str] = field(default_factory=set)
@@ -357,6 +362,20 @@ def _load_rubrics(db: Session, rubric_ids: Set[str]) -> Dict[str, TaskRubric]:
     return {row.id: row for row in rows}
 
 
+def _is_replay(metrics: Any) -> bool:
+    """Whether a row is a pinned replay that graded with a recorded key
+    table (``details.grade_scale_replayed``): it is off today's key on
+    purpose, so drift and recompute leave it alone."""
+    if not isinstance(metrics, dict):
+        return False
+    return any(
+        isinstance(blob, dict)
+        and isinstance(blob.get("details"), dict)
+        and blob["details"].get("grade_scale_replayed") is True
+        for blob in metrics.values()
+    )
+
+
 def _scan(db: Session, project: Project) -> _Scan:
     """Walk the project's graded rows and plan the rewrite of the stale ones."""
     rows = db.execute(
@@ -385,6 +404,9 @@ def _scan(db: Session, project: Project) -> _Scan:
     project_config = project.evaluation_config
     scan = _Scan(scanned_rows=len(rows))
     for row_id, metrics, passed, run_id in rows:
+        if _is_replay(metrics):
+            scan.replays += 1
+            continue
         in_scope, new_metrics, new_passed, sources = _plan_row(
             metrics, passed, project_config, rubrics
         )
@@ -526,8 +548,10 @@ def _last_change(db: Session, project: Project, viewer=None) -> Optional[Dict[st
 def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, Any]:
     """How many stored gradings are off the project's current Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
-    "project"|"rubric"|"default", "last_change": {…}|null}`` — ``graded``
+    ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
+    int, "scale_source": "project"|"rubric"|"default", "last_change":
+    {…}|null}`` — ``replays_skipped`` counts the pinned replays left out
+    (they reproduce a recorded key on purpose), ``graded``
     counts rows that carry a grade at all, ``stale`` the subset whose stored
     grade (or pass flag) differs from what the current key produces,
     ``stale_runs`` the finished runs whose summary disagrees with their rows
@@ -539,6 +563,7 @@ def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, A
         "stale": len(scan.plans),
         "graded": scan.graded,
         "stale_runs": len(_plan_runs(db, scan.run_ids)),
+        "replays_skipped": scan.replays,
         "scale_source": _scale_source(project, scan),
         "last_change": _last_change(db, project, viewer),
     }
@@ -578,8 +603,10 @@ def _refresh_run_summaries(db: Session, run_ids: Set[str]) -> int:
 def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
     """Rewrite every stale grading onto the project's current Notenschlüssel.
 
-    ``{"updated": int, "scanned": int, "runs_updated": int}`` — ``scanned``
-    counts the rows that carry a grade, ``updated`` those actually rewritten,
+    ``{"updated": int, "scanned": int, "runs_updated": int,
+    "replays_skipped": int}`` — ``scanned`` counts the rows that carry a
+    grade, ``replays_skipped`` the pinned replays never rewritten (they
+    reproduce a recorded key on purpose), ``updated`` those actually rewritten,
     ``runs_updated`` the run summaries re-aggregated because they disagreed
     with their rows (after this call's rewrite, so including summaries an
     earlier recompute left stale). Idempotent: a second call over an
@@ -594,7 +621,12 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
         runs_updated = _refresh_run_summaries(db, scan.run_ids)
         _stamp_recompute(db, project, 0, commit=False)
         db.commit()
-        return {"updated": 0, "scanned": scan.graded, "runs_updated": runs_updated}
+        return {
+            "updated": 0,
+            "scanned": scan.graded,
+            "runs_updated": runs_updated,
+            "replays_skipped": scan.replays,
+        }
 
     by_id = {plan.row_id: plan for plan in scan.plans}
     records = (
@@ -621,4 +653,9 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
         scan.graded,
         runs_updated,
     )
-    return {"updated": updated, "scanned": scan.graded, "runs_updated": runs_updated}
+    return {
+        "updated": updated,
+        "scanned": scan.graded,
+        "runs_updated": runs_updated,
+        "replays_skipped": scan.replays,
+    }

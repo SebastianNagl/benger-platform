@@ -364,7 +364,6 @@ def _build_multidim_judge_row_metrics(
         "grade_scale_used",
         "grade_scale_sha256",
         "grade_scale_replayed",
-        "grade_scale_replay_reason",
     ):
         if key in multidim:
             details[key] = multidim[key]

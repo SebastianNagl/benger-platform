@@ -97,7 +97,7 @@ def test_a_pinned_replay_keeps_its_grade_after_the_exam_key_changed():
     recorded = _details(graded)
 
     replay = _result()
-    pin = _pin(grade_scale_used=recorded["grade_scale_used"])
+    pin = _pin(replay=True, grade_scale_used=recorded["grade_scale_used"])
     _stamp_rubric_result(replay, {}, _pinned_sheet(), {"grade_scale": EXAM_KEY_LATER}, pin)
     details = _details(replay)
     assert details["grade_points"] == recorded["grade_points"] == 16
@@ -106,11 +106,31 @@ def test_a_pinned_replay_keeps_its_grade_after_the_exam_key_changed():
     assert details["grade_scale_source"] == "project"
 
 
-def test_a_pin_without_a_recorded_key_grades_with_todays_and_says_so():
-    for pin in (_pin(), _pin(grade_scale_used={"thresholds": [1, 2]})):
+def test_a_plain_pinned_campaign_grades_with_todays_key_and_is_no_replay():
+    table = {"unit": "BE", "thresholds": [5 * i for i in range(1, 19)], "pass_grade": 4}
+    for pin in (_pin(), _pin(grade_scale_used=table)):
         result = _result()
         _stamp_rubric_result(result, {}, _pinned_sheet(), {"grade_scale": EXAM_KEY_LATER}, pin)
         details = _details(result)
         assert details["grade_points"] == 14
-        assert details["grade_scale_replayed"] is False
-        assert details["grade_scale_replay_reason"] == "grade_scale_not_recorded"
+        assert "grade_scale_replayed" not in details
+        assert "grade_scale_replay_reason" not in details
+
+
+def test_a_replay_without_a_valid_recorded_key_pins_nothing():
+    from task_rubric_resolution import pick_grading_rubric, selector_revisions
+
+    sheet = _pinned_sheet()
+    sheet.status = "archived"
+    sheet.review_state = None
+    for pin in (_pin(replay=True), _pin(replay=True, grade_scale_used={"thresholds": [1, 2]})):
+        # The task is not pinned at all, so the judge has no sheet
+        # (rubric_missing) instead of grading with today's key.
+        assert selector_revisions(pin) == {}
+    valid = _pin(replay=True, grade_scale_used={
+        "unit": "BE", "thresholds": [5 * i for i in range(1, 19)], "pass_grade": 4,
+    })
+    rubric_id, revision = selector_revisions(valid)[TASK]
+    assert pick_grading_rubric(
+        [sheet], pinned=True, revision=revision, rubric_id=rubric_id
+    ) is sheet

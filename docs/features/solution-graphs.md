@@ -143,14 +143,18 @@ exam's own Notenschlüssel, which wins over the sheet's and may change
 later. So every sheet grading records the table it graded with,
 `details.grade_scale_used` (the complete table, projected onto the sheet
 total, with `source` the step that won: `project`, `rubric` or `default`)
-and its `details.grade_scale_sha256`. A pin entry that carries that table,
-`{rubric_id, revision_id, grade_scale_used}`, grades with it whatever key
-applies today (`details.grade_scale_replayed: true`), so the replay gives
-the same Notenpunkte for the same points. A pin without it (a grading from
-before the table was recorded) grades with today's key and says so
-(`grade_scale_replayed: false`, `grade_scale_replay_reason:
-grade_scale_not_recorded`). A recompute after a key change refreshes the
-recorded table of every grading whose grade it rewrites. On a project that requires the check a rejected
+and its `details.grade_scale_sha256`. A replay is a pin entry marked as
+one, `{rubric_id, revision_id, replay: true, grade_scale_used}`: it grades
+with the recorded table whatever key applies today
+(`details.grade_scale_replayed: true`), so the replay gives the same
+Notenpunkte for the same points. A replay entry without a valid table (a
+grading from before the table was recorded) pins nothing, so the grading
+fails as `rubric_missing` instead of grading with another key. A pin entry
+without the marker is a plain pinned campaign: it grades with today's key
+and carries no replay flag. The drift report and the recompute of a key
+change skip replay rows, which are off today's key on purpose, and report
+how many they skipped (`replays_skipped`); the recompute refreshes the
+recorded table of every other grading whose grade it rewrites. On a project that requires the check a rejected
 sheet never grades. The map wins over `generator_model_id` and `slot`. Every reader that
 sizes or runs a sheet judge (the bulk cells, the immediate grading, the cost
 estimate, the staleness check of `grading_basis`) goes through the same

@@ -26,11 +26,13 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   exactly the content it names, the sheet's own key included (a revision
   names one sheet key per task, ``task_rubric_graphs.check_graph_base``).
   The key a grading applies may be the exam's, which can change after it;
-  a pin entry that carries ``grade_scale_used`` (the
-  ``details.grade_scale_used`` the grading recorded) grades with that table
-  instead (:func:`pinned_grade_scale`), and one without it grades with
-  today's key and the result says so (``grade_scale_replayed: false``,
-  ``grade_scale_replay_reason``). A sheet
+  a pin entry marked ``"replay": true`` is a replay of a grading and must
+  carry its ``grade_scale_used`` (the ``details.grade_scale_used`` the
+  grading recorded): it grades with that table instead
+  (:func:`replay_grade_scale`), and a replay entry without a valid table
+  pins nothing, so the grading fails as ``rubric_missing`` instead of
+  grading with another key. An entry without the marker is a plain pinned
+  campaign and grades with today's key. A sheet
   that does not carry the revision as its current graph grades nothing. A
   bare revision id instead of the object pins the one sheet of the task
   whose current graph it is; when several sheets carry it, the pin is
@@ -270,9 +272,14 @@ def _pin(value) -> Optional[Tuple[Optional[str], str]]:
     if not isinstance(value, dict):
         return None
     rubric_id, revision = value.get("rubric_id"), value.get("revision_id")
-    if isinstance(rubric_id, str) and rubric_id and isinstance(revision, str) and revision:
-        return rubric_id, revision
-    return None
+    if not (isinstance(rubric_id, str) and rubric_id and isinstance(revision, str) and revision):
+        return None
+    if value.get("replay") is True:
+        from rubric_structure import is_applied_grade_scale
+
+        if not is_applied_grade_scale(value.get("grade_scale_used")):
+            return None
+    return rubric_id, revision
 
 
 def selector_revisions(metric_parameters) -> Optional[dict]:
@@ -291,19 +298,18 @@ def selector_revisions(metric_parameters) -> Optional[dict]:
     return {t: pin for t, pin in pins.items() if pin is not None}
 
 
-def pinned_grade_scale(metric_parameters, task_id) -> Tuple[bool, Any]:
-    """``(pinned, recorded)``: whether the selector pins ``task_id``
-    (``graph_revisions``), and the key table the pin carries as
-    ``grade_scale_used`` (the ``details.grade_scale_used`` of the grading it
-    replays; None when the pin carries none, or none a grading records)."""
+def replay_grade_scale(metric_parameters, task_id) -> Optional[dict]:
+    """The key table a replay pin of ``task_id`` grades with: the
+    ``grade_scale_used`` of a ``graph_revisions`` entry marked
+    ``"replay": true`` (one without a valid table pins nothing, see
+    :func:`selector_revisions`), else None."""
     revisions = selector_revisions(metric_parameters)
     if revisions is None or str(task_id) not in revisions:
-        return False, None
-    from rubric_structure import is_applied_grade_scale
-
+        return None
     entry = _selector(metric_parameters)["graph_revisions"].get(str(task_id))
-    recorded = entry.get("grade_scale_used") if isinstance(entry, dict) else None
-    return True, recorded if is_applied_grade_scale(recorded) else None
+    if isinstance(entry, dict) and entry.get("replay") is True:
+        return entry["grade_scale_used"]
+    return None
 
 
 def _strict_pick_found(rows, generator, slot=1) -> bool:
@@ -500,7 +506,7 @@ __all__ = [
     "register_sheet_judge_metric",
     "resolve_grading_rubric",
     "resolve_grading_rubric_ids",
-    "pinned_grade_scale",
+    "replay_grade_scale",
     "selector_revisions",
     "selector_slot",
     "split_held_rubric_judges",

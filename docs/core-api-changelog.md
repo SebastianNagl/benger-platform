@@ -3811,6 +3811,8 @@ event loop.
   content. Sheet gradings record `details.graph_revision_id` and the key
   table they graded with (`details.grade_scale_used`,
   `details.grade_scale_sha256`; `rubric_structure.applied_grade_scale`);
-  a pin entry that carries `grade_scale_used` grades with that table
-  (`details.grade_scale_replayed: true`), one without it with today's key
-  (`grade_scale_replayed: false`, `grade_scale_replay_reason`).
+  a pin entry marked `"replay": true` grades with its `grade_scale_used`
+  (`details.grade_scale_replayed: true`) and pins nothing without a valid
+  one; an unmarked pin grades with today's key and carries no replay flag.
+  `grade_scale_drift` and `recompute_grade_scale` skip replay rows and
+  report `replays_skipped`.

@@ -425,11 +425,6 @@ def _falloesung_grade_scale_kwargs(fn, db, project_id) -> Dict[str, Any]:
     return {"grade_scale": scale} if scale else {}
 
 
-#: ``grade_scale_replay_reason`` of a pinned grading whose pin carries no
-#: recorded key table (a grading from before the key was recorded).
-GRADE_SCALE_NOT_RECORDED = "grade_scale_not_recorded"
-
-
 def _stamp_rubric_grade(
     result, task_rubric, project_config=None, metric_parameters=None
 ) -> None:
@@ -440,12 +435,11 @@ def _stamp_rubric_grade(
     Notenpunkte come from the exam's Notenschlüssel
     (``project_config["grade_scale"]``), else the rubric's own, else the
     default table scaled to its total (``rubric_structure.grade_for_rubric``).
-    A grading pinned by ``rubric_selector.graph_revisions`` whose pin
-    carries the ``grade_scale_used`` of the grading it replays grades with
-    that table instead, whatever key applies today
-    (``grade_scale_replayed: true``); a pin without one grades with today's
-    key and says so (``grade_scale_replayed: false`` with
-    ``grade_scale_replay_reason``). ``_build_multidim_judge_row_metrics``
+    A replay (a ``rubric_selector.graph_revisions`` entry marked
+    ``"replay": true``) grades with the ``grade_scale_used`` of the grading
+    it replays instead, whatever key applies today, and is marked
+    ``grade_scale_replayed: true``; any other grading carries no replay
+    flag. ``_build_multidim_judge_row_metrics``
     lifts the fields into the row shape. Error results and results without
     scores are left untouched.
     """
@@ -456,13 +450,11 @@ def _stamp_rubric_grade(
         grade_scale_sha256,
         grade_with_applied_scale,
     )
-    from task_rubric_resolution import pinned_grade_scale
+    from task_rubric_resolution import replay_grade_scale
 
     total = float(result.get("total_score") or 0.0)
     total_max = float(result.get("total_max") or 0.0)
-    pinned, recorded = pinned_grade_scale(
-        metric_parameters, getattr(task_rubric, "task_id", None)
-    )
+    recorded = replay_grade_scale(metric_parameters, getattr(task_rubric, "task_id", None))
     used = recorded if recorded is not None else applied_grade_scale(
         task_rubric, total_max, project_config
     )
@@ -472,10 +464,8 @@ def _stamp_rubric_grade(
     result["grade_scale_source"] = used.get("source")
     result["grade_scale_used"] = used
     result["grade_scale_sha256"] = grade_scale_sha256(used)
-    if pinned:
-        result["grade_scale_replayed"] = recorded is not None
-        if recorded is None:
-            result["grade_scale_replay_reason"] = GRADE_SCALE_NOT_RECORDED
+    if recorded is not None:
+        result["grade_scale_replayed"] = True
 
 
 def _stamp_rubric_result(
