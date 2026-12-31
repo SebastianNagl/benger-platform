@@ -12,13 +12,29 @@ out
 coverage
 test-results
 playwright-report
-# Tests never reach an image: neither Dockerfile runs them (Jest and
-# Playwright run on the host or the CI runner), and tsconfig.json excludes
-# them from the type check of `next build`. Leaving them out keeps the
-# build context, and so the context key of the image builds, unchanged by
-# test-only edits. The dev compose files bind-mount the source tree, so a
-# dev container still sees them.
-e2e
+# Tests never reach an image: neither Dockerfile runs them (Jest, Stryker and
+# Playwright run on the host or the CI runner), and no app module imports
+# them. Leaving them out keeps the build context, and so the context key of
+# the image builds, unchanged by test-only edits (a mock, a Jest setting, a
+# ratcheted mutation floor). The `**/` patterns also cover the overlay
+# frontends the release build copies in here (benger-*-frontend/). The dev
+# compose files bind-mount the source tree, so a dev container still sees
+# them. scripts/tests/test_frontend_dockerignore.py checks both directions:
+# no test file in the context, every file the build needs still in it.
+**/e2e
 **/__tests__
+**/__mocks__
+**/test-utils
+**/*.test.*
+**/*.spec.*
+**/jest.config*.js
+**/jest.setup.*
+**/stryker.conf.*
+**/mutation-floors.json
+**/playwright*.config.*
+**/scripts/mutation-gate.js
+**/scripts/enforce-jest-only.js
+**/scripts/run-e2e.sh
+**/smoke_manifest.txt
 npm-debug.log*
 .DS_Store
