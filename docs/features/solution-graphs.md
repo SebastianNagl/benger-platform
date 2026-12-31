@@ -32,7 +32,7 @@ discarded candidate is kept.
 |---|---|
 | `rubric_id`, `task_id`, `project_id` | the sheet, its task and project |
 | `version` | 1, 2, ... per sheet; the newest is current |
-| `change` | `recorded` (a writer stored it) or `cloned` (an edit of a graded sheet made a clone, which carries the graph on) |
+| `change` | `recorded` (a writer stored it) |
 | `contract`, `scoring_version` | the document's `contract` and `scoring_version` |
 | `revision_id` | sha256 of the canonical JSON of everything but the `revision` record |
 | `parent_revision` | the document's `revision.parent_revision` |
@@ -60,7 +60,11 @@ parent, or a revision already recorded for the same task (a revised copy of
 another sheet's graph, such as a scholar-revised graph of a generated one).
 Every later revision names the sheet's current revision as its parent; a
 stale base, for example a concurrent save from a second editor, raises
-`GraphRevisionConflict`. A document with the current revision id changes
+`GraphRevisionConflict`. The check locks the sheet row first, so two
+writers of one sheet take turns, and a sheet that an edit of a graded sheet
+replaced (archived, `superseded_by`) takes no new revision: the conflict
+names the current revision of its successor, so a stale editor cannot fork
+the sheet. A document with the current revision id changes
 only its `revision` record (approvals, header defaults) and is recorded as a
 new row with the same revision id; an identical document records nothing.
 
@@ -71,11 +75,12 @@ graph as the new sheet's first revision. `edit_task_rubric(..., graph=document)`
 takes the new graph with its projection (`structure`, `penalties`): a graph
 whose revision id differs from the current one is a content change, so a
 sheet that has already graded answers is cloned as for any content change,
-and the clone records the graph. A clone made for an edit without `graph`
-(a new key or title) carries the current graph on with `change = cloned`.
-An outline or penalty edit of a sheet that carries a graph, sent without a
-graph, is refused with a validation error, because the outline would no
-longer be the graph's projection; a key or title edit stays possible.
+and the clone records the graph. An outline, penalty or key
+(Notenschlüssel) edit of a sheet that carries a graph is refused with a
+validation error unless it comes with a new graph revision: the outline
+would no longer be the graph's projection, and a grading pinned to the
+revision must reproduce its grade, key included. A title edit stays
+possible.
 
 The platform routes never write graphs, because only the overlay that owns
 the contract can check that an outline is a graph's projection. They read:
@@ -117,16 +122,19 @@ never mirrored and grades only where a judge config asks for it.
 
 | Selector | Sheet |
 |---|---|
-| none, or `slot: 1` | the task's active sheet (today's rule, with the unchecked fallback of `rubric_review_required`) |
+| none, or `slot: 1` | the task's active sheet (today's rule, with the unchecked fallback of `rubric_review_required`, which never takes the second active sheet) |
 | `slot: 2` | the task's second active sheet; none, no fallback |
-| `generator_model_id` | that generator's newest sheet that is not archived (today's rule) |
+| `generator_model_id` | that generator's newest sheet that is not archived (today's rule); it may be the second active sheet, since the selector names the sheet |
 | `graph_revisions: {task_id: revision_id}` | the sheet of the task whose current graph is that revision, archived sheets included |
 
 The revision selector pins content: a task the map does not name, or whose
 revision no sheet carries as its current graph, has no sheet (the grading is
-held as `rubric_missing`), never another sheet. Among several sheets with
-that revision (a clone that only changed the key carries the same graph),
-the active one comes first, then the second active one, a candidate and an
+held as `rubric_missing`), never another sheet. Since a sheet with a graph
+changes its key only with a new revision, a revision names one key; when
+another sheet of the task carries the same revision from a write of its own
+with a different key, only the sheets with the key of the oldest sheet that
+carries it count, so a pinned replay never grades with another key. Among
+those, the active one comes first, then the second active one, a candidate and an
 archived one, newest first in each; on a project that requires the check a
 confirmed sheet comes before one nobody reviewed, and a rejected one never
 grades. The map wins over `generator_model_id` and `slot`. Every reader that

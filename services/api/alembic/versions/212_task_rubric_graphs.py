@@ -3,7 +3,7 @@
 - New table ``task_rubric_graphs``: one row per immutable revision of the
   solution graph a grading sheet carries (a ``routes-v1`` document of the
   rubric overlay): the sheet, its task and project, a version number per
-  sheet, how the row came to be (``recorded`` or ``cloned``), the contract,
+  sheet, how the row came to be (``recorded``), the contract,
   the scoring version, the revision id (the sha256 the platform recomputes
   over everything but the document's ``revision`` record), the parent
   revision, the sha256 of the whole document, the document, who wrote it
@@ -180,7 +180,7 @@ def upgrade() -> None:
                 "rubric_id", "version", name="uq_task_rubric_graphs_rubric_version"
             ),
             sa.CheckConstraint(
-                "change IN ('recorded', 'cloned')", name="ck_task_rubric_graphs_change"
+                "change IN ('recorded')", name="ck_task_rubric_graphs_change"
             ),
             sa.CheckConstraint(
                 "revision_id ~ '^[0-9a-f]{64}$'", name="ck_task_rubric_graphs_revision_id"

@@ -4,7 +4,8 @@ Covered: the append-only revision history of a sheet's graph
 (``task_rubric_graphs``) with its base rule and the trigger that keeps
 ``task_rubrics.graph_revision_id``; the service writes that carry a graph
 (create, edit in place, the clone of a graded sheet, the refusal of an
-outline edit without a graph); the second active sheet (activation,
+outline, penalty or key edit without a new revision, the refusal of a graph
+edit of a replaced sheet); the second active sheet (activation,
 demotion, the mirror, the unique index, clones, the check); the selector by
 slot and by immutable revision against the database; and the platform
 routes (``activate?slot=2`` and the graph reads behind ``solution_graphs``).
@@ -12,11 +13,14 @@ routes (``activate?slot=2`` and the graph reads behind ``solution_graphs``).
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from project_models import TaskRubric, TaskRubricGraph
+from rubric_structure import grade_for_rubric
 from task_rubric_graphs import (
     GraphDocumentError,
     GraphRevisionConflict,
@@ -258,12 +262,26 @@ class TestServiceWrites:
         with pytest.raises(RubricValidationError) as caught:
             await edit_task_rubric(db, sheet, task, penalties=knockout, actor_id=owner.id)
         assert caught.value.errors == [GRAPH_BACKED_EDIT]
-        # The key and the title are not part of the graph.
-        result = await edit_task_rubric(
-            db, sheet, task, grade_scale=SCALE_72, title="Neu", actor_id=owner.id
-        )
+        # The key belongs to the revision: it changes only with a new one.
+        with pytest.raises(RubricValidationError) as caught:
+            await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
+        assert caught.value.errors == [GRAPH_BACKED_EDIT]
+        same_revision = graph_document(approvals=[{"by": "pruefer"}])
+        with pytest.raises(RubricValidationError) as caught:
+            await edit_task_rubric(
+                db, sheet, task, grade_scale=SCALE_72, graph=same_revision, actor_id=owner.id
+            )
+        assert caught.value.errors == [GRAPH_BACKED_EDIT]
+        assert (await _reload_rubric(db, sheet.id)).grade_scale is None
+        # The title is not part of the graph.
+        result = await edit_task_rubric(db, sheet, task, title="Neu", actor_id=owner.id)
         assert result.id == sheet.id and result.title == "Neu"
         assert result.graph_revision_id == GRAPH_REVISION_ID
+        rekeyed = await edit_task_rubric(
+            db, sheet, task, grade_scale=SCALE_72, graph=_second_doc(), actor_id=owner.id
+        )
+        assert rekeyed.id == sheet.id and rekeyed.grade_scale is not None
+        assert await _stored_revision(db, sheet.id) == _second_doc()["revision"]["revision_id"]
 
     @pytest.mark.asyncio
     async def test_an_edit_with_a_graph_records_it_in_place(self, async_test_db):
@@ -318,19 +336,66 @@ class TestServiceWrites:
         assert clone.graph_revision_id == row.revision_id
 
     @pytest.mark.asyncio
-    async def test_a_key_edit_clone_carries_the_graph_on(self, async_test_db):
+    async def test_a_stale_graph_edit_of_a_replaced_sheet_is_a_conflict(self, async_test_db):
         db = async_test_db
         owner, project, task = await _world(db)
         sheet = await create_task_rubric(
-            db, task=task, project_id=project.id, actor_id=owner.id,
+            db, task=task, project_id=project.id, actor_id=owner.id, status="active",
             structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
         )
         await _seed_grading(db, project, task, sheet, owner)
-        clone = await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
-        assert clone.id != sheet.id
-        [row] = await graph_history(db, clone.id)
-        assert (row.change, row.version, row.revision_id) == ("cloned", 1, GRAPH_REVISION_ID)
-        assert await _stored_revision(db, clone.id) == GRAPH_REVISION_ID
+        clone = await edit_task_rubric(db, sheet, task, graph=_second_doc(), actor_id=owner.id)
+        # A second editor still on the old page saves against the replaced
+        # sheet with the old base: refused, naming the successor's revision,
+        # instead of a silent second clone that takes the active slot over.
+        stale = graph_document(text="Veraltet", parent=GRAPH_REVISION_ID)
+        with pytest.raises(GraphRevisionConflict) as caught:
+            await edit_task_rubric(db, sheet, task, graph=stale, actor_id=owner.id)
+        assert caught.value.rubric_id == sheet.id
+        assert caught.value.current_revision == _second_doc()["revision"]["revision_id"]
+        # Even with the successor's revision as its base it goes to the successor.
+        newer = graph_document(text="Neuer", parent=_second_doc()["revision"]["revision_id"])
+        with pytest.raises(GraphRevisionConflict):
+            await edit_task_rubric(db, sheet, task, graph=newer, actor_id=owner.id)
+        count = await db.execute(
+            select(func.count()).select_from(TaskRubric).where(TaskRubric.task_id == task.id)
+        )
+        assert count.scalar_one() == 2
+        assert (await _reload_rubric(db, clone.id)).status == "active"
+        result = await edit_task_rubric(db, clone, task, graph=newer, actor_id=owner.id)
+        assert result.id == clone.id
+
+    @pytest.mark.asyncio
+    async def test_a_pinned_replay_keeps_its_grade_after_a_key_change(self, async_test_db):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        sheet = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id, status="active",
+            structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
+        )
+        sheet.created_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        await db.flush()
+        await _seed_grading(db, project, task, sheet, owner)
+        pin = {"rubric_selector": {"graph_revisions": {task.id: GRAPH_REVISION_ID}}}
+        points = 40
+
+        def replay(session):
+            row = resolve_grading_rubric(session, task, pin)
+            return row.id, grade_for_rubric(row, points, None)[:2]
+
+        graded_id, graded = await db.run_sync(replay)
+        assert graded_id == sheet.id
+        with pytest.raises(RubricValidationError):
+            await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
+        # A newer sheet of its own carries the same revision under another key
+        # and takes the active slot; the pinned replay keeps the graded key.
+        rekeyed = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id, status="active",
+            structure=_structure(), grade_scale=SCALE_72, title="Neu", graph=graph_document(),
+        )
+        assert rekeyed.graph_revision_id == GRAPH_REVISION_ID
+        assert grade_for_rubric(rekeyed, points, None)[:2] != graded
+        assert await db.run_sync(replay) == (sheet.id, graded)
 
     @pytest.mark.asyncio
     async def test_a_sheet_without_a_graph_edits_as_before(self, async_test_db):

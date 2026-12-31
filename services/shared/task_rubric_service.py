@@ -37,9 +37,14 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
 - Solution graphs (``task_rubric_graphs``): ``create_task_rubric`` and
   ``edit_task_rubric`` take the sheet's graph (``graph=``) together with its
   projection (``structure``, ``penalties``) and record it as the sheet's new
-  graph revision; a clone made for an edit carries the graph on. A sheet
-  that carries a graph refuses an outline or penalty edit without a graph,
-  since the outline would no longer be the graph's projection.
+  graph revision; the clone made for an edit of a graded sheet records the
+  edit's graph. A sheet that carries a graph refuses an outline, penalty or
+  Notenschlüssel edit that does not come with a new graph revision: the
+  outline would no longer be the graph's projection, and a grading pinned
+  to the revision (``task_rubric_resolution``) must reproduce its grade, key
+  included. A title edit stays allowed. A graph edit of a sheet that an
+  earlier edit replaced, or written against a stale base, raises
+  ``GraphRevisionConflict``.
 - ``set_rubric_actor`` / ``set_rubric_actor_sync``: name the person behind
   the sheet writes of a transaction, for the versions the database records
   at commit (``task_rubric_versions``). The write functions above call it
@@ -71,7 +76,6 @@ from rubric_penalties import (
 )
 from task_rubric_graphs import (
     GraphDocumentError,
-    carry_graph_to_clone,
     check_graph_base,
     current_graph,
     record_graph_revision,
@@ -126,10 +130,12 @@ STATUS_SECOND_ACTIVE = "second_active"
 ACTIVE_SLOT_STATUS = {1: STATUS_ACTIVE, 2: STATUS_SECOND_ACTIVE}
 ACTIVE_STATUSES = (STATUS_ACTIVE, STATUS_SECOND_ACTIVE)
 
-#: The message of an outline or penalty edit of a sheet that carries a graph.
+#: The message of an outline, penalty or Notenschlüssel edit of a sheet that
+#: carries a graph, without a new graph revision.
 GRAPH_BACKED_EDIT = (
-    "Dieser Bogen trägt einen Lösungsgraphen: Gliederung und Abzüge sind seine "
-    "Projektion und ändern sich nur mit einer neuen Graph-Revision."
+    "Dieser Bogen trägt einen Lösungsgraphen: Gliederung, Abzüge und "
+    "Notenschlüssel gehören zu seiner Revision und ändern sich nur mit einer "
+    "neuen Graph-Revision."
 )
 
 
@@ -449,10 +455,12 @@ async def edit_task_rubric(
     ``graph`` is the sheet's new solution graph, given together with its
     projection (``structure``, ``penalties``); a graph whose revision
     differs from the sheet's current one is a content change. On a sheet
-    that carries a graph, an outline or penalty change without ``graph`` is
-    refused (``RubricValidationError``), and ``GraphRevisionConflict`` is
-    raised when ``graph`` was written against another revision than the
-    sheet's current one.
+    that carries a graph, an outline, penalty or Notenschlüssel change
+    without a new graph revision is refused (``RubricValidationError``), so
+    a revision always names one key; ``GraphRevisionConflict`` is raised
+    when ``graph`` was written against another revision than the sheet's
+    current one, or when the sheet was already replaced by an edit (its
+    successor carries the edits since).
 
     Omitted fields (``UNSET``) are left alone; ``grade_scale=None`` clears
     the scale (default table applies); ``title=None`` clears the title;
@@ -492,8 +500,6 @@ async def edit_task_rubric(
     if graph is UNSET:
         stored_graph = await current_graph(db, rubric.id)
         graph_changed = False
-        if stored_graph is not None and (structure_changed or penalties_changed):
-            raise RubricValidationError([GRAPH_BACKED_EDIT])
     else:
         try:
             stored_graph = await check_graph_base(db, rubric, graph)
@@ -503,6 +509,12 @@ async def edit_task_rubric(
             stored_graph is None
             or graph["revision"]["revision_id"] != stored_graph.revision_id
         )
+    if (
+        stored_graph is not None
+        and not graph_changed
+        and (structure_changed or penalties_changed or scale_changed)
+    ):
+        raise RubricValidationError([GRAPH_BACKED_EDIT])
     content_changed = structure_changed or scale_changed or penalties_changed or graph_changed
 
     if content_changed and await rubric_referenced_by_gradings(db, rubric.id, task.id):
@@ -634,11 +646,7 @@ async def _clone_for_edit(
     # The demotion must hit the DB before the promotion (non-deferred
     # partial unique index).
     await db.flush()
-    # The clone carries the graph on: the edit's new graph, else the
-    # current graph of the sheet it replaces.
-    if graph is UNSET:
-        await carry_graph_to_clone(db, old, clone, actor_id=actor_id)
-    else:
+    if graph is not UNSET:
         await _record_graph(db, clone, graph, actor_id=actor_id)
     if slot is not None:
         await activate_task_rubric(db, clone, task, actor_id=actor_id, slot=slot)

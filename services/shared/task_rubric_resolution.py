@@ -22,7 +22,12 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   ``{task_id: revision_id}``: the sheet of the task whose current solution
   graph (``task_rubric_graphs``) is that immutable revision, whatever its
   status (an archived sheet still grades what it graded), so a pinned
-  campaign or a replay grades with exactly the content it names. Among
+  campaign or a replay grades with exactly the content it names, its
+  Notenschlüssel included: only the sheets with the key of the oldest
+  sheet that carries the revision count (an edit of a sheet that carries a
+  graph changes its key only with a new revision,
+  ``task_rubric_service.edit_task_rubric``, so a sheet with another key
+  carries the revision from a write of its own). Among
   several such sheets the active one comes first, then the second active
   one, a candidate and an archived one, newest first in each; on a project
   with ``rubric_review_required`` a confirmed sheet comes before one
@@ -32,7 +37,8 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   over ``generator_model_id`` and ``slot``;
 - ``metric_parameters.rubric_selector.generator_model_id``: that generator's
   newest non-archived sheet, the lever for crossed rubric-source x judge
-  designs. On a project with ``rubric_review_required`` a sheet a person
+  designs. It may be the task's second active sheet: the selector names
+  the sheet by its generator, so it grades there as named. On a project with ``rubric_review_required`` a sheet a person
   confirmed (``review_state == 'confirmed'``) comes first there. The default
   path takes the active sheet as it is: while the flag is on, a sheet is
   activated only once confirmed (``task_rubric_service.activate_task_rubric``),
@@ -43,7 +49,8 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   usable sheet (no active one, or none a person confirmed), the task's
   newest usable sheet nobody reviewed yet (``review_state`` None) grades
   instead (of the selector's generator on the selector path); a confirmed
-  sheet still comes before it. A sheet a reviewer rejected (any other
+  sheet still comes before it. The second active sheet never grades the
+  default path, so the fallback leaves it out. A sheet a reviewer rejected (any other
   ``review_state``, e.g. ``unusable``) never grades through the fallback, so
   a task whose only sheets were rejected has no sheet: its judge is held
   and graders get ``rubric_missing``. The grade records the sheet it used
@@ -181,8 +188,12 @@ def _pick_by_revision(rows, revision, review_required):
         and getattr(r, "graph_revision_id", None) == revision
         and _has_scored_step(r)
     ]
+    found = _newest_first(found)
+    if found:
+        key = getattr(found[-1], "grade_scale", None)
+        found = [r for r in found if getattr(r, "grade_scale", None) == key]
     found = sorted(
-        _newest_first(found),
+        found,
         key=lambda r: _STATUS_RANK.get(getattr(r, "status", None), len(_STATUS_RANK)),
     )
     if not review_required:
@@ -226,7 +237,9 @@ def pick_grading_rubric(
         return active
     if not review_required:
         return None
-    return _checked_or_unreviewed(_newest_first(usable))
+    return _checked_or_unreviewed(
+        _newest_first(r for r in usable if r.status != STATUS_SECOND_ACTIVE)
+    )
 
 
 def is_unchecked_fallback(row, *, review_required: bool) -> bool:

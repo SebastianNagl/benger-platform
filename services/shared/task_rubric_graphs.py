@@ -33,7 +33,11 @@ Writing a revision (:func:`record_graph_revision`) checks the base: a
 sheet's first graph names no parent, or a revision already recorded for
 the same task (a revised copy of another sheet's graph); every later one
 names the sheet's current revision as its parent (a stale base, for
-example a concurrent save, raises :class:`GraphRevisionConflict`). A
+example a concurrent save, raises :class:`GraphRevisionConflict`). The
+check locks the sheet row first, so concurrent writers of one sheet take
+turns, and a sheet an edit of a graded sheet replaced (archived,
+``superseded_by``) takes no new revision: the conflict names the current
+revision of its successor. A
 document whose revision id equals the current one changes only its
 ``revision`` record (approvals, header defaults): it is recorded as a new
 row with the same revision id, and an identical document records nothing.
@@ -65,9 +69,8 @@ GRAPH_CONTRACTS = ("routes-v1",)
 #: overlay's pilot limits (160 nodes besides requirements) stays far below.
 MAX_DOCUMENT_BYTES = 2_000_000
 
-#: ``task_rubric_graphs.change`` values.
+#: ``task_rubric_graphs.change`` value of a stored revision.
 CHANGE_RECORDED = "recorded"
-CHANGE_CLONED = "cloned"
 
 _REVISION_ID = re.compile(r"^[0-9a-f]{64}$")
 
@@ -268,11 +271,14 @@ def _row(
 
 
 async def _lock_sheet(db: AsyncSession, rubric: TaskRubric) -> None:
-    """Serialize graph writers of one sheet (row lock until commit)."""
+    """Serialize graph writers of one sheet (row lock until commit) and
+    reload the sheet's status, which a writer that held the lock may have
+    changed (an edit of a graded sheet archives it)."""
     if (await db.connection()).dialect.name == "postgresql":
         await db.execute(
             select(TaskRubric.id).where(TaskRubric.id == rubric.id).with_for_update()
         )
+    await db.refresh(rubric, attribute_names=["status", "generation_metadata"])
 
 
 async def check_graph_base(
@@ -280,11 +286,22 @@ async def check_graph_base(
 ) -> Optional[TaskRubricGraph]:
     """Check that the valid envelope ``document`` may become the sheet's
     next graph revision (the base rule of the module doc) and return the
-    sheet's current revision (None: it has none). Writes nothing, so a
-    caller runs it before its first write."""
+    sheet's current revision (None: it has none). Locks the sheet until
+    commit and writes nothing, so a caller runs it before its first write.
+    A sheet an edit replaced (archived, ``superseded_by``) takes no new
+    revision: the edit goes to its successor, so a stale editor gets a
+    :class:`GraphRevisionConflict` naming the successor's current
+    revision."""
+    await _lock_sheet(db, rubric)
+    parent = document["revision"].get("parent_revision")
+    successor = (rubric.generation_metadata or {}).get("superseded_by")
+    if rubric.status == "archived" and successor:
+        replaced_by = await current_graph(db, successor)
+        raise GraphRevisionConflict(
+            rubric.id, replaced_by.revision_id if replaced_by else None, parent
+        )
     current = await current_graph(db, rubric.id)
     revision_id = document["revision"]["revision_id"]
-    parent = document["revision"].get("parent_revision")
     if current is None:
         if parent is not None and not await _revision_known_for_task(db, rubric.task_id, parent):
             raise GraphDocumentError(
@@ -312,7 +329,6 @@ async def record_graph_revision(
     The caller writes the sheet's projection in the same transaction and
     owns the commit; this function flushes."""
     document = _checked(document)
-    await _lock_sheet(db, rubric)
     current = await check_graph_base(db, rubric, document)
     if (
         current is not None
@@ -340,33 +356,13 @@ async def _add(db: AsyncSession, rubric: TaskRubric, row: TaskRubricGraph) -> No
     set_committed_value(rubric, "graph_revision_id", row.revision_id)
 
 
-async def carry_graph_to_clone(
-    db: AsyncSession,
-    old: TaskRubric,
-    clone: TaskRubric,
-    *,
-    actor_id: Optional[str],
-) -> Optional[TaskRubricGraph]:
-    """Give ``clone`` (an edit's copy of the graded sheet ``old``) the
-    current graph of ``old`` as its first revision, ``change="cloned"``.
-    None when ``old`` carries no graph."""
-    current = await current_graph(db, old.id)
-    if current is None:
-        return None
-    row = _row(clone, current.document, version=1, change=CHANGE_CLONED, actor_id=actor_id)
-    await _add(db, clone, row)
-    return row
-
-
 __all__ = [
-    "CHANGE_CLONED",
     "CHANGE_RECORDED",
     "GRAPH_CONTRACTS",
     "GraphDocumentError",
     "GraphRevisionConflict",
     "MAX_DOCUMENT_BYTES",
     "canonical_json",
-    "carry_graph_to_clone",
     "check_graph_base",
     "current_graph",
     "current_graph_sync",

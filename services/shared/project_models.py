@@ -2575,7 +2575,7 @@ del _statement
 
 
 #: ``task_rubric_graphs.change``: how a graph revision row came to be.
-TASK_RUBRIC_GRAPH_CHANGES = ("recorded", "cloned")
+TASK_RUBRIC_GRAPH_CHANGES = ("recorded",)
 
 
 class TaskRubricGraph(Base):
@@ -2596,9 +2596,7 @@ class TaskRubricGraph(Base):
       sheet's revisions from 1; the newest is the sheet's current graph, of
       which the row's ``criteria``, ``structure`` and ``penalties`` are the
       projection.
-    - ``change`` is ``"recorded"`` (a writer stored this revision) or
-      ``"cloned"`` (an edit of a graded sheet made a clone, which carries
-      its graph on).
+    - ``change`` is ``"recorded"`` (a writer stored this revision).
     - ``parent_revision`` is the document's ``revision.parent_revision``.
 
     Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
@@ -2635,7 +2633,7 @@ class TaskRubricGraph(Base):
         sa.UniqueConstraint("rubric_id", "version", name="uq_task_rubric_graphs_rubric_version"),
         sa.Index("ix_task_rubric_graphs_task_revision", "task_id", "revision_id"),
         sa.CheckConstraint(
-            "change IN ('recorded', 'cloned')", name="ck_task_rubric_graphs_change"
+            "change IN ('recorded')", name="ck_task_rubric_graphs_change"
         ),
         sa.CheckConstraint(
             "revision_id ~ '^[0-9a-f]{64}$'", name="ck_task_rubric_graphs_revision_id"

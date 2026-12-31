@@ -24,7 +24,16 @@ REV_A = "a" * 64
 REV_B = "b" * 64
 
 
-def _row(rid, status="candidate", review_state=None, *, minutes=0, revision=None, criteria=SCORED):
+def _row(
+    rid,
+    status="candidate",
+    review_state=None,
+    *,
+    minutes=0,
+    revision=None,
+    criteria=SCORED,
+    grade_scale=None,
+):
     return SimpleNamespace(
         id=rid,
         status=status,
@@ -33,6 +42,7 @@ def _row(rid, status="candidate", review_state=None, *, minutes=0, revision=None
         generator_model_id=None,
         criteria=criteria,
         graph_revision_id=revision,
+        grade_scale=grade_scale,
     )
 
 
@@ -62,6 +72,12 @@ class TestSecondSlot:
     def test_a_second_active_sheet_never_grades_the_default_path(self):
         rows = [_row("two", "second_active")]
         assert _pick(rows) is None
+        # Also not through the unchecked fallback of a project with the check,
+        # confirmed or not; a plain candidate still takes it.
+        assert _pick(rows, review_required=True) is None
+        assert _pick([_row("two", "second_active", "confirmed")], review_required=True) is None
+        rows.append(_row("cand", minutes=-5))
+        assert _pick(rows, review_required=True) == "cand"
 
     def test_a_scoreless_second_active_sheet_does_not_grade(self):
         rows = [_row("two", "second_active", criteria={"s01": {"name": "X"}})]
@@ -103,6 +119,23 @@ class TestPinnedRevision:
         rejected = [_row("rejected", "active", "unusable", revision=REV_A)]
         assert _pick(rejected, pinned=True, revision=REV_A, review_required=True) is None
         assert _pick(rejected, pinned=True, revision=REV_A) == "rejected"
+
+    def test_the_pin_keeps_the_key_of_the_oldest_sheet(self):
+        # The archived sheet graded with the pinned revision under its key; a
+        # newer active sheet carrying the same revision with another key must
+        # not take the pinned grading over.
+        old_key = {"unit": "BE", "thresholds": [10, 20]}
+        new_key = {"unit": "BE", "thresholds": [30, 40]}
+        rows = [
+            _row("graded", "archived", revision=REV_A, grade_scale=old_key),
+            _row("rekeyed", "active", revision=REV_A, minutes=5, grade_scale=new_key),
+            _row("same-key", "candidate", revision=REV_A, minutes=3, grade_scale=old_key),
+        ]
+        assert _pick(rows, pinned=True, revision=REV_A) == "same-key"
+        assert _pick(rows[:2], pinned=True, revision=REV_A) == "graded"
+        rows[0].review_state = "unusable"
+        rows[2].review_state = "unusable"
+        assert _pick(rows, pinned=True, revision=REV_A, review_required=True) is None
 
     def test_the_pin_wins_over_generator_and_slot(self):
         rows = [_row("two", "second_active"), _row("pinned", revision=REV_A)]
