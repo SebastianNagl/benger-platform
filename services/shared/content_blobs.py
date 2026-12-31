@@ -331,8 +331,11 @@ def move_inline_texts(
     A row another transaction holds is skipped (``SKIP LOCKED``) and moved by
     a later run. The update touches neither ``updated_at`` nor a column of
     the metric-keys mirror: the row's content does not change. Once a table
-    has nothing left to move, its rows without any text are reported
-    (:func:`report_missing_texts`); the move never selects them."""
+    run moved rows of a table and has nothing left to move there, the
+    table's rows without any text are reported (:func:`report_missing_texts`);
+    the move never selects them. A run that moves nothing only looks at the
+    empty partial indexes: rows can only lose their text while old texts
+    are still being moved, and a later read logs them anyway."""
     import time
 
     from sqlalchemy import text
@@ -347,7 +350,8 @@ def move_inline_texts(
             session.commit()
             moved[table_name] += count
             if count < batch:
-                report_missing_texts(session, table_name, fields)
+                if moved[table_name]:
+                    report_missing_texts(session, table_name, fields)
                 break
     return moved
 

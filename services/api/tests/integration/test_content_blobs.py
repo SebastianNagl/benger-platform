@@ -331,18 +331,37 @@ async def test_a_row_without_text_or_reference_is_logged_when_read(async_test_db
     assert "task_evaluations" in errors[0] and te.id in errors[0] and "prediction" in errors[0]
 
 
+async def _evaluation_ids(db, task_ids):
+    return [
+        (await db.execute(select(TaskEvaluation.id).where(TaskEvaluation.task_id == task_id))).scalars().first()
+        for task_id in task_ids
+    ]
+
+
+async def _leave_inline(db, te_id):
+    # A row from before migration 210, waiting for the background move.
+    await db.execute(text("ALTER TABLE task_evaluations DISABLE TRIGGER trg_task_evaluations_move_texts"))
+    await db.execute(
+        text(
+            "UPDATE task_evaluations SET ground_truth = CAST(:g AS json), ground_truth_sha256 = NULL "
+            "WHERE id = :id"
+        ),
+        {"g": '"alt"', "id": te_id},
+    )
+    await db.execute(text("ALTER TABLE task_evaluations ENABLE TRIGGER trg_task_evaluations_move_texts"))
+
+
 async def test_the_background_move_reports_rows_without_text_and_finishes(async_test_db, caplog):
     db = async_test_db
     owner = await _user(db)
-    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
-    te_id = (
-        await db.execute(select(TaskEvaluation.id).where(TaskEvaluation.task_id == task_ids[0]))
-    ).scalars().first()
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=2)
+    te_id, inline_id = await _evaluation_ids(db, task_ids)
     await _lose_prediction(db, te_id)
+    await _leave_inline(db, inline_id)
 
     with caplog.at_level(logging.ERROR, logger="content_blobs"):
         moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s, batch=5))
-    assert moved == {"task_evaluations": 0, "generations": 0}
+    assert moved == {"task_evaluations": 1, "generations": 0}
     errors = [e for e in _errors(caplog) if "task_evaluations" in e]
     assert len(errors) == 1
     assert te_id in errors[0]
@@ -351,3 +370,16 @@ async def test_the_background_move_reports_rows_without_text_and_finishes(async_
             text("SELECT prediction, prediction_sha256 FROM task_evaluations WHERE id = :id"), {"id": te_id}
         )
     ).one() == (None, None)
+
+
+async def test_a_move_run_that_moves_nothing_reports_nothing(async_test_db, caplog):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    (te_id,) = await _evaluation_ids(db, task_ids)
+    await _lose_prediction(db, te_id)
+
+    with caplog.at_level(logging.ERROR, logger="content_blobs"):
+        moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s, batch=5))
+    assert moved == {"task_evaluations": 0, "generations": 0}
+    assert _errors(caplog) == []
