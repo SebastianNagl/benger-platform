@@ -11,6 +11,7 @@ from typing import Any
 
 import jwt
 from account_activation import mask_email
+from database import commit_keeping_loaded
 from email_service import EmailService
 from extensions import emit_ops_event
 from fastapi import HTTPException, status
@@ -636,11 +637,12 @@ class EmailVerificationService:
             token = self.generate_verification_token(user.id, user.email)
 
             # Store token and timestamp in database. ``db`` is a sync
-            # session: commit and reload ``user`` in a worker thread, so no
-            # expired attribute is lazily reloaded on the event loop.
+            # session: commit in a worker thread, keeping ``user`` loaded, so
+            # nothing is reloaded on the event loop and no transaction stays
+            # open across the mail provider call.
             user.email_verification_token = token
             user.email_verification_sent_at = datetime.now(timezone.utc)
-            await asyncio.to_thread(lambda: (db.commit(), db.refresh(user)))
+            await asyncio.to_thread(commit_keeping_loaded, db)
 
             # Resolve email branding (verify-link host, From, brand name) from
             # the signup/request host so vertretbar.net signups get a Vertretbar

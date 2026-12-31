@@ -245,7 +245,6 @@ async def bulk_archive_projects(
             continue
 
         project.is_archived = True
-        await db.commit()
         archived_count += 1
 
         # Resolve the first org assignment for the notification (backward

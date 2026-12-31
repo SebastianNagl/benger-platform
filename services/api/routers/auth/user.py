@@ -2,6 +2,7 @@
 import asyncio
 
 from auth_module import email_change
+from database import commit_keeping_loaded
 from services import auth_rate_limit
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
@@ -578,7 +579,7 @@ async def update_profile(
 
     if new_email:
         token = email_change.stage_email_change(updated_user, new_email)
-        await asyncio.to_thread(lambda: (db.commit(), db.refresh(updated_user)))
+        await asyncio.to_thread(commit_keeping_loaded, db)
         # sync-db-ok: commits via asyncio.to_thread
         await email_change.send_email_change_mail(
             db,

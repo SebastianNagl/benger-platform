@@ -5,6 +5,7 @@ Database configuration and session management
 import asyncio
 import logging
 import os
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import AsyncGenerator, Dict, Generator
 
@@ -390,6 +391,27 @@ async def run_sync_on_session(db: AsyncSession, fn, *args, **kwargs):
     except Exception:
         await db.rollback()
         raise
+
+
+@contextmanager
+def keep_loaded_on_commit(db: Session):
+    """Suspend ``expire_on_commit`` on ``db`` while the block runs, so a
+    commit inside it keeps the attributes already loaded: reading them
+    afterwards needs no refresh SELECT, so no new transaction is opened."""
+    previous = db.expire_on_commit
+    db.expire_on_commit = False
+    try:
+        yield db
+    finally:
+        db.expire_on_commit = previous
+
+
+def commit_keeping_loaded(db: Session) -> None:
+    """Commit ``db`` without expiring its loaded objects
+    (:func:`keep_loaded_on_commit`); for a worker thread ahead of a slow
+    non-database call."""
+    with keep_loaded_on_commit(db):
+        db.commit()
 
 
 def get_db() -> Generator[Session, None, None]:

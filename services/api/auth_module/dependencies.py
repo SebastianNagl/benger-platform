@@ -4,7 +4,6 @@ FastAPI dependencies for authentication
 This module contains FastAPI dependency functions for authentication and authorization
 """
 
-import weakref
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -12,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from database import get_async_db, get_db, is_database_unavailable
+from database import (
+    commit_keeping_loaded,
+    get_async_db,
+    get_db,
+    is_database_unavailable,
+    keep_loaded_on_commit,
+)
 from .user_service import get_user_by_id, get_user_by_id_async
 
 from .models import User
@@ -179,12 +184,7 @@ def _end_auth_read(db, began_idle: bool) -> None:
     try:
         if not _auth_read_to_end(db, began_idle):
             return
-        previous = db.expire_on_commit
-        db.expire_on_commit = False
-        try:
-            db.commit()
-        finally:
-            db.expire_on_commit = previous
+        commit_keeping_loaded(db)
     except Exception as exc:  # pragma: no cover - connection already broken
         _log_auth_read_end_failure(exc)
 
@@ -194,13 +194,8 @@ async def _end_auth_read_async(db: AsyncSession, began_idle: bool) -> None:
     try:
         if not _auth_read_to_end(db, began_idle):
             return
-        sync_session = db.sync_session
-        previous = sync_session.expire_on_commit
-        sync_session.expire_on_commit = False
-        try:
+        with keep_loaded_on_commit(db.sync_session):
             await db.commit()
-        finally:
-            sync_session.expire_on_commit = previous
     except Exception as exc:  # pragma: no cover - connection already broken
         _log_auth_read_end_failure(exc)
 
@@ -503,7 +498,7 @@ AUTH_DEPENDENCY_MARK = "__benger_auth_dependency__"
 ASYNC_LANE = "async"
 SYNC_LANE = "sync"
 
-_route_lanes: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+_ROUTE_LANE_ATTR = "_benger_db_lane"
 
 
 def auth_dependency(func):
@@ -533,15 +528,10 @@ def dependant_db_lane(dependant) -> str:
 
 
 def _route_lane(route, dependant) -> str:
-    try:
-        return _route_lanes[route]
-    except (KeyError, TypeError):
-        pass
-    lane = dependant_db_lane(dependant)
-    try:
-        _route_lanes[route] = lane
-    except TypeError:  # pragma: no cover - a route that takes no weakref
-        pass
+    lane = getattr(route, _ROUTE_LANE_ATTR, None)
+    if lane is None:
+        lane = dependant_db_lane(dependant)
+        setattr(route, _ROUTE_LANE_ATTR, lane)
     return lane
 
 

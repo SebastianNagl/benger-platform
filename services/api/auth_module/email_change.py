@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from account_activation import mask_email
+from database import commit_keeping_loaded
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -188,9 +189,9 @@ async def send_email_change_mail(
     else:
         user.pending_email_token = None
         logger.warning(f"Email change confirmation not sent for user {user.id}")
-    # ``db`` is a sync session: commit and reload ``user`` in a worker
-    # thread, off the event loop.
-    await asyncio.to_thread(lambda: (db.commit(), db.refresh(user)))
+    # ``db`` is a sync session: commit in a worker thread, off the event
+    # loop, keeping ``user`` loaded.
+    await asyncio.to_thread(commit_keeping_loaded, db)
     emit_ops_event("mail_outcome", mail_type="verification", outcome="sent" if sent else "failed")
     return sent
 

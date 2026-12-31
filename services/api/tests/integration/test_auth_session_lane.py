@@ -397,6 +397,34 @@ class TestPlatformRoute:
         assert response.status_code == 200, response.text
         assert sync_statements["n"] == 0
 
+    async def test_route_lane_is_computed_once_across_requests(
+        self, async_test_client, async_test_db
+    ):
+        """The lane of a route is worked out on its first authenticated
+        request and reused by the next ones."""
+        from unittest.mock import patch
+
+        import auth_module.dependencies as deps
+
+        user = await _seed_async(async_test_db)
+        path = "/api/users/api-keys/status"
+        routes = []
+        real_lane = deps.request_db_lane
+
+        def _lane(request):
+            routes.append(request.scope["route"])
+            return real_lane(request)
+
+        with patch.object(deps, "request_db_lane", side_effect=_lane):
+            assert (await async_test_client.get(path, headers=_headers(user.id))).status_code == 200
+        route = routes[0]
+        delattr(route, "_benger_db_lane")
+        with patch.object(deps, "dependant_db_lane", wraps=deps.dependant_db_lane) as walk:
+            for _ in range(3):
+                response = await async_test_client.get(path, headers=_headers(user.id))
+                assert response.status_code == 200, response.text
+        assert walk.call_count == 1
+
     def test_platform_route_lanes(self):
         """The lanes of a few real endpoints."""
         from fastapi.dependencies.utils import get_dependant

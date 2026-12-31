@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from account_activation import verify_email_by_link
 from auth_module.user_service import get_password_hash
+from database import keep_loaded_on_commit
 from models import User
 
 
@@ -178,13 +179,12 @@ class PasswordResetService:
 
         from email_service import EmailService
 
-        # ``db`` is a sync session: write the token and reload ``user`` in a
-        # worker thread, so no expired attribute is lazily reloaded on the
-        # event loop.
+        # ``db`` is a sync session: write the token in a worker thread,
+        # keeping ``user`` loaded, so nothing is reloaded on the event loop
+        # and no transaction stays open across the mail provider call.
         def _write_token() -> str:
-            token = self.create_password_reset_token(db, user)
-            db.refresh(user)
-            return token
+            with keep_loaded_on_commit(db):
+                return self.create_password_reset_token(db, user)
 
         token = await asyncio.to_thread(_write_token)
 

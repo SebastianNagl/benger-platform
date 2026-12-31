@@ -6,7 +6,8 @@ in a worker thread; a sync session expires the user on commit, so reading
 ``user.email`` afterwards would run a refresh SELECT on the event loop thread
 and hold a transaction open across the provider call. A
 ``before_cursor_execute`` listener records the thread of every statement, and
-none may run on the loop thread.
+none may run on the loop thread; and while the provider is awaited the
+session holds no transaction.
 """
 
 import threading
@@ -56,11 +57,13 @@ async def test_verification_mail_runs_no_statement_on_the_loop(
     from auth_module.email_verification import email_verification_service
 
     loop_thread = threading.get_ident()
-    sender = AsyncMock(return_value=True)
+    open_at_send = []
+    sender = AsyncMock(side_effect=lambda **kw: open_at_send.append(test_db.in_transaction()) or True)
     with patch.object(email_verification_service.email_service, "send_verification_email", sender):
         assert await email_verification_service.send_verification_email(db=test_db, user=user)
 
     assert sender.await_args.kwargs["to_email"] == "mail-off-loop@example.com"
+    assert open_at_send == [False]
     assert statement_threads, "the token write must reach the database"
     assert loop_thread not in statement_threads
 
@@ -72,8 +75,11 @@ async def test_password_reset_mail_runs_no_statement_on_the_loop(
     from auth_module.password_reset import password_reset_service
 
     loop_thread = threading.get_ident()
+    open_at_send = []
     with patch("email_service.EmailService") as service_cls:
-        service_cls.return_value.send_password_reset_email = AsyncMock(return_value=True)
+        service_cls.return_value.send_password_reset_email = AsyncMock(
+            side_effect=lambda **kw: open_at_send.append(test_db.in_transaction()) or True
+        )
         assert await password_reset_service.send_password_reset_email(
             db=test_db, user=user, base_url="https://example.com"
         )
@@ -81,5 +87,6 @@ async def test_password_reset_mail_runs_no_statement_on_the_loop(
     sent = service_cls.return_value.send_password_reset_email.await_args.kwargs
     assert sent["to_email"] == "mail-off-loop@example.com"
     assert sent["user_name"] == "Mail Off Loop"
+    assert open_at_send == [False]
     assert statement_threads, "the token write must reach the database"
     assert loop_thread not in statement_threads
