@@ -153,7 +153,8 @@ fails as `rubric_missing` instead of grading with another key. A pin entry
 without the marker is a plain pinned campaign: it grades with today's key
 and carries no replay flag. The drift report and the recompute of a key
 change skip replayed grades, which are off today's key on purpose, while
-still checking the other grades of the same row, and report how many rows
+still checking the other grades of the same row (a row whose headline
+grade is a replay keeps its pass flag), and report how many rows
 held one (`replays_skipped`); the recompute refreshes the
 recorded table of every other grading whose grade it rewrites. On a project that requires the check a rejected
 sheet never grades. The map wins over `generator_model_id` and `slot`. Every reader that

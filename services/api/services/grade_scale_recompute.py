@@ -54,7 +54,8 @@ rewritten.
 A pinned replay blob (``details.grade_scale_replayed: true``) graded with a
 recorded key table on purpose; drift and recompute skip that blob, still
 plan the other blobs of its row, and report how many rows held one
-(``replays_skipped``).
+(``replays_skipped``). A row whose headline grade is a replayed blob keeps
+its ``TaskEvaluation.passed``.
 
 What is written back, per row:
 
@@ -70,7 +71,8 @@ What is written back, per row:
   same)
 * the sibling metrics ``<metric>_grade_points`` / ``<metric>_passed``, only
   when they already exist (bulk + immediate judge rows carry them)
-* ``TaskEvaluation.passed`` from the row's headline grade
+* ``TaskEvaluation.passed`` from the row's headline grade, unless that
+  grade is a replayed blob
 
 and, per run whose rows carry a grade, the run summary
 (``EvaluationRun.metrics``): its ``<metric>_grade_points`` /
