@@ -25,7 +25,8 @@ from .base_service import (
 from .request_capture import record_request
 from . import tool_calls
 from .reasoning import thinking_blocks
-from .provider_capabilities import calculate_cost
+from .provider_capabilities import usage_cost
+from .usage_tokens import anthropic_input_tokens, with_cache_tokens
 from .sdk_stream import CONNECT_TIMEOUT_SECONDS, read_stream
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,26 @@ def _extract_text(content_blocks) -> str:
     )
 
 
+def _usage(response: Any) -> Dict[str, int]:
+    """The normalized usage of a Messages API answer: ``prompt_tokens`` is
+    the whole input (Anthropic's ``input_tokens`` leaves out the tokens read
+    from and written to the prompt cache), plus the cache counts
+    (``usage_tokens``)."""
+    raw = getattr(response, "usage", None)
+    input_tokens = anthropic_input_tokens(raw) if raw is not None else 0
+    output_tokens = (getattr(raw, "output_tokens", 0) or 0) if raw is not None else 0
+    return with_cache_tokens(
+        {
+            "prompt_tokens": input_tokens,
+            "completion_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens,
+        },
+        raw,
+    )
+
+
 class AnthropicService(BaseAIService):
+    COST_PROVIDER = "anthropic"
     SUPPORTS_ATTACHMENTS = True
     SUPPORTS_TOOL_CALLS = True
     """Service for handling Anthropic Claude API interactions"""
@@ -288,16 +308,15 @@ class AnthropicService(BaseAIService):
                 tool_calls.anthropic_provider_state(response.content) if calls else None,
             )
 
-        # Calculate token usage
-        input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
-        output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
-        total_tokens = input_tokens + output_tokens
+        usage = _usage(response)
+        input_tokens = usage["prompt_tokens"]
+        output_tokens = usage["completion_tokens"]
+        total_tokens = usage["total_tokens"]
 
-        # Phase 6.6 (#9): cost from llm_models.yaml (single source of
-        # truth) instead of a hardcoded Sonnet-3.5 estimate that
-        # silently misreports for Opus / Haiku / older snapshots.
-        # Falls back to 0.0 if the model isn't in the catalog.
-        cost_usd = calculate_cost("anthropic", model_name, input_tokens, output_tokens) or 0.0
+        # Cost from llm_models.yaml (single source of truth), cache reads
+        # and writes at their own prices. 0.0 if the model isn't in the
+        # catalog.
+        cost_usd = usage_cost("anthropic", model_name, usage) or 0.0
 
         logger.info(f"🤖 Claude Generation: {model_name}")
         logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
@@ -312,11 +331,7 @@ class AnthropicService(BaseAIService):
         return self._create_response_dict(
             content=response_text,
             model=model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=usage,
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,
@@ -468,10 +483,13 @@ class AnthropicService(BaseAIService):
         content = _extract_text(response.content)
         reasoning = thinking_blocks(response.content)
 
-        input_tokens = response.usage.input_tokens if hasattr(response, "usage") else 0
-        output_tokens = response.usage.output_tokens if hasattr(response, "usage") else 0
-        total_tokens = input_tokens + output_tokens
-        cost_usd = (input_tokens * 0.000003) + (output_tokens * 0.000015)
+        usage = _usage(response)
+        input_tokens = usage["prompt_tokens"]
+        output_tokens = usage["completion_tokens"]
+        total_tokens = usage["total_tokens"]
+        # Priced from the catalog like generate(); this path used to bill
+        # every model at Claude 3.5 Sonnet's $3 / $15.
+        cost_usd = usage_cost("anthropic", model_name, usage) or 0.0
 
         logger.info(f"🤖 Claude Structured Generation: {model_name}")
         logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
@@ -484,11 +502,7 @@ class AnthropicService(BaseAIService):
         return self._create_response_dict(
             content=content,
             model=model_name,
-            usage={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "total_tokens": total_tokens,
-            },
+            usage=usage,
             metadata={
                 "temperature": temperature,
                 "max_tokens": max_tokens,

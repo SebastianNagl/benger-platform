@@ -66,12 +66,46 @@ class TestEntryErrors:
             (_entry(input_cost_per_million=-0.1), "'input_cost_per_million' must be a number >= 0"),
             (_entry(output_cost_per_million=True), "'output_cost_per_million' must be a number >= 0"),
             (_entry(constraints=[]), "'constraints' must be a mapping"),
+            (_entry(pricing=[]), "'pricing' must be a mapping"),
+            (_entry(pricing={"cached": 1}), "unknown pricing fields: ['cached']"),
+            (
+                _entry(pricing={"cached_input_cost_per_million": -1}),
+                "'pricing.cached_input_cost_per_million' must be a number >= 0",
+            ),
+            (
+                _entry(pricing={"cache_write_cost_per_million": "1"}),
+                "'pricing.cache_write_cost_per_million' must be a number >= 0",
+            ),
+            (_entry(pricing={"retrieved": 2026}), "'pricing.retrieved' must be a string"),
+            (_entry(pricing={"long_context": 2}), "'pricing.long_context' must be a mapping"),
+            (
+                _entry(pricing={"long_context": {"input_multiplier": 2}}),
+                "'pricing.long_context.threshold_tokens' must be an integer > 0",
+            ),
+            (
+                _entry(pricing={"long_context": {"threshold_tokens": 10, "output_multiplier": 0}}),
+                "'pricing.long_context.output_multiplier' must be a number > 0",
+            ),
+            (
+                _entry(pricing={"long_context": {"threshold_tokens": 10, "x": 1}}),
+                "unknown pricing.long_context fields: ['x']",
+            ),
             ("not a mapping", "entry must be a mapping"),
         ],
     )
     def test_invalid_entries(self, entry, fragment):
         errors = entry_errors(entry)
         assert any(fragment in e for e in errors), errors
+
+    def test_full_pricing_is_valid(self):
+        pricing = {
+            "cached_input_cost_per_million": 0.1,
+            "cache_write_cost_per_million": 1.25,
+            "long_context": {"threshold_tokens": 200000, "input_multiplier": 2, "output_multiplier": 1.5},
+            "source": "https://example.org/pricing",
+            "retrieved": "2026-12-31",
+        }
+        assert entry_errors(_entry(pricing=pricing)) == []
 
     def test_validate_entry_names_the_source(self):
         with pytest.raises(ValueError, match=r"^src: model 'custom-1': .*custom-"):
@@ -155,6 +189,23 @@ class TestRuntimeOverlay:
         assert pc.model_reasoning_config("zz-runtime")["parameter"] == "reasoning_effort"
         assert pc.get_provider_from_model("zz-runtime") == "deepinfra"
         assert pc.get_provider_from_model("ZZ-RUNTIME") == "deepinfra"
+
+    def test_runtime_model_pricing_is_used(self, monkeypatch):
+        runtime = {
+            "zz-priced": {
+                **_entry(id="zz-priced"),
+                "input_cost_per_million": 10.0,
+                "output_cost_per_million": 40.0,
+                "pricing": {"cached_input_cost_per_million": 1.0},
+            }
+        }
+        monkeypatch.setattr(pc, "_load_runtime_entries_from_db", lambda: dict(runtime))
+        pc.reload_capability_caches()
+        cost = pc.get_model_cost("deepinfra", "zz-priced")
+        assert cost.cached_input == 1.0
+        assert pc.calculate_cost(
+            "deepinfra", "zz-priced", 2000, 0, cached_input_tokens=1000
+        ) == pytest.approx((1000 * 10 + 1000 * 1) / 1e6)
 
     def test_the_yaml_wins_for_an_id_it_lists(self, monkeypatch):
         yaml_model = next(

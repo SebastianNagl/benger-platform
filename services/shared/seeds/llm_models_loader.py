@@ -42,6 +42,7 @@ ENTRY_FIELDS = (
     "is_active",
     "input_cost_per_million",
     "output_cost_per_million",
+    "pricing",
     "default_config",
     "constraints",
     "recommended_parameters",
@@ -62,8 +63,17 @@ CATALOG_PROVIDERS: Dict[str, str] = {
     "deepinfra": "DeepInfra",
 }
 
-_DICT_FIELDS = ("default_config", "constraints", "recommended_parameters")
+_DICT_FIELDS = ("pricing", "default_config", "constraints", "recommended_parameters")
 _COST_FIELDS = ("input_cost_per_million", "output_cost_per_million")
+
+#: Prices a ``pricing`` mapping may carry beside the base prices, in USD per
+#: million tokens (see ``provider_capabilities.ModelCost``).
+PRICING_PRICE_FIELDS = ("cached_input_cost_per_million", "cache_write_cost_per_million")
+#: Fields of ``pricing.long_context``: above ``threshold_tokens`` input tokens
+#: the provider bills every input token type times ``input_multiplier`` and
+#: the output times ``output_multiplier``.
+LONG_CONTEXT_FIELDS = ("threshold_tokens", "input_multiplier", "output_multiplier")
+PRICING_FIELDS = PRICING_PRICE_FIELDS + ("long_context", "source", "retrieved")
 
 
 @dataclass
@@ -136,6 +146,44 @@ def entry_errors(model: Any) -> List[str]:
     for key in _DICT_FIELDS:
         if model.get(key) is not None and not isinstance(model[key], dict):
             errors.append(f"'{key}' must be a mapping")
+    if isinstance(model.get("pricing"), dict):
+        errors.extend(_pricing_errors(model["pricing"]))
+    return errors
+
+
+def _is_number(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def _pricing_errors(pricing: Dict[str, Any]) -> List[str]:
+    """Why a ``pricing`` mapping is invalid (empty when it is valid)."""
+    errors: List[str] = []
+    unknown = set(pricing) - set(PRICING_FIELDS)
+    if unknown:
+        errors.append(f"unknown pricing fields: {sorted(unknown)}")
+    for key in PRICING_PRICE_FIELDS:
+        value = pricing.get(key)
+        if value is not None and (not _is_number(value) or value < 0):
+            errors.append(f"'pricing.{key}' must be a number >= 0")
+    for key in ("source", "retrieved"):
+        value = pricing.get(key)
+        if value is not None and not isinstance(value, str):
+            errors.append(f"'pricing.{key}' must be a string")
+    long_context = pricing.get("long_context")
+    if long_context is None:
+        return errors
+    if not isinstance(long_context, dict):
+        return errors + ["'pricing.long_context' must be a mapping"]
+    unknown = set(long_context) - set(LONG_CONTEXT_FIELDS)
+    if unknown:
+        errors.append(f"unknown pricing.long_context fields: {sorted(unknown)}")
+    threshold = long_context.get("threshold_tokens")
+    if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0:
+        errors.append("'pricing.long_context.threshold_tokens' must be an integer > 0")
+    for key in ("input_multiplier", "output_multiplier"):
+        value = long_context.get(key)
+        if value is not None and (not _is_number(value) or value <= 0):
+            errors.append(f"'pricing.long_context.{key}' must be a number > 0")
     return errors
 
 

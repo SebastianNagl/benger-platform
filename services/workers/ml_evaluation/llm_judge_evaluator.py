@@ -37,53 +37,16 @@ logger = logging.getLogger(__name__)
 _sleep = time.sleep  # pragma: no mutate
 
 
-# Phase 6.6: which response.metadata keys we surface as the
-# `call_metadata` block on each TaskEvaluation. Keep this list flat
-# and explicit so the persisted shape is predictable for researchers.
-_CALL_METADATA_KEYS = (
-    "seed",
-    "finish_reason",
-    "truncated",
-    "refusal",
-    "error_type",
-    "response_time_ms",
-    "temperature",
-    "requested_temperature",
-    "actual_temperature",
-    "temperature_coerced",
-    "max_tokens",
-    "retry_attempts",
-    "retry_count",
-    "provider_route",
-    "provider_name",
-    "billed_user_id",
-    "billed_organization_id",
-    "reasoning_effort",
-)
-
-
 def _extract_call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
-    """Pull the standard academic-rigor fields out of an AI service response.
-
-    The AI service's ``response["usage"]`` already holds token counts;
-    ``response["metadata"]`` holds latency / finish_reason / seed /
-    refusal / truncated / error_type and the retry+billing provenance.
-    This helper flattens them into one dict for persistence: the keys with
-    a column go to the ``task_evaluations`` columns, the rest under
+    """The ``call_metadata`` block of a judge call
+    (``judge_output.call_metadata``): the token counts and the
+    academic-rigor fields of the AI service response. The keys with a column
+    go to the ``task_evaluations`` columns, the rest under
     ``task_evaluations.metrics[criterion].details.call_metadata``
-    (``tasks._judge_call_details``).
-    """
-    meta = response.get("metadata") or {}
-    usage = response.get("usage") or {}
-    out: Dict[str, Any] = {
-        "input_tokens": usage.get("prompt_tokens"),
-        "output_tokens": usage.get("completion_tokens"),
-        "total_tokens": usage.get("total_tokens"),
-    }
-    for key in _CALL_METADATA_KEYS:
-        if key in meta:
-            out[key] = meta[key]
-    return out
+    (``tasks._judge_call_details``)."""
+    from judge_output import call_metadata
+
+    return call_metadata(response)
 
 
 def _preprocess_jinja_placeholders(template: str) -> str:

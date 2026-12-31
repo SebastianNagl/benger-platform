@@ -3347,6 +3347,11 @@ class LLMModel(Base):
     # Pricing per million tokens (USD)
     input_cost_per_million = Column(Float, nullable=True)
     output_cost_per_million = Column(Float, nullable=True)
+    # Prices beside the base ones (migration 202): cached-input and
+    # cache-write prices per million tokens and the long-context tier, as in
+    # the YAML's ``pricing`` (provider_capabilities.ModelCost). NULL bills
+    # every input token at input_cost_per_million.
+    pricing = Column(JSON, nullable=True)
     # Model-specific parameter constraints (temperature, max_tokens, etc.)
     parameter_constraints = Column(JSON, nullable=True)
     # Provider-recommended parameter values (migration 046). Shape:

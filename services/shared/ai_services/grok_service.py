@@ -73,6 +73,7 @@ def retry_with_exponential_backoff(
 
 
 class GrokService(BaseAIService):
+    COST_PROVIDER = "grok"
     """Service for handling xAI Grok API interactions"""
 
     SUPPORTS_TOOL_CALLS = True

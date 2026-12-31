@@ -37,6 +37,7 @@ from .provider_capabilities import (
     model_supports_seed,
     openai_reasoning_efforts,
 )
+from .usage_tokens import with_cache_tokens
 
 
 
@@ -179,6 +180,7 @@ _get_retry_history_snapshot = get_retry_history_snapshot
 
 
 class OpenAIService(BaseAIService):
+    COST_PROVIDER = "openai"
     SUPPORTS_ATTACHMENTS = True
     SUPPORTS_TOOL_CALLS = True
 
@@ -302,16 +304,20 @@ class OpenAIService(BaseAIService):
     @staticmethod
     def _chat_usage(usage: Dict[str, Any]) -> Dict[str, int]:
         """The three token counts of a chat completion's usage, plus the
-        reasoning tokens when the API reports them."""
+        reasoning tokens and the prompt-cache counts when the API reports
+        them (``usage_tokens``)."""
         prompt_tokens = usage.get("prompt_tokens") or 0
         completion_tokens = usage.get("completion_tokens") or 0
         total_tokens = usage.get("total_tokens") or prompt_tokens + completion_tokens
-        return with_reasoning_tokens(
-            {
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
-            },
+        return with_cache_tokens(
+            with_reasoning_tokens(
+                {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": total_tokens,
+                },
+                usage,
+            ),
             usage,
         )
 
@@ -775,10 +781,8 @@ class OpenAIService(BaseAIService):
         )
         logger.info(f"⏱️ Response time: {response_time_ms}ms")
 
-        return self._create_response_dict(
-            content=content,
-            model=model_name,
-            usage=with_reasoning_tokens(
+        usage_counts = with_cache_tokens(
+            with_reasoning_tokens(
                 {
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
@@ -786,6 +790,12 @@ class OpenAIService(BaseAIService):
                 },
                 usage,
             ),
+            usage,
+        )
+        return self._create_response_dict(
+            content=content,
+            model=model_name,
+            usage=usage_counts,
             metadata={
                 "temperature": api_params["temperature"],
                 "requested_temperature": requested_temperature,

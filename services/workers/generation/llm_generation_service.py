@@ -135,7 +135,16 @@ def _reasoning_only_note(response_data: Dict[str, Any]) -> str:
 
 
 #: Token and cost counts a failure record keeps of a call's usage.
-_USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens", "reasoning_tokens", "cost_usd")
+_USAGE_KEYS = (
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "reasoning_tokens",
+    # Prompt-cache counts (ai_services.usage_tokens).
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "cost_usd",
+)
 
 
 class GenerationCallFailed(Exception):
