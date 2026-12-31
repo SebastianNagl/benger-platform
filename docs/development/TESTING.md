@@ -68,6 +68,7 @@ Dev and test environments run in parallel on separate Docker networks and ports:
 | API | 8000 | 8002 |
 | Frontend | 3000 | 8090 |
 | Traefik Dashboard | 8080 | 8091 |
+| MinIO | - (internal only) | 9100 |
 
 **Dev network:** `benger-network` (project name: `benger`)
 **Test network:** `benger-test-network` (project name: `benger-test`)
@@ -75,9 +76,17 @@ Dev and test environments run in parallel on separate Docker networks and ports:
 With `COMPOSE_PROJECT_NAME=<name>` set (parallel worktree stacks), the Makefile
 runs the dev stack as project `<name>` and the test stack as `<name>-test`, so
 `make test-prune` never touches the dev stack's volumes. Such a stack's
-PostgreSQL and Redis take a free loopback port instead of 5433 and 6380, so
-several of them run side by side (`make test-status` shows the ports;
-`TEST_DB_PORT` and `TEST_REDIS_PORT` pin them), and `make test-prune` also
+PostgreSQL and Redis take a free loopback port instead of 5433 and 6380
+(`TEST_DB_PORT` and `TEST_REDIS_PORT` pin them). The API, Traefik and MinIO
+cannot take a random port, because the API signs presigned MinIO URLs and
+builds frontend links for their host ports before the containers start;
+they get a fixed block of four ports derived from the project name instead
+(`TEST_PORT_BASE` in the Makefile, between 20000 and 29999), the same on
+every make call (`TEST_API_PORT`, `TEST_TRAEFIK_PORT`,
+`TEST_TRAEFIK_DASHBOARD_PORT` and `TEST_MINIO_PORT` pin them). So several
+full test stacks, E2E included, run side by side, `make test-start` and
+`make test-status` print their URLs, and `make test-e2e` points Playwright at
+the stack's own frontend port. `make test-prune` also
 untags the test images built for it
 (`<name>-test-test-*:latest`), which would otherwise pile up per worktree; the
 default `benger-test` keeps them so the next `make test-start` needs no

@@ -180,11 +180,13 @@ infra/helm/benger/test_helm_priority_class.sh
 
 ### Infrastructure Ports
 
-| Environment | PostgreSQL | Redis | Frontend | API |
-|-------------|------------|-------|----------|-----|
-| Development | 5432 | 6379 | 3000 / 80 | 8000 |
-| Unit Tests | 5433 | 6380 | - | - |
-| E2E Tests | 5434 | 6381 | 8090 | 8002 |
+| Environment | PostgreSQL | Redis | Frontend | API | MinIO |
+|-------------|------------|-------|----------|-----|-------|
+| Development | 5432 | 6379 | 3000 / 80 | 8000 | - |
+| Tests (unit and E2E, `benger-test`) | 5433 | 6380 | 8090 | 8002 | 9100 |
+
+A test stack of a custom `COMPOSE_PROJECT_NAME` takes other ports, so several
+run side by side; see [the testing guide](development/TESTING.md).
 
 ### E2E Demo Users
 
