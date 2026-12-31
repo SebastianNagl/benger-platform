@@ -13,11 +13,15 @@ succeeded; all run backup.image, which carries pg_dump, age and mc):
      bucket minio.bucket, without backup.objectStorage.excludePrefixes
      (exports/, imports/, temp/: they expire on their own), to a scratch
      emptyDir, packs it into one tar.gz, checks the archive while it streams
-     (every copied file is in it), optionally encrypts it, and stores it next
-     to the dump under the same date and retention. Excluding the expiring
-     prefixes instead of listing the kept ones means a new durable prefix
-     (analysis/, bug_reports/ came after uploads/, submissions/, static/) is
-     backed up without a chart change.
+     (every copied file is in it), optionally encrypts it, and stores it in
+     daily/ next to the dump under the same date. Object archives are never
+     copied to weekly/ or monthly/; only the newest
+     backup.objectStorage.retention.daily of them are kept. Excluding the
+     expiring prefixes instead of listing the kept ones means a new durable
+     prefix (analysis/, bug_reports/ came after uploads/, submissions/,
+     static/) is backed up without a chart change.
+     The scratch copy is needed because mc cannot stream a tree of objects
+     into tar, and the image's tar packs files from a directory only.
   3. `offsite` (backup.offsite.enabled): uploads the files steps 1 and 2 wrote
      to an off-node S3 bucket and checks each remote size.
   4. `report`: records the green run in the node-exporter textfile directory
@@ -42,6 +46,16 @@ fails the step that needs it.
 
 Offsite upload refuses to render without encryption: a plaintext archive
 never leaves the node.
+
+Scaling limit: every night is a full archive of the bucket, not an
+increment. At the peak of a run the node disk holds the scratch copy (the
+bucket's size), the new archive and the kept older object archives (about the
+bucket's size each, since uploads are mostly compressed already), all on the
+disk MinIO and PostgreSQL use. Dump, copy, gzip (under the CPU limit),
+encryption and the offsite upload share one deadline
+(backup.timeoutSeconds, 3600 s by default). This holds for a bucket of a few
+GiB (roughly up to 5 GiB at the default limits); beyond that, raise the
+limits and the deadline or move objects to an incremental mirror.
 
 RESTORE (on an operator machine that holds the age private key):
   1. Fetch the files of one date, from the node hostPath
@@ -135,13 +149,19 @@ check_written() {
   fi
 }
 
-# finish <file> <name> <ext> <kind>: records the archive for the later steps
-# (offsite list, sizes), copies it to weekly/ on Sundays and monthly/ on the
-# 1st, and applies the retention policy to archives of <name>.
+# record <file> <kind>: hands the archive to the later steps (offsite list,
+# sizes).
+record() {
+  echo "$2 $(wc -c < "$1" | tr -d ' ')" >> /handoff/sizes
+  echo "$1" >> /handoff/files
+}
+
+# finish <file> <name> <ext> <kind>: records the archive, copies it to
+# weekly/ on Sundays and monthly/ on the 1st, and applies the retention
+# policy to archives of <name>.
 finish() {
   file="$1"; name="$2"; ext="$3"; kind="$4"
-  echo "${kind} $(wc -c < "${file}" | tr -d ' ')" >> /handoff/sizes
-  echo "${file}" >> /handoff/files
+  record "${file}" "${kind}"
   if [ "${DAY_OF_WEEK}" = "7" ]; then
     cp "${file}" "${WEEKLY_DIR}/${name}_weekly_${DATE}.${ext}"
     echo "${WEEKLY_DIR}/${name}_weekly_${DATE}.${ext}" >> /handoff/files
@@ -199,7 +219,7 @@ spec:
   failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit | default 3 }}
   jobTemplate:
     spec:
-      activeDeadlineSeconds: {{ .Values.backup.timeoutSeconds | default 1800 }}
+      activeDeadlineSeconds: {{ .Values.backup.timeoutSeconds | default 3600 }}
       backoffLimit: {{ .Values.backup.backoffLimit | default 1 }}
       template:
         metadata:
@@ -333,6 +353,8 @@ spec:
                       key: {{ .Values.minio.secretKeySecretKey | default "secret-key" }}
                 - name: EXCLUDE_PREFIXES
                   value: {{ join " " $excludes | quote }}
+                - name: RETENTION_OBJECTS
+                  value: {{ ($obj.retention).daily | default 2 | quote }}
                 {{- include "benger.backup.archiveEnv" (dict "root" $ "enc" $enc "encrypt" $encrypt) | nindent 16 }}
               command:
                 - /bin/sh
@@ -417,7 +439,15 @@ spec:
 
                   mv "${PARTIAL}" "${BACKUP_FILE}"
                   log "Object backup created: ${BACKUP_FILE} (${ARCHIVED} objects, $(du -h "${BACKUP_FILE}" | cut -f1))"
-                  finish "${BACKUP_FILE}" benger_objects_backup "${EXT}" objects
+                  record "${BACKUP_FILE}" objects
+
+                  # Keep the newest RETENTION_OBJECTS archives; the date in
+                  # the name sorts them.
+                  find "${DAILY_DIR}" -maxdepth 1 -name 'benger_objects_backup_*' ! -name '*.partial' \
+                    | sort -r | tail -n +$((RETENTION_OBJECTS + 1)) \
+                    | while IFS= read -r old; do rm -f "${old}"; log "Removed ${old}"; done
+                  find "${BACKUP_DIR}" -name "*.partial" -mtime +1 -delete 2>/dev/null || true
+                  log "benger_objects_backup: daily=$(find "${DAILY_DIR}" -maxdepth 1 -name 'benger_objects_backup_*' ! -name '*.partial' | wc -l | tr -d ' ')"
               volumeMounts:
                 - name: backup-storage
                   mountPath: /backups

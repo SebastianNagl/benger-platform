@@ -826,7 +826,9 @@ backup:
     weekly: 4
     monthly: 6
   backoffLimit: 1
-  timeoutSeconds: 1800
+  # activeDeadlineSeconds of the whole run (dump, object copy and archive,
+  # offsite upload); see the scaling limit under objectStorage.
+  timeoutSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   resources:
@@ -848,19 +850,31 @@ backup:
       runAsUser: 0
       runAsGroup: 0
   # Object store backup: the bucket minio.bucket, minus excludePrefixes, as one
-  # tar.gz next to each dump (same date, retention, encryption and offsite
+  # tar.gz in daily/ next to each dump (same date, encryption and offsite
   # upload). Only the expiring prefixes are excluded (they are the ones
   # job-minio-init.yaml gives a lifecycle rule), so every durable prefix,
   # including ones added later, is covered. Each entry is one top-level prefix
   # ending in "/". Needs minio.enabled; skipped otherwise.
+  # Scaling limit: each night is a full archive of the bucket. The scratch
+  # copy and the kept archives (about the bucket's size each) share the node
+  # disk with MinIO and PostgreSQL, and every step shares timeoutSeconds.
+  # Holds for a bucket of a few GiB (roughly up to 5 GiB at the default
+  # limits); beyond that raise resources and timeoutSeconds or move to an
+  # incremental mirror.
   objectStorage:
     enabled: true
     excludePrefixes:
       - exports/
       - imports/
       - temp/
-    # The bucket is copied to a scratch emptyDir before it is packed. Empty =
-    # minio.persistence.size, enough for a full bucket.
+    # Object archives have their own retention: the newest `daily` archives
+    # in daily/ are kept, and none is copied to weekly/ or monthly/.
+    retention:
+      daily: 2
+    # The bucket is copied to a scratch emptyDir before it is packed, because
+    # mc cannot stream a tree of objects into tar and the image's tar packs
+    # files from a directory only. Empty = minio.persistence.size, enough for
+    # a full bucket.
     stagingSizeLimit: ""
   # Freshness metric for alerting: on a run where every step passed, the job
   # writes benger_backup_<namespace>.prom (last success timestamp, archive
