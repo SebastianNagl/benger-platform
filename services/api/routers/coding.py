@@ -381,11 +381,12 @@ async def create_coding_project(
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    created = serialize_coding_project(row, project, len(drawn))
     try:
         await run_sync_on_session(db, _refresh_summary_sync, new_id)
     except Exception as exc:  # noqa: BLE001 - the hourly recompute catches up
         logger.warning("coding project %s: summary refresh failed: %s", new_id, exc)
-    return serialize_coding_project(row, project, len(drawn))
+    return created
 
 
 @router.get("/api/projects/{project_id}/coding-projects")
