@@ -3,6 +3,7 @@ Postgres: how a call is identified across executions, how an answer, a
 failure and a pending call are handed back, when a run counts as open, and
 the sweep's provider readers, with fake provider clients."""
 
+import json
 import types
 import uuid
 from datetime import timedelta
@@ -169,13 +170,13 @@ def test_execution_mode_of(metadata, mode):
 
 def test_jobs_are_cut_at_the_request_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_REQUESTS_PER_JOB", 2)
-    items = [(f"r{i}", 10) for i in range(5)]
+    items = [(f"r{i}", 10, 1) for i in range(5)]
     assert list(pb._jobs(items)) == [["r0", "r1"], ["r2", "r3"], ["r4"]]
 
 
 def test_jobs_are_cut_at_the_size_limit(monkeypatch):
     monkeypatch.setattr(pb, "MAX_JOB_BYTES", 100)
-    items = [("a", 60), ("b", 40), ("c", 1), ("d", 150)]
+    items = [("a", 60, 1), ("b", 40, 1), ("c", 1, 1), ("d", 150, 1)]
     assert list(pb._jobs(items)) == [["a", "b"], ["c"], ["d"]]
 
 
@@ -343,14 +344,19 @@ def test_a_failed_send_is_retried_by_the_next_sweep(db_conn, running_run):
     assert items[0]["kwargs"]["batch_round"] == 1
 
 
-def _http_error(sdk, cls, status):
+def _http_error(sdk, cls, status, code=None):
+    """The error the SDK raises for an HTTP ``status`` with error ``code``
+    (OpenAI's SDK hands over the ``error`` object, Anthropic's the whole
+    body)."""
     import httpx
 
     request = httpx.Request("POST", "https://api.example/v1/batches")
     if cls == "APIConnectionError":
         return getattr(sdk, cls)(request=request)
-    response = httpx.Response(status, request=request, json={"error": {"message": "nope"}})
-    return getattr(sdk, cls)("refused by the provider", response=response, body=None)
+    data = {"error": {"message": "nope", "type": "error", "code": code}}
+    response = httpx.Response(status, request=request, json=data)
+    body = data["error"] if sdk.__name__ == "openai" else data
+    return getattr(sdk, cls)("refused by the provider", response=response, body=body)
 
 
 def _raising_client(provider, exc):
@@ -381,26 +387,27 @@ def _pending_call(run_id, provider, label=""):
 
 
 TERMINAL = [
-    ("AuthenticationError", 401),
-    ("PermissionDeniedError", 403),
-    ("BadRequestError", 400),
-    ("NotFoundError", 404),
+    ("AuthenticationError", 401, None),
+    ("PermissionDeniedError", 403, None),
+    ("BadRequestError", 400, None),
+    ("NotFoundError", 404, None),
+    ("RateLimitError", 429, "insufficient_quota"),
 ]
 TRANSIENT = [
-    ("RateLimitError", 429),
-    ("InternalServerError", 500),
-    ("APIConnectionError", None),
+    ("RateLimitError", 429, "rate_limit_exceeded"),
+    ("InternalServerError", 500, None),
+    ("APIConnectionError", None, None),
 ]
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
-@pytest.mark.parametrize("cls,status", TERMINAL)
+@pytest.mark.parametrize("cls,status,code", TERMINAL)
 def test_a_submission_the_provider_refuses_fails_its_calls(
-    db_conn, running_run, monkeypatch, provider, cls, status
+    db_conn, running_run, monkeypatch, provider, cls, status, code
 ):
     """A revoked key or an invalid request ends the calls: the cell is sent
     again and fails like a failed live call, and the key is dropped."""
-    exc = _http_error(_sdk(provider), cls, status)
+    exc = _http_error(_sdk(provider), cls, status, code)
     monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
     _pending_call(running_run.id, provider, label="jr|cfg")
     db = SessionLocal()
@@ -422,11 +429,11 @@ def test_a_submission_the_provider_refuses_fails_its_calls(
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
-@pytest.mark.parametrize("cls,status", TRANSIENT)
+@pytest.mark.parametrize("cls,status,code", TRANSIENT)
 def test_a_submission_that_fails_for_now_waits_for_the_next_sweep(
-    db_conn, running_run, monkeypatch, provider, cls, status
+    db_conn, running_run, monkeypatch, provider, cls, status, code
 ):
-    exc = _http_error(_sdk(provider), cls, status)
+    exc = _http_error(_sdk(provider), cls, status, code)
     monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
     _pending_call(running_run.id, provider)
     db = SessionLocal()
@@ -474,12 +481,12 @@ def _submitted(db_conn, running_run, monkeypatch, provider):
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
-@pytest.mark.parametrize("cls,status", TERMINAL[:1] + TERMINAL[3:])
+@pytest.mark.parametrize("cls,status,code", TERMINAL[:1] + TERMINAL[3:])
 def test_a_job_the_provider_refuses_to_show_ends_its_calls(
-    db_conn, running_run, monkeypatch, provider, cls, status
+    db_conn, running_run, monkeypatch, provider, cls, status, code
 ):
     _submitted(db_conn, running_run, monkeypatch, provider)
-    exc = _http_error(_sdk(provider), cls, status)
+    exc = _http_error(_sdk(provider), cls, status, code)
     monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
     db = SessionLocal()
     try:
@@ -493,12 +500,12 @@ def test_a_job_the_provider_refuses_to_show_ends_its_calls(
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
-@pytest.mark.parametrize("cls,status", TRANSIENT)
+@pytest.mark.parametrize("cls,status,code", TRANSIENT)
 def test_a_job_that_cannot_be_read_for_now_is_read_later(
-    db_conn, running_run, monkeypatch, provider, cls, status
+    db_conn, running_run, monkeypatch, provider, cls, status, code
 ):
     _submitted(db_conn, running_run, monkeypatch, provider)
-    exc = _http_error(_sdk(provider), cls, status)
+    exc = _http_error(_sdk(provider), cls, status, code)
     monkeypatch.setattr(pb, "_client", lambda p, key: _raising_client(p, exc))
     db = SessionLocal()
     try:
@@ -559,3 +566,187 @@ def test_purge_keeps_requests_that_ended_recently(db_conn, run_id):
     db_conn.commit()
     _purge()
     assert len(_rows(db_conn, run_id)) == 1
+
+
+def test_jobs_are_cut_at_the_token_limit(monkeypatch):
+    monkeypatch.setattr(pb, "MAX_JOB_TOKENS", 100)
+    items = [("a", 3, 60), ("b", 3, 40), ("c", 3, 1), ("d", 3, 150)]
+    assert list(pb._jobs(items)) == [["a", "b"], ["c"], ["d"]]
+
+
+class _CountingFake:
+    """An OpenAI and Anthropic client whose jobs get their own ids and fail
+    with ``job_errors`` (OpenAI ``errors.data``) once read, if given."""
+
+    def __init__(self, job_errors=None):
+        self.prefix = uuid.uuid4().hex[:8]
+        self.jobs = []
+        self.job_errors = job_errors
+        self.messages = types.SimpleNamespace(batches=types.SimpleNamespace(create=self._anthropic))
+        self.batches = types.SimpleNamespace(create=self._openai, retrieve=self._retrieve)
+        self.files = types.SimpleNamespace(create=self._upload)
+
+    def _new(self, requests):
+        job_id = f"job-{self.prefix}-{len(self.jobs)}"
+        self.jobs.append((job_id, requests))
+        return types.SimpleNamespace(id=job_id)
+
+    def _anthropic(self, requests):
+        return self._new(requests)
+
+    def _upload(self, file, purpose):
+        self.lines = [json.loads(line) for line in file[1].read().decode().splitlines()]
+        return types.SimpleNamespace(id="file-1")
+
+    def _openai(self, input_file_id, endpoint, completion_window):
+        return self._new(self.lines)
+
+    def _retrieve(self, batch_id):
+        return types.SimpleNamespace(
+            status="failed", output_file_id=None, error_file_id=None,
+            errors=types.SimpleNamespace(data=self.job_errors),
+        )
+
+    def cleanup(self, db_conn):
+        ids = [job_id for job_id, _ in self.jobs]
+        db_conn.query(ProviderBatchRequest).filter(ProviderBatchRequest.batch_id.in_(ids)).update(
+            {ProviderBatchRequest.batch_id: None}, synchronize_session=False)
+        db_conn.query(ProviderBatch).filter(ProviderBatch.id.in_(ids)).delete(
+            synchronize_session=False)
+        db_conn.commit()
+
+
+def test_requests_above_the_token_cap_go_to_several_jobs(db_conn, running_run, monkeypatch):
+    """Three calls with an output limit of 1,000 tokens each: about 1,030
+    estimated tokens apiece, so a cap of 2,500 takes two per job."""
+    fake = _CountingFake()
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    monkeypatch.setattr(pb, "MAX_JOB_TOKENS", 2500)
+    body = {"model": "claude-opus-5-5", "max_tokens": 1000, "messages": []}
+    with pb.batch_scope("evaluation", running_run.id, "gen:1", {"task": "t", "kwargs": {}}):
+        for label in ("a", "b", "c"):
+            with pb.call_label(label):
+                with pytest.raises(pb.BatchPending):
+                    pb.batch_call("anthropic", pb.ANTHROPIC_MESSAGES, body, KEY)
+    db = SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 3
+    finally:
+        db.close()
+        fake.cleanup(db_conn)
+    assert [len(requests) for _, requests in fake.jobs] == [2, 1]
+
+
+def test_a_job_failed_for_capacity_is_submitted_again_then_fails(
+    db_conn, running_run, monkeypatch
+):
+    """OpenAI fails a job over the enqueued-token limit: its calls go back to
+    pending with their body and key, wait out the backoff and are submitted
+    again; once the retries are used up they fail."""
+    fake = _CountingFake([types.SimpleNamespace(
+        code="token_limit_exceeded", message="Enqueued token limit reached for gpt-4o")])
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    monkeypatch.setattr(pb, "MAX_CAPACITY_RETRIES", 1)
+    _pending_call(running_run.id, "openai")
+    db = SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 1
+        assert pb.poll_submitted(db) == 0
+        [row] = _rows(db_conn, running_run.id)
+        assert (row.status, row.body, row.capacity_retries) == ("pending", BODY, 1)
+        assert pb._decrypt(row.credential) == KEY
+        assert row.submit_after > pb._now() + pb.CAPACITY_BACKOFF - timedelta(minutes=1)
+        assert pb.submit_pending(db) == 0  # waits for the backoff
+        row.submit_after = pb._now() - timedelta(seconds=1)
+        db_conn.commit()
+        assert pb.submit_pending(db) == 1
+        assert pb.poll_submitted(db) == 1
+    finally:
+        db.close()
+        fake.cleanup(db_conn)
+    assert len(fake.jobs) == 2 and fake.jobs[1][1][0]["body"] == BODY
+    [row] = _rows(db_conn, running_run.id)
+    assert row.status == "errored" and "Enqueued token limit" in row.error
+    assert row.credential is None
+
+
+def _run_execution(run_kind, rid, calls):
+    out = []
+    with pb.batch_scope(run_kind, rid, "gen:1", {"task": "t", "kwargs": {}}):
+        for label, body in calls:
+            with pb.call_label(label):
+                try:
+                    out.append(pb.batch_call("openai", pb.OPENAI_CHAT, body, KEY))
+                except pb.BatchPending:
+                    out.append("pending")
+                except pb.BatchItemFailed as exc:
+                    out.append(f"failed: {exc}")
+    return out
+
+
+@pytest.fixture()
+def ended_run_factory(db_conn, make_user, make_project, make_task, make_llm_model,
+                      make_evaluation_run):
+    """A batch run of either kind and a setter for its status."""
+    from models import EvaluationRun, ResponseGeneration
+
+    made = []
+
+    def _make(run_kind):
+        user = make_user()
+        project = make_project(created_by=user.id)
+        if run_kind == "evaluation":
+            run = make_evaluation_run(project.id, user.id, status="running")
+            model = EvaluationRun
+        else:
+            llm = make_llm_model("gpt-4o", provider="OpenAI")
+            task = make_task(project.id, {"text": "x"}, created_by=user.id)
+            run = ResponseGeneration(
+                id=str(uuid.uuid4()), project_id=project.id, task_id=task.id, model_id=llm.id,
+                status="running", runs_requested=1, created_by=user.id,
+                generation_metadata={"execution_mode": "batch"},
+            )
+            db_conn.add(run)
+            db_conn.commit()
+            model = ResponseGeneration
+        made.append(run.id)
+
+        def _status(value):
+            db_conn.query(model).filter(model.id == run.id).update({model.status: value})
+            db_conn.commit()
+
+        return run.id, _status
+
+    yield _make
+    db_conn.query(ProviderBatchRequest).filter(ProviderBatchRequest.run_id.in_(made)).delete(
+        synchronize_session=False)
+    db_conn.commit()
+
+
+@pytest.mark.parametrize("run_kind,ended", [("evaluation", "cancelled"), ("generation", "stopped")])
+def test_a_resumed_run_asks_again_for_the_calls_its_end_dropped(
+    db_conn, ended_run_factory, run_kind, ended
+):
+    """The sweep cancels the waiting call of an ended run and drops the
+    answer it got; resuming or retrying the run in batch mode records both
+    calls again instead of failing with the old error or reading an empty
+    answer."""
+    rid, set_status = ended_run_factory(run_kind)
+    other = {**BODY, "seed": 2}
+    assert _run_execution(run_kind, rid, [("a", BODY), ("b", other)]) == ["pending", "pending"]
+    answered = [r for r in _rows(db_conn, rid) if r.label == "b"][0]
+    answered.status, answered.result = "succeeded", {"choices": [{"message": {"content": "x"}}]}
+    answered.completed_at = pb._now()
+    db_conn.commit()
+    set_status(ended)
+    db = SessionLocal()
+    try:
+        pb.submit_pending(db)
+        assert pb.redispatch_ended(db, lambda *a: pytest.fail("an ended run is not replayed")) == 0
+        assert not pb.has_open_requests(db, run_kind, rid)
+    finally:
+        db.close()
+    set_status("running")
+    assert _run_execution(run_kind, rid, [("a", BODY), ("b", other)]) == ["pending", "pending"]
+    statuses = sorted(r.status for r in _rows(db_conn, rid))
+    assert statuses == ["canceled", "pending", "pending", "succeeded"]

@@ -73,6 +73,20 @@ ENDED_STATUSES = ("succeeded", "errored", "expired", "canceled")
 #: one results file small and ends sooner.
 MAX_REQUESTS_PER_JOB = 2000
 MAX_JOB_BYTES = 100 * 1024 * 1024
+#: Estimated tokens one job may hold (input estimated as body bytes / 3,
+#: which overcounts for English and German text, plus the request's output
+#: limit). OpenAI counts every job's tokens against the organization's
+#: enqueued-token limit per model and fails a job that exceeds it.
+MAX_JOB_TOKENS = 2_000_000
+
+#: A job the provider failed for its capacity (OpenAI ``token_limit_exceeded``)
+#: puts its requests back to pending; they are submitted again after
+#: ``CAPACITY_BACKOFF`` times 2 to the number of earlier tries, at most
+#: ``MAX_CAPACITY_RETRIES`` times, then fail. Anthropic reports a full queue
+#: as HTTP 429 on submission, which the next sweep tries again.
+CAPACITY_ERROR_CODES = ("token_limit_exceeded",)
+MAX_CAPACITY_RETRIES = 5
+CAPACITY_BACKOFF = timedelta(minutes=30)
 
 #: How long the request rows of an ended run are kept after they ended.
 RETENTION = timedelta(days=7)
@@ -375,30 +389,42 @@ RUNNING = {"evaluation": ("pending", "running"), "generation": ("pending", "runn
 WAITING = {"evaluation": ("paused",), "generation": ("paused",)}
 
 
-def _jobs(items: List[Tuple[str, int]]) -> Iterable[List[str]]:
-    """The ids of ``items`` (``(id, body size in bytes)``) cut into jobs
-    below the request and size limits."""
+def _jobs(items: List[Tuple[str, int, int]]) -> Iterable[List[str]]:
+    """The ids of ``items`` (``(id, body size in bytes, estimated tokens)``)
+    cut into jobs below the request, size and token limits."""
     job: List[str] = []
-    size = 0
-    for row_id, row_size in items:
-        if job and (len(job) >= MAX_REQUESTS_PER_JOB or size + row_size > MAX_JOB_BYTES):
+    size = tokens = 0
+    for row_id, row_size, row_tokens in items:
+        if job and (
+            len(job) >= MAX_REQUESTS_PER_JOB
+            or size + row_size > MAX_JOB_BYTES
+            or tokens + row_tokens > MAX_JOB_TOKENS
+        ):
             yield job
-            job, size = [], 0
+            job, size, tokens = [], 0, 0
         job.append(row_id)
         size += row_size
+        tokens += row_tokens
     if job:
         yield job
 
 
 def _is_terminal(exc: BaseException) -> bool:
     """Whether the provider refused for good (a rejected key, a missing
-    permission, an invalid request, an unknown resource): an HTTP 4xx other
-    than 408, 409 and 429. A rate limit, a server error or a lost connection
+    permission, an invalid request, an unknown resource, an account out of
+    credit): an HTTP 4xx other than 408, 409 and 429, or a 429 for an
+    exhausted quota. A rate limit, a server error or a lost connection
     is tried again on the next sweep."""
-    from ai_services.base_service import RETRYABLE_HTTP_STATUSES, _http_status
+    from ai_services.base_service import (
+        RETRYABLE_HTTP_STATUSES,
+        _http_status,
+        _is_exhausted_quota,
+    )
 
     status = _http_status(exc)
-    return status is not None and status < 500 and status not in RETRYABLE_HTTP_STATUSES
+    if status is None or status >= 500:
+        return False
+    return status not in RETRYABLE_HTTP_STATUSES or _is_exhausted_quota(exc)
 
 
 def _fail_requests(db, ids: Iterable[str], message: str) -> None:
@@ -447,7 +473,7 @@ def submit_pending(db) -> int:
     paused runs wait. A job the provider refuses for good (:func:`_is_terminal`)
     or whose key cannot be read fails its requests."""
     from models import ProviderBatch, ProviderBatchRequest as R
-    from sqlalchemy import Text, cast, func
+    from sqlalchemy import Integer, Text, cast, func, or_
 
     pending = (
         db.query(
@@ -460,16 +486,22 @@ def submit_pending(db) -> int:
             R.model,
             R.credential,
             func.coalesce(func.octet_length(cast(R.body, Text)), 0),
+            func.coalesce(
+                R.body["max_tokens"].astext.cast(Integer),
+                R.body["max_completion_tokens"].astext.cast(Integer),
+                R.body["max_output_tokens"].astext.cast(Integer),
+                0,
+            ),
         )
-        .filter(R.status == "pending")
+        .filter(R.status == "pending", or_(R.submit_after.is_(None), R.submit_after <= _now()))
         .order_by(R.created_at)
         .all()
     )
-    groups: Dict[Tuple[str, str, str, str], List[Tuple[str, int]]] = defaultdict(list)
+    groups: Dict[Tuple[str, str, str, str], List[Tuple[str, int, int]]] = defaultdict(list)
     credentials: Dict[Tuple[str, str, str, str], Optional[str]] = {}
     statuses: Dict[Tuple[str, str], Optional[str]] = {}
     now = _now()
-    for row_id, run_kind, run_id, provider, endpoint, fingerprint, model, credential, size in pending:
+    for row_id, run_kind, run_id, provider, endpoint, fingerprint, model, credential, size, output in pending:
         run = (run_kind, run_id)
         if run not in statuses:
             statuses[run] = status = _run_accepts_work(db, *run)
@@ -482,13 +514,16 @@ def submit_pending(db) -> int:
                         R.error: f"the run ended ({status}) before the request was submitted",
                         R.completed_at: now,
                         R.credential: None,
+                        R.consumed_at: now,
+                        R.redispatched_at: now,
+                        R.settled_at: now,
                     },
                     synchronize_session=False,
                 )
         if statuses[run] not in RUNNING[run_kind]:
             continue
         group = (provider, endpoint, fingerprint, model)
-        groups[group].append((row_id, int(size)))
+        groups[group].append((row_id, int(size), int(size) // 3 + int(output)))
         credentials.setdefault(group, credential)
     db.commit()
 
@@ -605,7 +640,8 @@ def _openai_results(client, batch) -> Tuple[bool, str, Dict[str, Tuple[str, Any,
         errors = getattr(job, "errors", None)
         data = getattr(errors, "data", None) or []
         reason = "; ".join(str(getattr(e, "message", e)) for e in data) or "the batch job failed"
-        results.setdefault("__job__", ("errored", None, reason))
+        capacity = any(getattr(e, "code", None) in CAPACITY_ERROR_CODES for e in data)
+        results.setdefault("__job__", ("capacity" if capacity else "errored", None, reason))
     return True, status, results
 
 
@@ -647,6 +683,16 @@ def poll_submitted(db) -> int:
                 None,
                 f"the batch job ended ({provider_status}) without an answer for the request",
             )
+            if status == "capacity":
+                if row.capacity_retries < MAX_CAPACITY_RETRIES:
+                    row.status = "pending"
+                    row.batch_id = row.submitted_at = None
+                    row.credential = batch.credential
+                    row.error = error
+                    row.submit_after = now + CAPACITY_BACKOFF * (2 ** row.capacity_retries)
+                    row.capacity_retries += 1
+                    continue
+                status = "errored"
             row.status = status
             row.result = result
             row.error = error
@@ -716,8 +762,7 @@ def redispatch_ended(db, send_task: Callable[..., Any]) -> int:
             continue
         if status not in RUNNING[run_kind]:
             for row in rows:
-                row.redispatched_at = now
-                row.settled_at = now
+                row.redispatched_at = row.settled_at = row.consumed_at = now
                 row.body = row.result = row.credential = None
             continue
         redispatch = dict(rows[-1].redispatch or {})

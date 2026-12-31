@@ -5329,6 +5329,10 @@ class ProviderBatchRequest(Base):
     redispatched_at = Column(DateTime(timezone=True), nullable=True)
     replay_group = Column(String, nullable=True)
     settled_at = Column(DateTime(timezone=True), nullable=True)
+    # How often a job failed for the provider's capacity and the request went
+    # back to pending, and when it may be submitted again.
+    capacity_retries = Column(Integer, nullable=False, default=0, server_default="0")
+    submit_after = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint(

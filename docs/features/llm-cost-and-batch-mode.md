@@ -94,8 +94,16 @@ submitted. Each answer records `execution_mode: "batch"` and
 `provider_batch_id` in its metadata. The API key a call would have used is
 stored encrypted with the request until the job is submitted, then on the
 job until it has ended. A job the provider refuses for good (a revoked key,
-a missing permission, an invalid request, an unknown model or file) or whose
-stored key cannot be read fails its calls like a failed live call; a rate
-limit, a server error or a lost connection is tried again on the next sweep.
+a missing permission, an invalid request, an unknown model or file, an
+OpenAI account out of credit) or whose stored key cannot be read fails its
+calls like a failed live call; a rate limit, a server error or a lost
+connection is tried again on the next sweep. A job holds at most 2,000
+requests, 100 MB and an estimated 2,000,000 tokens (body bytes / 3 plus the
+output limit). A job OpenAI fails over the organization's enqueued-token
+limit (`token_limit_exceeded`) puts its calls back to waiting; they are
+submitted again after 30 minutes, doubling each time, and fail after five
+such tries. Anthropic reports a full queue as a rate limit on submission.
+The waiting calls of a run that ended are canceled and its answers dropped,
+so a resumed or retried run asks for them again.
 Once a run has ended, its rows are dropped seven days after each call ended;
 a running or paused run keeps all of them.

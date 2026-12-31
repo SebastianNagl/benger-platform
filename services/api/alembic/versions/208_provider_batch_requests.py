@@ -109,6 +109,8 @@ def upgrade() -> None:
             sa.Column("redispatched_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("replay_group", sa.String(), nullable=True),
             sa.Column("settled_at", sa.DateTime(timezone=True), nullable=True),
+            sa.Column("capacity_retries", sa.Integer(), nullable=False, server_default="0"),
+            sa.Column("submit_after", sa.DateTime(timezone=True), nullable=True),
             sa.CheckConstraint(
                 "status IN ('pending', 'submitted', 'succeeded', 'errored', 'expired', 'canceled')",
                 name="ck_provider_batch_requests_status",
