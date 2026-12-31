@@ -350,12 +350,13 @@ class TestGradeScaleRecompute:
         )
         assert drift.json()["stale"] == 0
 
-    def test_a_replay_row_is_neither_drift_nor_rewritten(
+    def test_a_replayed_grade_is_neither_drift_nor_rewritten(
         self, client, test_db, test_users, auth_headers, test_org
     ):
         """A pinned replay graded 73.5 of 100 with its recorded standard key
         (Notenpunkt 10) on purpose; under today's Übungsklausur key the same
-        points give 12, which the plain row next to it is rewritten to."""
+        points give 12. The replayed grade stays, while a second grade of the
+        same row and the plain row next to it move to 12."""
         project = _seed_project(
             test_db, test_users, test_org, {"grade_scale": _percent_key("uebungsklausur")}
         )
@@ -363,26 +364,31 @@ class TestGradeScaleRecompute:
         rubric = TaskRubric(id=rubric_id, criteria={}, total_points=100.0, status="active")
         metrics = _rubric_metrics(10, rubric_id)
         metrics["llm_judge_rubric"]["details"]["grade_scale_replayed"] = True
+        other = copy.deepcopy(_rubric_metrics(10, rubric_id)["llm_judge_rubric"])
+        other["method"] = "korrektur_custom"
+        metrics["korrektur_custom"] = other
         replay = _seed_graded_row(test_db, project, test_users[0].id, metrics=metrics, rubric=rubric)
         plain = _seed_graded_row(
             test_db, project, test_users[0].id, metrics=_rubric_metrics(10, rubric_id)
         )
         replay_id, plain_id = replay.id, plain.id
-        replay_before = copy.deepcopy(replay.metrics)
+        replay_blob = copy.deepcopy(replay.metrics["llm_judge_rubric"])
 
         drift = client.get(
             f"{BASE}/projects/{project.id}/grade-scale/drift",
             headers=_headers(auth_headers, test_org),
         ).json()
-        assert (drift["stale"], drift["graded"], drift["replays_skipped"]) == (1, 1, 1)
+        assert (drift["stale"], drift["graded"], drift["replays_skipped"]) == (2, 2, 1)
         resp = client.post(
             f"{BASE}/projects/{project.id}/grade-scale/recompute",
             headers=_headers(auth_headers, test_org),
         )
         assert resp.json() == {
-            "updated": 1, "scanned": 1, "runs_updated": 0, "replays_skipped": 1,
+            "updated": 2, "scanned": 2, "runs_updated": 0, "replays_skipped": 1,
         }
-        assert _reload(test_db, replay_id).metrics == replay_before
+        replayed = _reload(test_db, replay_id).metrics
+        assert replayed["llm_judge_rubric"] == replay_blob
+        assert replayed["korrektur_custom"]["details"]["grade_points"] == 12
         assert _reload(test_db, plain_id).metrics["llm_judge_rubric"]["details"][
             "grade_points"
         ] == 12

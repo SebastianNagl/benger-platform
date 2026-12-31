@@ -3814,5 +3814,6 @@ event loop.
   a pin entry marked `"replay": true` grades with its `grade_scale_used`
   (`details.grade_scale_replayed: true`) and pins nothing without a valid
   one; an unmarked pin grades with today's key and carries no replay flag.
-  `grade_scale_drift` and `recompute_grade_scale` skip replay rows and
-  report `replays_skipped`.
+  `grade_scale_drift` and `recompute_grade_scale` skip replayed grades
+  (the other grades of the row are still planned) and report
+  `replays_skipped`.

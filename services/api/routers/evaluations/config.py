@@ -1192,8 +1192,8 @@ def get_grade_scale_drift(
     ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
     int, "scale_source": "project"|"rubric"|"default", "last_change":
     {…}|null}``; ``stale_runs`` counts run summaries whose Notenpunkte or
-    pass-rate mean disagrees with their rows, ``replays_skipped`` the pinned
-    replays left out. Read-only — the rewrite is the POST below.
+    pass-rate mean disagrees with their rows, ``replays_skipped`` the rows
+    whose pinned replay grades were left out. Read-only — the rewrite is the POST below.
     """
     project = _project_for_grade_scale_write(project_id, current_user, db)
     return grade_scale_drift(db, project, viewer=current_user)

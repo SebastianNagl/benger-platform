@@ -662,12 +662,6 @@ const REVIEW_STATE_KEYS: Record<string, string> = {
   unusable: 'annotationTab.rubrics.unusable',
 }
 
-/**
- * Every grading sheet of a task that is not archived (`task.rubrics`), one
- * line each: role, generator model and check state, linking to the task
- * page where the sheets are shown and edited. The `bewertungsbogen` data
- * column only mirrors the active sheet.
- */
 /** The badge of a sheet's role: the active sheet, the second active sheet
  * (two practice grades per submission), or a candidate. */
 const RUBRIC_STATUS_KEYS: Record<TaskRubricSummary['status'], string> = {
@@ -676,6 +670,12 @@ const RUBRIC_STATUS_KEYS: Record<TaskRubricSummary['status'], string> = {
   candidate: 'rubricPanel.candidate',
 }
 
+/**
+ * Every grading sheet of a task that is not archived (`task.rubrics`), one
+ * line each: role, generator model and check state, linking to the task
+ * page where the sheets are shown and edited. The `bewertungsbogen` data
+ * column only mirrors the active sheet.
+ */
 function TaskRubricsCell({ task }: { task: LabelStudioTask }) {
   const { t } = useI18n()
   const rubrics: TaskRubricSummary[] = task.rubrics || []

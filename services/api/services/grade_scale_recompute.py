@@ -51,9 +51,10 @@ would quietly turn a failed exam into a pass. ``gross_score``, the applied
 lines and their own points are what the grader decided and are never
 rewritten.
 
-A pinned replay row (``details.grade_scale_replayed: true``) graded with a
-recorded key table on purpose; drift and recompute skip it and report how
-many they skipped (``replays_skipped``).
+A pinned replay blob (``details.grade_scale_replayed: true``) graded with a
+recorded key table on purpose; drift and recompute skip that blob, still
+plan the other blobs of its row, and report how many rows held one
+(``replays_skipped``).
 
 What is written back, per row:
 
@@ -277,7 +278,7 @@ def _plan_row(
         if not isinstance(details, dict):
             continue
         stored_grade = details.get("grade_points")
-        if not _is_number(stored_grade):
+        if not _is_number(stored_grade) or details.get("grade_scale_replayed") is True:
             continue
         # From here on the blob IS a grade: it counts toward `graded` even
         # when it cannot be recomputed.
@@ -363,9 +364,10 @@ def _load_rubrics(db: Session, rubric_ids: Set[str]) -> Dict[str, TaskRubric]:
 
 
 def _is_replay(metrics: Any) -> bool:
-    """Whether a row is a pinned replay that graded with a recorded key
-    table (``details.grade_scale_replayed``): it is off today's key on
-    purpose, so drift and recompute leave it alone."""
+    """Whether a row holds a pinned replay blob that graded with a recorded
+    key table (``details.grade_scale_replayed``): that blob is off today's
+    key on purpose, so :func:`_plan_row` leaves it alone and plans only the
+    row's other blobs."""
     if not isinstance(metrics, dict):
         return False
     return any(
@@ -406,7 +408,6 @@ def _scan(db: Session, project: Project) -> _Scan:
     for row_id, metrics, passed, run_id in rows:
         if _is_replay(metrics):
             scan.replays += 1
-            continue
         in_scope, new_metrics, new_passed, sources = _plan_row(
             metrics, passed, project_config, rubrics
         )
@@ -550,8 +551,9 @@ def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, A
 
     ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
     int, "scale_source": "project"|"rubric"|"default", "last_change":
-    {…}|null}`` — ``replays_skipped`` counts the pinned replays left out
-    (they reproduce a recorded key on purpose), ``graded``
+    {…}|null}`` — ``replays_skipped`` counts the rows whose pinned replay
+    blobs were left out (they reproduce a recorded key on purpose),
+    ``graded``
     counts rows that carry a grade at all, ``stale`` the subset whose stored
     grade (or pass flag) differs from what the current key produces,
     ``stale_runs`` the finished runs whose summary disagrees with their rows
@@ -605,8 +607,8 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
 
     ``{"updated": int, "scanned": int, "runs_updated": int,
     "replays_skipped": int}`` — ``scanned`` counts the rows that carry a
-    grade, ``replays_skipped`` the pinned replays never rewritten (they
-    reproduce a recorded key on purpose), ``updated`` those actually rewritten,
+    grade, ``replays_skipped`` the rows whose pinned replay blobs are never
+    rewritten (they reproduce a recorded key on purpose), ``updated`` those actually rewritten,
     ``runs_updated`` the run summaries re-aggregated because they disagreed
     with their rows (after this call's rewrite, so including summaries an
     earlier recompute left stale). Idempotent: a second call over an
