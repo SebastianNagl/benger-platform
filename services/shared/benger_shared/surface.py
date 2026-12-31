@@ -45,7 +45,9 @@ def current() -> dict:
     return {
         "exports": {
             name: f"{module}:{attribute} {images}"
-            for name, (module, attribute, images) in sorted(benger_shared.exports().items())
+            for name, (module, attribute, images) in sorted(
+                benger_shared.exports().items()
+            )
         },
         "schema_modules": list(benger_shared.SCHEMA_MODULES),
         "schema": benger_shared.schema_names(),
@@ -101,7 +103,11 @@ def write(record: dict | None = None, version: str = CORE_API_VERSION) -> dict:
     now = current()
     broken = breaking(record, now)
     old_version = record.get("core_api_version")
-    if broken and old_version is not None and _version_key(version) <= _version_key(old_version):
+    if (
+        broken
+        and old_version is not None
+        and _version_key(version) <= _version_key(old_version)
+    ):
         raise SystemExit(
             f"breaking change to the benger_shared surface ({'; '.join(broken)}), but "
             f"CORE_API_VERSION is still {version} (recorded: {old_version}); bump it in "
@@ -125,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
         for problem in found:
             print(problem, file=sys.stderr)
         return 1 if found else 0
-    RECORD.write_text(json.dumps(write(), indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    RECORD.write_text(
+        json.dumps(write(), indent=2, sort_keys=False) + "\n", encoding="utf-8"
+    )
     print(f"wrote {RECORD}")
     return 0
 

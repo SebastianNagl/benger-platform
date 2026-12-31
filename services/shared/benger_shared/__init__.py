@@ -90,7 +90,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     "project_listable": ("project_models", "project_listable", BOTH),
     "project_is_wizard_draft": ("project_models", "project_is_wizard_draft", BOTH),
     "attach_ocr_job_to_user": ("project_models", "attach_ocr_job_to_user", BOTH),
-    "PENDING_UPLOAD_OPEN_STATUSES": ("project_models", "PENDING_UPLOAD_OPEN_STATUSES", BOTH),
+    "PENDING_UPLOAD_OPEN_STATUSES": (
+        "project_models",
+        "PENDING_UPLOAD_OPEN_STATUSES",
+        BOTH,
+    ),
     # Database sessions (each image has its own `database` module)
     "Base": ("database", "Base", BOTH),
     "engine": ("database", "engine", BOTH),
@@ -107,15 +111,31 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
         "build_select_org_exam_participant",
         API,
     ),
-    "can_read_all_task_content": ("services.project_access", "can_read_all_task_content", API),
-    "check_project_accessible": ("services.project_access", "check_project_accessible", API),
+    "can_read_all_task_content": (
+        "services.project_access",
+        "can_read_all_task_content",
+        API,
+    ),
+    "check_project_accessible": (
+        "services.project_access",
+        "check_project_accessible",
+        API,
+    ),
     "check_project_accessible_async": (
         "services.project_access",
         "check_project_accessible_async",
         API,
     ),
-    "check_project_write_access": ("services.project_access", "check_project_write_access", API),
-    "check_task_assigned_to_user": ("services.project_access", "check_task_assigned_to_user", API),
+    "check_project_write_access": (
+        "services.project_access",
+        "check_project_write_access",
+        API,
+    ),
+    "check_task_assigned_to_user": (
+        "services.project_access",
+        "check_task_assigned_to_user",
+        API,
+    ),
     "check_task_assigned_to_user_async": (
         "services.project_access",
         "check_task_assigned_to_user_async",
@@ -126,7 +146,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
         "check_user_can_administer_project",
         API,
     ),
-    "check_user_can_edit_project": ("services.project_access", "check_user_can_edit_project", API),
+    "check_user_can_edit_project": (
+        "services.project_access",
+        "check_user_can_edit_project",
+        API,
+    ),
     "check_user_can_edit_project_async": (
         "services.project_access",
         "check_user_can_edit_project_async",
@@ -147,7 +171,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
         "enforce_project_opened_async",
         API,
     ),
-    "enforce_project_read_window": ("services.project_access", "enforce_project_read_window", API),
+    "enforce_project_read_window": (
+        "services.project_access",
+        "enforce_project_read_window",
+        API,
+    ),
     "enforce_project_read_window_async": (
         "services.project_access",
         "enforce_project_read_window_async",
@@ -165,13 +193,21 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     ),
     "enforce_seb": ("services.project_access", "enforce_seb", API),
     "enforce_seb_async": ("services.project_access", "enforce_seb_async", API),
-    "enforce_task_read_window": ("services.project_access", "enforce_task_read_window", API),
+    "enforce_task_read_window": (
+        "services.project_access",
+        "enforce_task_read_window",
+        API,
+    ),
     "enforce_task_read_window_async": (
         "services.project_access",
         "enforce_task_read_window_async",
         API,
     ),
-    "enforce_task_write_window": ("services.project_access", "enforce_task_write_window", API),
+    "enforce_task_write_window": (
+        "services.project_access",
+        "enforce_task_write_window",
+        API,
+    ),
     "enforce_task_write_window_async": (
         "services.project_access",
         "enforce_task_write_window_async",
@@ -182,9 +218,21 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
         "enforce_tasks_read_window_async",
         API,
     ),
-    "get_effective_project_role": ("services.project_access", "get_effective_project_role", API),
-    "get_first_openings_async": ("services.project_access", "get_first_openings_async", API),
-    "get_project_access_tier": ("services.project_access", "get_project_access_tier", API),
+    "get_effective_project_role": (
+        "services.project_access",
+        "get_effective_project_role",
+        API,
+    ),
+    "get_first_openings_async": (
+        "services.project_access",
+        "get_first_openings_async",
+        API,
+    ),
+    "get_project_access_tier": (
+        "services.project_access",
+        "get_project_access_tier",
+        API,
+    ),
     "get_project_access_tier_async": (
         "services.project_access",
         "get_project_access_tier_async",
@@ -195,7 +243,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
         "get_started_project_ids_async",
         API,
     ),
-    "get_student_read_access": ("services.project_access", "get_student_read_access", API),
+    "get_student_read_access": (
+        "services.project_access",
+        "get_student_read_access",
+        API,
+    ),
     "get_upcoming_org_project_ids_async": (
         "services.project_access",
         "get_upcoming_org_project_ids_async",
@@ -203,7 +255,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     ),
     "require_write_tier": ("services.project_access", "require_write_tier", API),
     "tier_allows_writes": ("services.project_access", "tier_allows_writes", API),
-    "user_administers_project": ("services.project_access", "user_administers_project", API),
+    "user_administers_project": (
+        "services.project_access",
+        "user_administers_project",
+        API,
+    ),
     "user_administers_project_async": (
         "services.project_access",
         "user_administers_project_async",
@@ -221,13 +277,21 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     "ProjectAccess": ("routers.projects.deps", "ProjectAccess", API),
     "require_project_access": ("routers.projects.deps", "require_project_access", API),
     "STUDENT_SHARE_KINDS": ("routers.projects.shares", "STUDENT_SHARE_KINDS", API),
-    "select_due_counts_by_project": ("routers.projects.srs", "select_due_counts_by_project", API),
+    "select_due_counts_by_project": (
+        "routers.projects.srs",
+        "select_due_counts_by_project",
+        API,
+    ),
     "resolve_user_org_for_project": (
         "routers.evaluations.helpers",
         "resolve_user_org_for_project",
         API,
     ),
-    "can_manage_organization": ("routers.organizations", "can_manage_organization", API),
+    "can_manage_organization": (
+        "routers.organizations",
+        "can_manage_organization",
+        API,
+    ),
     "add_existing_user": ("routers.invitations", "add_existing_user", API),
     "invite_or_reuse": ("routers.invitations", "invite_or_reuse", API),
     "pending_invitation": ("routers.invitations", "pending_invitation", API),
@@ -247,7 +311,11 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     "is_enabled_for": ("feature_flags.service", "is_enabled_for", BOTH),
     "is_enabled_for_sync": ("feature_flags.service", "is_enabled_for_sync", BOTH),
     "flag_enabled_sync": ("feature_flags.worker", "flag_enabled_sync", BOTH),
-    "feature_disabled_result": ("feature_flags.worker", "feature_disabled_result", BOTH),
+    "feature_disabled_result": (
+        "feature_flags.worker",
+        "feature_disabled_result",
+        BOTH,
+    ),
     "require_feature_flag": ("feature_flags.deps", "require_feature_flag", API),
     "require_extension_active": ("feature_flags.deps", "require_extension_active", API),
     "GATED": ("extension_activation", "GATED", BOTH),
