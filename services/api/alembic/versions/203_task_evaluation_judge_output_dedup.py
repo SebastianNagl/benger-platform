@@ -18,13 +18,20 @@ empty string while the column is NULL or empty), and a key of
 is ``latency_ms``). ``error_type`` stays in the blob, where the missing-only
 retry check reads it. Every other key of ``details`` and of ``call_metadata``
 (temperature, retries, provider, billing ids, reasoning effort) is kept.
+Only rows with a filled call column are read (a heap-only check, so the
+blobs of deterministic metric rows stay untouched); a row whose call
+columns are all NULL could only hold empty copies.
 
 Operational note: the rewrite runs outside the migration transaction
 (``autocommit_block``), like migration 194's fill: 2000 heap blocks of
 ``task_evaluations`` per statement, each its own short transaction, writing
 only rows whose blob changes. Writers are not blocked beyond the row locks
 of the batch in flight. A catch-up pass covers rows written meanwhile by a
-worker of the previous release. The freed space is reused by later writes;
+worker of the previous release. On a copy shaped like production (730k
+task evaluations, 80k judge rows with a 14 KB answer in both places, 490 MB
+of judge metrics) the migration took 83 s and left 120 MB; the migration
+job's limit is 300 s. A run cut short keeps the batches it committed, and
+the next run only reads those rows again. The freed space is reused by later writes;
 returning it to the operating system needs a ``VACUUM FULL``, which is an
 operator step, not part of this migration.
 
@@ -55,81 +62,100 @@ logger = logging.getLogger("alembic.runtime.migration")
 
 FILL_BLOCKS = 2000
 
-# The metrics blob of row ``t`` without the copies of the row's columns. For
-# each metric blob ``e.v`` with a ``details`` object: ``details.raw_output``
-# goes when it equals the column (``d``), then the keys of
-# ``details.call_metadata`` that equal their columns.
-_CLEAN_METRICS = """
-(
-    SELECT jsonb_object_agg(
-        e.k,
-        CASE
-            WHEN jsonb_typeof(e.v) = 'object' AND jsonb_typeof(e.v -> 'details') = 'object'
-            THEN jsonb_set(e.v, '{details}', (
-                SELECT CASE
-                    WHEN jsonb_typeof(d.details -> 'call_metadata') = 'object'
-                    THEN jsonb_set(
-                        d.details,
-                        '{call_metadata}',
-                        (d.details -> 'call_metadata') - ARRAY(
-                            SELECT c.k
-                            FROM (VALUES
-                                ('seed', to_jsonb(t.seed)),
-                                ('finish_reason', to_jsonb(t.finish_reason)),
-                                ('truncated', to_jsonb(t.truncated)),
-                                ('refusal', to_jsonb(t.refusal)),
-                                ('response_time_ms', to_jsonb(t.latency_ms)),
-                                ('input_tokens', to_jsonb(t.input_tokens)),
-                                ('output_tokens', to_jsonb(t.output_tokens))
-                            ) AS c(k, col)
-                            WHERE (d.details -> 'call_metadata') -> c.k
-                                  = COALESCE(c.col, 'null'::jsonb)
-                        )
-                    )
-                    ELSE d.details
-                END
-                FROM (
-                    SELECT CASE
-                        WHEN (e.v -> 'details') ? 'raw_output'
-                         AND (
-                             (e.v -> 'details' -> 'raw_output')
-                                 = COALESCE(to_jsonb(t.raw_output), 'null'::jsonb)
-                             OR ((e.v -> 'details' -> 'raw_output') = '""'::jsonb
-                                 AND COALESCE(t.raw_output, '') = '')
-                         )
-                        THEN (e.v -> 'details') - 'raw_output'
-                        ELSE e.v -> 'details'
-                    END AS details
-                ) AS d
-            ))
-            ELSE e.v
-        END
-    )
-    FROM jsonb_each(t.metrics) AS e(k, v)
-)
+# The metrics blob ``m`` of a row without the copies of the row's columns,
+# NULL when it has none. ``cols`` holds the call columns under their
+# call_metadata names (``response_time_ms`` is ``latency_ms``). For each
+# metric blob with a ``details`` object, ``details.raw_output`` goes when it
+# equals ``raw`` (or is "" while ``raw`` is NULL or empty), then each key of
+# ``details.call_metadata`` that equals its column. A session-local
+# function, so every piece is computed once per row (the same as one SQL
+# expression rebuilt the 10-30 KB details about ten times per row).
+STRIP_FUNCTION = """
+CREATE OR REPLACE FUNCTION pg_temp.task_evaluation_strip_judge_copies(
+    m jsonb, raw text, cols jsonb
+) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $fn$
+DECLARE
+    metric text;
+    blob jsonb;
+    details jsonb;
+    call jsonb;
+    col text;
+    raw_json jsonb := COALESCE(to_jsonb(raw), 'null'::jsonb);
+    result jsonb := '{}'::jsonb;
+    changed boolean := false;
+BEGIN
+    FOR metric, blob IN SELECT * FROM jsonb_each(m) LOOP
+        IF jsonb_typeof(blob) = 'object' AND jsonb_typeof(blob -> 'details') = 'object' THEN
+            details := blob -> 'details';
+            IF details ? 'raw_output' AND (
+                details -> 'raw_output' = raw_json
+                OR (details -> 'raw_output' = '""'::jsonb AND COALESCE(raw, '') = '')
+            ) THEN
+                details := details - 'raw_output';
+                changed := true;
+            END IF;
+            call := details -> 'call_metadata';
+            IF jsonb_typeof(call) = 'object' THEN
+                FOR col IN SELECT jsonb_object_keys(cols) LOOP
+                    IF call ? col AND call -> col = cols -> col THEN
+                        call := call - col;
+                        changed := true;
+                    END IF;
+                END LOOP;
+                details := jsonb_set(details, '{call_metadata}', call);
+            END IF;
+            blob := jsonb_set(blob, '{details}', details);
+        END IF;
+        result := result || jsonb_build_object(metric, blob);
+    END LOOP;
+    IF changed THEN
+        RETURN result;
+    END IF;
+    RETURN NULL;
+END;
+$fn$
 """
 
-# Rows that may carry a copy: some metric blob has details.raw_output or
-# details.call_metadata.
+# Rows that may carry a copy: a call column is filled (checked on the heap
+# tuple alone, so the metrics blob of the many rows of deterministic metrics
+# is never read) and some metric blob has details.raw_output or
+# details.call_metadata. A row with every call column NULL can only hold
+# empty copies and is left as it is.
 _CANDIDATE = (
-    "jsonb_typeof(t.metrics) = 'object' AND jsonb_path_exists(t.metrics, "
+    "(t.raw_output IS NOT NULL OR t.input_tokens IS NOT NULL "
+    "OR t.output_tokens IS NOT NULL OR t.latency_ms IS NOT NULL "
+    "OR t.seed IS NOT NULL OR t.finish_reason IS NOT NULL) "
+    "AND jsonb_typeof(t.metrics) = 'object' AND jsonb_path_exists(t.metrics, "
     "'$.* ? (exists(@.details.raw_output) || exists(@.details.call_metadata))')"
 )
 
+# The cleaned blobs of a batch are computed first (materialized), then only
+# the rows with a copy are written.
 _UPDATE_SELECT = (
     """
-UPDATE task_evaluations te
-SET metrics = s.metrics
-FROM (
-    SELECT t.id, """
-    + _CLEAN_METRICS
-    + """ AS metrics, t.metrics AS old_metrics
+WITH s AS MATERIALIZED (
+    SELECT t.id, pg_temp.task_evaluation_strip_judge_copies(
+        t.metrics,
+        t.raw_output,
+        jsonb_build_object(
+            'seed', t.seed,
+            'finish_reason', t.finish_reason,
+            'truncated', t.truncated,
+            'refusal', t.refusal,
+            'response_time_ms', t.latency_ms,
+            'input_tokens', t.input_tokens,
+            'output_tokens', t.output_tokens
+        )
+    ) AS metrics
     FROM task_evaluations t
     WHERE {where} AND """
     + _CANDIDATE
     + """
-) s
-WHERE te.id = s.id AND s.metrics IS DISTINCT FROM s.old_metrics
+)
+UPDATE task_evaluations te
+SET metrics = s.metrics
+FROM s
+WHERE te.id = s.id AND s.metrics IS NOT NULL
 """
 )
 
@@ -148,6 +174,7 @@ def dedup(bind, blocks: int = FILL_BLOCKS) -> int:
     blocks per statement, then from the rows created or updated since the
     pass began. Returns the number of rows rewritten. On an autocommit
     connection each batch commits on its own."""
+    bind.execute(text(STRIP_FUNCTION))
     since = bind.execute(text("SELECT now() - interval '5 minutes'")).scalar()
     end = int(
         bind.execute(

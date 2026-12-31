@@ -156,7 +156,7 @@ def test_error_type_stays_for_the_retry_check(connection):
             "error": "judge timed out",
         }
     }
-    _insert(connection, "err", blob)
+    _insert(connection, "err", blob, latency_ms=812)
 
     migration().dedup(connection)
 
@@ -164,6 +164,15 @@ def test_error_type_stays_for_the_retry_check(connection):
     # "" with a NULL column, and a NULL token count with a NULL column, are
     # copies; the error type is not.
     assert details == {"call_metadata": {"error_type": "timeout"}}
+
+
+def test_rows_without_any_call_column_are_not_read(connection):
+    # Only empty copies are possible there; the blob is left as it is.
+    blob = _judge_blob("", {"input_tokens": None})
+    _insert(connection, "no_columns", blob)
+
+    assert migration().dedup(connection) == 0
+    assert _metrics(connection, "no_columns") == blob
 
 
 @pytest.mark.parametrize(
@@ -230,6 +239,7 @@ def test_catch_up_covers_rows_written_during_the_pass(connection):
     _insert(connection, "late", _judge_blob(ANSWER, CALL_METADATA), **COLUMNS)
     connection.execute(sa.text("UPDATE task_evaluations SET created_at = now() WHERE id = 'late'"))
 
+    connection.execute(sa.text(mig.STRIP_FUNCTION))
     connection.execute(sa.text(mig.CATCH_UP_SQL), {"since": since})
 
     assert "raw_output" not in _metrics(connection, "late")["llm_judge_rubric"]["details"]
