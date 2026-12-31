@@ -78,8 +78,16 @@ class Settings(BaseSettings):
     def celery_backend(self) -> str:
         return self.celery_result_backend or self.redis_url
 
-    # Schema validation mode (strict|warn|off) — read once on startup
+    # Schema validation mode (strict|lenient|disabled), read by the schema
+    # check (app/core/schema_check.py).
     schema_validation_mode: str = "strict"
+
+    # Startup migrations: each API process runs `alembic upgrade head` (one at
+    # a time, under an advisory lock) and the schema check in its lifespan.
+    # The Helm chart sets RUN_STARTUP_MIGRATIONS=false whenever its migration
+    # Job runs, which does both once per deploy before the new pods start.
+    # Docker Compose and a bare `docker run` keep the default.
+    run_startup_migrations: bool = True
 
     # Application Configuration
     environment: str = "development"

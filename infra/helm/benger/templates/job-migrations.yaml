@@ -45,6 +45,12 @@ spec:
             - /bin/sh
             - -c
             - |
+              # Any failing step fails the Job, and with it the Helm upgrade,
+              # before a pod of the new release starts. The API pods neither
+              # migrate nor check the schema while this Job runs
+              # (RUN_STARTUP_MIGRATIONS=false), so nothing behind it would
+              # catch a failed upgrade.
+              set -e
               echo "Starting database migrations..."
               echo "Current alembic version:"
               alembic current || echo "No current version (fresh database)"
@@ -55,10 +61,21 @@ spec:
               echo "Migration completed. Final version:"
               alembic current
               echo "Migrations finished successfully!"
+              echo ""
+              # Once per deploy instead of once per uvicorn worker. In strict
+              # mode a schema error exits non-zero.
+              echo "Checking the schema against the models..."
+              python -m app.core.schema_check
           workingDir: /app
           env:
             - name: BENGER_APP_VERSION
               value: {{ .Values.api.image.tag | default .Chart.AppVersion | quote }}
+            {{- /* The API's validation mode, so the check here is as strict as the API's own was. */}}
+            {{- range .Values.api.env }}
+            {{- if eq .name "SCHEMA_VALIDATION_MODE" }}
+            - {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- end }}
             - name: DATABASE_URI
               valueFrom:
                 secretKeyRef:
