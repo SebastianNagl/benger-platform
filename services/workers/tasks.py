@@ -219,18 +219,22 @@ def _call_metadata_without_columns(meta):
 
 
 def _judge_response_blob(result: Optional[dict]):
-    """The judge ``result`` as stored under ``metrics["<metric>_response"]``.
+    """The judge ``result`` as stored whole in a row's metrics (under
+    ``<metric>_response`` or ``<metric>_details`` of a single-score judge).
 
     The same rule as :func:`_judge_call_details`: when
     ``_llm_judge_columns_from_result`` of it fills the row's columns, the raw
-    answer and the column-held call keys live only there. The caller's
+    answer and the column-held call keys live only there. The blob keeps its
+    ``_call_metadata`` object, which marks it as a judge result
+    (``judge_output.with_call_columns``, migration 203). The caller's
     ``result`` is not changed.
     """
-    if not _llm_judge_columns_from_result(result):
+    if not isinstance((result or {}).get("_call_metadata"), dict) or not (
+        _llm_judge_columns_from_result(result)
+    ):
         return result
     blob = {k: v for k, v in result.items() if k != "_raw_output"}
-    if "_call_metadata" in blob:
-        blob["_call_metadata"] = _call_metadata_without_columns(blob["_call_metadata"])
+    blob["_call_metadata"] = _call_metadata_without_columns(blob["_call_metadata"])
     return blob
 
 

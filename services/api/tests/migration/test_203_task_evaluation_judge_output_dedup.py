@@ -313,8 +313,42 @@ def test_single_score_values_that_differ_from_their_column_are_kept(
     assert response["_call_metadata"] == original["_call_metadata"]
 
 
-def test_underscore_keys_outside_a_response_answer_are_kept(connection):
-    blob = {"other": {"_raw_output": ANSWER, "_call_metadata": dict(CALL_METADATA)}}
+def _details_blob(raw_output, call_metadata):
+    """An immediate single-score judge row: the answer under ``<metric>_details``."""
+    return {
+        "llm_judge_correctness": 1.0,
+        "llm_judge_correctness_details": {
+            "score": 5,
+            "_raw_output": raw_output,
+            "_call_metadata": call_metadata,
+        },
+        "raw_score": 1.0,
+    }
+
+
+def test_an_answer_stored_under_any_key_loses_the_copies(connection):
+    _insert(connection, "details", _details_blob(ANSWER, CALL_METADATA), **COLUMNS)
+    _insert(
+        connection,
+        "details differ",
+        _details_blob("something else", {"response_time_ms": 1234.6, "seed": 8}),
+        **{**COLUMNS, "latency_ms": 1235},
+    )
+
+    assert migration().dedup(connection) == 1
+
+    assert _metrics(connection, "details")["llm_judge_correctness_details"] == {
+        "score": 5,
+        "_call_metadata": EXTRA_CALL_KEYS,
+    }
+    assert _metrics(connection, "details differ") == _details_blob(
+        "something else", {"response_time_ms": 1234.6, "seed": 8}
+    )
+
+
+def test_a_raw_answer_without_call_metadata_is_kept(connection):
+    # Not a judge answer the writers strip: nothing marks it as one.
+    blob = {"other": {"_raw_output": ANSWER}}
     _insert(connection, "other", blob, **COLUMNS)
 
     assert migration().dedup(connection) == 0

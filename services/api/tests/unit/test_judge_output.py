@@ -102,6 +102,15 @@ class TestWithCallColumns:
             "call_metadata": {**self.FULL_CALL, "error_type": None},
         }
 
+    def test_immediate_single_score_details_get_their_raw_text_and_call_back(self):
+        metrics = {"m": 1.0, "m_details": {"score": 5, "_call_metadata": {"error_type": None}}}
+        shown = with_call_columns(metrics, self.row(**self.COLUMNS))
+        assert shown["m_details"] == {
+            "score": 5,
+            "_raw_output": '{"score": 4}',
+            "_call_metadata": {**self.FULL_CALL, "error_type": None},
+        }
+
     def test_values_still_in_the_blob_win(self):
         metrics = {"m_response": {"_raw_output": "older text", "_call_metadata": {"seed": 1}}}
         shown = with_call_columns(metrics, self.row(**self.COLUMNS))

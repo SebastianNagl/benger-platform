@@ -6,8 +6,9 @@ own columns (``task_evaluations.raw_output``, ``seed``, ``finish_reason``,
 ``output_tokens``; migration 040). The row builders also copied them into
 the metrics blob, as ``<metric>.details.raw_output`` and under
 ``<metric>.details.call_metadata`` (multi-dimension judges), or as
-``_raw_output`` and ``_call_metadata`` of the judge answer stored under
-``<metric>_response`` (single-score judges). Nearly every judge row therefore
+``_raw_output`` and ``_call_metadata`` of the judge answer a single-score
+judge stores whole (under ``<metric>_response`` or ``<metric>_details``,
+recognised by its ``_call_metadata`` object). Nearly every judge row therefore
 held the 10-30 KB answer twice, and every reader of ``metrics`` that only
 wanted a score de-TOASTed it. The workers no longer write the copies
 (``tasks._judge_call_details``, ``tasks._judge_response_blob``); this
@@ -72,8 +73,9 @@ FILL_BLOCKS = 2000
 # metric blob with a ``details`` object, ``details.raw_output`` goes when it
 # equals ``raw`` (or is "" while ``raw`` is NULL or empty), then each key of
 # ``details.call_metadata`` that equals its column; the same for
-# ``_raw_output`` and ``_call_metadata`` of each ``<metric>_response``
-# object. A session-local
+# ``_raw_output`` and ``_call_metadata`` of each metric blob that is a
+# judge answer stored whole (one with a ``_call_metadata`` object, whatever
+# its key). A session-local
 # function, so every piece is computed once per row (the same as one SQL
 # expression rebuilt the 10-30 KB details about ten times per row).
 STRIP_FUNCTION = """
@@ -91,7 +93,7 @@ DECLARE
     changed boolean := false;
 BEGIN
     FOR metric, blob IN SELECT * FROM jsonb_each(m) LOOP
-        IF jsonb_typeof(blob) = 'object' AND right(metric, 9) = '_response' THEN
+        IF jsonb_typeof(blob) = 'object' AND jsonb_typeof(blob -> '_call_metadata') = 'object' THEN
             IF blob ? '_raw_output' AND (
                 blob -> '_raw_output' = raw_json
                 OR (blob -> '_raw_output' = '""'::jsonb AND COALESCE(raw, '') = '')
@@ -100,15 +102,13 @@ BEGIN
                 changed := true;
             END IF;
             call := blob -> '_call_metadata';
-            IF jsonb_typeof(call) = 'object' THEN
-                FOR col IN SELECT jsonb_object_keys(cols) LOOP
-                    IF call ? col AND call -> col = cols -> col THEN
-                        call := call - col;
-                        changed := true;
-                    END IF;
-                END LOOP;
-                blob := jsonb_set(blob, '{_call_metadata}', call);
-            END IF;
+            FOR col IN SELECT jsonb_object_keys(cols) LOOP
+                IF call ? col AND call -> col = cols -> col THEN
+                    call := call - col;
+                    changed := true;
+                END IF;
+            END LOOP;
+            blob := jsonb_set(blob, '{_call_metadata}', call);
         ELSIF jsonb_typeof(blob) = 'object' AND jsonb_typeof(blob -> 'details') = 'object' THEN
             details := blob -> 'details';
             IF details ? 'raw_output' AND (

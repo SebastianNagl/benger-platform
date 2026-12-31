@@ -123,8 +123,9 @@ def with_call_columns(metrics: Any, row: Any) -> Any:
     """``metrics`` of the judge row ``row`` with the raw answer and the call
     metadata its columns hold put back where the blob used to repeat them:
     ``<metric>.details.raw_output`` / ``.call_metadata`` beside a
-    ``call_metadata``, and ``_raw_output`` / ``_call_metadata`` of each
-    ``<metric>_response`` answer. A value still in the blob wins. Rows with
+    ``call_metadata``, and ``_raw_output`` / ``_call_metadata`` of each judge
+    answer stored whole (a blob with a ``_call_metadata`` object, under
+    ``<metric>_response`` or ``<metric>_details``). A value still in the blob wins. Rows with
     no call column filled, and anything but a dict, are returned unchanged."""
     columns = {key: getattr(row, col, None) for key, col in CALL_METADATA_COLUMNS.items()}
     raw = getattr(row, "raw_output", None)
@@ -147,7 +148,7 @@ def with_call_columns(metrics: Any, row: Any) -> Any:
     for key, blob in metrics.items():
         if not isinstance(blob, dict):
             out[key] = blob
-        elif str(key).endswith("_response"):
+        elif isinstance(blob.get("_call_metadata"), dict):
             out[key] = restore(blob, "_raw_output", "_call_metadata")
         elif isinstance(blob.get("details"), dict) and "call_metadata" in blob["details"]:
             out[key] = {**blob, "details": restore(blob["details"], "raw_output", "call_metadata")}

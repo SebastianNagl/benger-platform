@@ -383,7 +383,7 @@ def _evaluate_llm_judge_single_impl(
         metrics=held_on_submit(
             {
                 metric_type: float(score),
-                f"{metric_type}_details": raw,
+                f"{metric_type}_details": tasks._judge_response_blob(raw),
                 "raw_score": float(score),
             },
             submit_config,
