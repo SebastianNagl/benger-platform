@@ -250,6 +250,34 @@ jobs:
       - name: Check workers-base tag lockstep
         run: python services/api/scripts/check_workers_base_tag.py
 
+  # The backup CronJob end to end (infra/helm/benger/test_backup_job.py):
+  # builds infra/backup-image and runs every container of the rendered job
+  # with Docker against PostgreSQL and two MinIO servers (source and
+  # offsite), then decrypts and checks what it wrote. Plus the chart's
+  # template assertions for the job.
+  backup-job:
+    name: Backup Job
+    needs: [release-tree]
+    if: ${{ !cancelled() && needs.release-tree.outputs.reuse != 'true' }}
+    runs-on: ubuntu-latest
+    # About 2 minutes, most of it image pulls (December 2026).
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Build the backup image
+        run: docker build -t benger-backup:ci infra/backup-image
+
+      - name: Test the backup job
+        run: |
+          pip install pyyaml
+          python3 infra/helm/benger/test_backup_job.py --image benger-backup:ci
+
   # Dockerized pytest suites. Smoke: the tests in each service's
   # tests/smoke_manifest.txt (make test-smoke-api / test-smoke-workers), which
   # cover app boot, migrations to head on real Postgres, login and org scope,
@@ -417,14 +445,15 @@ jobs:
   # passes CI.
   notify-extended:
     name: Trigger downstream rebuild
-    needs: [release-tree, frontend-lint, frontend-tests, python-checks, python-tests]
+    needs: [release-tree, frontend-lint, frontend-tests, python-checks, python-tests, backup-job]
     # After the gate passed here, or at once when the release PR's run passed
     # on this tree (release-tree).
     if: >-
       !cancelled() && github.event_name == 'push'
       && (needs.release-tree.outputs.reuse == 'true'
           || (needs.frontend-lint.result == 'success' && needs.frontend-tests.result == 'success'
-              && needs.python-checks.result == 'success' && needs.python-tests.result == 'success'))
+              && needs.python-checks.result == 'success' && needs.python-tests.result == 'success'
+              && needs.backup-job.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -17,7 +17,7 @@ policy only opens a hole.
 
 No egress policies on purpose: outbound traffic (LLM providers, mail, the
 public ingress hairpin the LTI test appliances use to reach the API, the
-Alpine mirror the backup job installs age from) stays open.
+backup job's offsite bucket) stays open.
 
 Ports are CONTAINER ports: NetworkPolicy matches the destination pod after the
 Service translated the port. Named ports are resolved on the selected pod.
