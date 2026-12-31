@@ -6,8 +6,10 @@ Every task evaluation row carried its own copy of the reference solution
 prompt was built from (``generations.case_data``): the same Musterlösung
 once per metric, judge, run and model, about 5.5 GB of a 10 GB production
 database. This revision adds the content-addressed store; migration 210
-moves the existing values into it and migration 211 indexes the references
-(services/shared/content_blobs.py).
+installs the triggers that move inline values a writer still sends and the
+partial indexes of the rows still holding one, the background beat task
+``tasks.move_inline_content_texts`` moves the existing values later, and
+migration 211 indexes the references (services/shared/content_blobs.py).
 
 * ``content_blobs (sha256, body, created_at)``: one row per distinct text,
   keyed by the SHA-256 (hex) of its UTF-8 bytes. A check constraint ties the
@@ -15,8 +17,8 @@ moves the existing values into it and migration 211 indexes the references
   never change: the exact run-time text of a row stays provable.
 * ``task_evaluations.ground_truth_sha256`` and ``prediction_sha256``,
   ``generations.case_data_sha256``: the references, foreign keys to the
-  store (added NOT VALID, validated by migration 211 once filled; new writes
-  are checked from now on).
+  store (added NOT VALID; migration 211 validates them over the rows moved
+  by then, and new writes are checked from this revision on).
 * The inline columns lose NOT NULL: a row with a reference has none. They
   stay until a later cleanup migration drops them, and readers fall back to
   them while a row has no reference yet.
