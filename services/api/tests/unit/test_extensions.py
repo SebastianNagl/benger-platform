@@ -352,7 +352,10 @@ class TestExtensionLoader:
         # can_administer response field and min_role="admin".
         # 2.138 adds the grade push claim lease and send-attempt columns
         # (lti_grade_syncs.claimed_at, attempt_at, attempt_hash).
-        assert CORE_API_VERSION == "2.138"
+        # 2.139 reads the caller through the session the route uses
+        # (require_user_sync / get_current_user_sync, auth_dependency) and
+        # adds the async route guard (app.core.async_route_guard).
+        assert CORE_API_VERSION == "2.139"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

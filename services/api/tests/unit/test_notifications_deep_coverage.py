@@ -242,10 +242,9 @@ class TestEmailTestEndpoint:
 
         mock_es.is_available.return_value = False
         user = _mock_user()
-        db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 503
 
     @pytest.mark.asyncio
@@ -257,9 +256,8 @@ class TestEmailTestEndpoint:
         mock_es.is_available.return_value = True
         mock_es.send_test_email = AsyncMock(return_value=True)
         user = _mock_user()
-        db = _mock_db()
 
-        result = await send_test_email(current_user=user, db=db)
+        result = await send_test_email(current_user=user)
         assert "sent successfully" in result["message"]
 
     @pytest.mark.asyncio
@@ -271,10 +269,9 @@ class TestEmailTestEndpoint:
         mock_es.is_available.return_value = True
         mock_es.send_test_email = AsyncMock(return_value=False)
         user = _mock_user()
-        db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 500
 
     @pytest.mark.asyncio
@@ -286,10 +283,9 @@ class TestEmailTestEndpoint:
         mock_es.is_available.return_value = True
         mock_es.send_test_email = AsyncMock(side_effect=Exception("SMTP error"))
         user = _mock_user()
-        db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 500
 
     @pytest.mark.asyncio
@@ -298,10 +294,9 @@ class TestEmailTestEndpoint:
         from routers.notifications import send_test_email
 
         user = _mock_user()
-        db = _mock_db()
 
         with pytest.raises(HTTPException) as exc_info:
-            await send_test_email(current_user=user, db=db)
+            await send_test_email(current_user=user)
         assert exc_info.value.status_code == 503
 
 

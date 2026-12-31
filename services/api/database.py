@@ -5,6 +5,7 @@ Database configuration and session management
 import asyncio
 import logging
 import os
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import AsyncGenerator, Dict, Generator
 
@@ -355,9 +356,10 @@ async def release_db_sessions(*sessions: "Session | AsyncSession | None") -> Non
 
     Call this before awaiting anything slow that is not the database (provider
     API calls, S3 requests, a long-lived stream), so no backend sits idle in a
-    transaction long enough for Postgres to kill it. Pass the request's sync
-    session too (``Depends(get_db)`` is cached per request, so it is the same
-    session ``require_user`` used).
+    transaction long enough for Postgres to kill it. Pass every session the
+    route took (both dependencies are cached per request; ``require_user``
+    reads the caller through the one the route uses, see
+    ``auth_module.dependencies.request_db_lane``).
 
     The sessions stay usable; the next query opens a fresh transaction.
     Closing expunges loaded ORM objects: their loaded attributes remain
@@ -370,6 +372,46 @@ async def release_db_sessions(*sessions: "Session | AsyncSession | None") -> Non
             await aclose_session_safely(db)
         else:
             close_session_safely(db)
+
+
+async def run_sync_on_session(db: AsyncSession, fn, *args, **kwargs):
+    """Run the sync service ``fn(session, *args, **kwargs)`` on the request's
+    ``AsyncSession``.
+
+    ``AsyncSession.run_sync`` hands ``fn`` the session's sync facade on the
+    same asyncpg connection, so an async request calls a sync-only service
+    without a worker thread, a ``SessionLocal()`` and a second connection
+    from the sync pool. ``fn`` may commit; the caller's own changes should be
+    committed first. When ``fn`` raises, the session is rolled back before
+    the exception propagates, so a caller that swallows a best-effort failure
+    can keep using ``db``.
+    """
+    try:
+        return await db.run_sync(fn, *args, **kwargs)
+    except Exception:
+        await db.rollback()
+        raise
+
+
+@contextmanager
+def keep_loaded_on_commit(db: Session):
+    """Suspend ``expire_on_commit`` on ``db`` while the block runs, so a
+    commit inside it keeps the attributes already loaded: reading them
+    afterwards needs no refresh SELECT, so no new transaction is opened."""
+    previous = db.expire_on_commit
+    db.expire_on_commit = False
+    try:
+        yield db
+    finally:
+        db.expire_on_commit = previous
+
+
+def commit_keeping_loaded(db: Session) -> None:
+    """Commit ``db`` without expiring its loaded objects
+    (:func:`keep_loaded_on_commit`); for a worker thread ahead of a slow
+    non-database call."""
+    with keep_loaded_on_commit(db):
+        db.commit()
 
 
 def get_db() -> Generator[Session, None, None]:

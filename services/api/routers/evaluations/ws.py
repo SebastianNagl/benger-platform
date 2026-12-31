@@ -26,17 +26,17 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from auth_module import WebSocketAuthError, verify_token_for_websocket
-from auth_module.user_service import get_user_by_id
 from database import get_db
 from models import EvaluationRun as DBEvaluationRun
 from models import TaskEvaluation
 from project_models import Task
 from redis_cache import get_redis_client
-from services.project_access import check_project_accessible
+from services.project_access import websocket_may_watch_project
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,9 @@ def _snapshot_project_progress(project_id: str) -> tuple[int, int]:
     """Open a short-lived DB session, return (row_count, active_runs).
 
     Used by both the idle-close check (primary path) and the polling
-    fallback. The session never spans an `await` — opens, reads, closes.
+    fallback, always in a worker thread (``run_in_threadpool``) so the sync
+    queries never block the event loop. The session never spans an `await`
+    — opens, reads, closes.
     """
     db = next(get_db())
     try:
@@ -138,7 +140,9 @@ async def _run_pubsub_primary(
             if msg is None or msg.get("type") != "message":
                 # No real message in this poll. Check idle-close window.
                 if loop.time() - last_msg_at >= _IDLE_CLOSE_SECONDS:
-                    _, active_runs = _snapshot_project_progress(project_id)
+                    _, active_runs = await run_in_threadpool(
+                        _snapshot_project_progress, project_id
+                    )
                     if active_runs == 0:
                         await websocket.send_json({
                             "type": "idle",
@@ -184,7 +188,7 @@ async def _run_polling_fallback(websocket: WebSocket, project_id: str) -> None:
     max_idle = _IDLE_CLOSE_SECONDS // _FALLBACK_POLL_SECONDS
 
     while True:
-        row_count, active_runs = _snapshot_project_progress(project_id)
+        row_count, active_runs = await run_in_threadpool(_snapshot_project_progress, project_id)
         if row_count != last_row_count or active_runs != last_active_runs:
             await websocket.send_json({
                 "type": "tick",
@@ -234,20 +238,11 @@ async def evaluation_progress_websocket(
         await websocket.close(code=4401)
         return
 
-    user_id = payload.get("user_id")
-    try:
-        user = get_user_by_id(db, user_id) if user_id else None
-        # A deactivated (e.g. anonymized) account keeps no live channel,
-        # even while its access token has not expired yet.
-        if (
-            not user
-            or getattr(user, "is_active", True) is False
-            or not check_project_accessible(db, user, project_id)
-        ):
-            await websocket.close(code=4403)
-            return
-    finally:
-        db.close()
+    if not await run_in_threadpool(
+        websocket_may_watch_project, db, payload.get("user_id"), project_id
+    ):
+        await websocket.close(code=4403)
+        return
 
     await websocket.accept()
     await websocket.send_json({

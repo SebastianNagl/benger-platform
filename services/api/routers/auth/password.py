@@ -3,10 +3,10 @@ import asyncio
 
 from account_activation import mask_email
 from fastapi import Request
-from sqlalchemy import func
 
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 from auth_module.service import forbid_service_account
+from auth_module.user_service import get_user_by_email
 from services import auth_rate_limit
 
 @router.post("/change-password")
@@ -56,10 +56,9 @@ async def request_password_reset(
     """
     from auth_module.password_reset import password_reset_service
     from mailer.branding import resolve_email_brand
-    from models import User as DBUser
 
     # This handler stays async (it awaits the mail coroutine): the blocking
-    # limiter calls run in a worker thread.
+    # limiter calls and the user lookup run in a worker thread.
     await asyncio.to_thread(
         auth_rate_limit.enforce_ip_limit, request, auth_rate_limit.PASSWORD_RESET_MAIL
     )
@@ -73,11 +72,7 @@ async def request_password_reset(
 
     # Case-insensitive: signup stores the address lowercased, but people
     # type it as they like (T.Name@...), and a miss here is silent.
-    user = (
-        db.query(DBUser)
-        .filter(func.lower(DBUser.email) == reset_request.email.strip().lower())
-        .first()
-    )
+    user = await asyncio.to_thread(get_user_by_email, db, reset_request.email)
 
     # Always return success to prevent email enumeration
     if not user:
@@ -93,6 +88,7 @@ async def request_password_reset(
         # configured FRONTEND_URL for BenGER hosts, preserving old behavior.
         host = request.headers.get("x-forwarded-host") or request.headers.get("host")
         brand = resolve_email_brand(host)
+        # sync-db-ok: writes the token via asyncio.to_thread
         success = await password_reset_service.send_password_reset_email(
             db=db, user=user, base_url=brand.frontend_url, language=reset_request.language
         )

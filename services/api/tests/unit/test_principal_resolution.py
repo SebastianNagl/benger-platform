@@ -143,7 +143,7 @@ def test_superadmin_key_never_carries_superadmin(client, test_db, world):
     assert r.status_code == 200 and r.json()["kind"] == "session"
 
 
-def test_require_superadmin_rejects_key_principal_directly():
+async def test_require_superadmin_rejects_key_principal_directly():
     from auth_module.models import User
     from datetime import datetime, timezone
 
@@ -154,10 +154,10 @@ def test_require_superadmin_rejects_key_principal_directly():
     request = Mock()
     request.state.principal = Principal(kind="api_key", user_id="u")
     with pytest.raises(Exception) as ei:
-        require_superadmin(user, request)
+        await require_superadmin(user, request)
     assert ei.value.status_code == 403
     request.state.principal = Principal(kind="session", user_id="u")
-    assert require_superadmin(user, request) is user
+    assert await require_superadmin(user, request) is user
 
 
 def test_service_account_jwt_is_refused(client, test_db, world):

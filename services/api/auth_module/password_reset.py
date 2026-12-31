@@ -2,6 +2,7 @@
 Password reset service for handling password reset requests and token validation
 """
 
+import asyncio
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from account_activation import verify_email_by_link
 from auth_module.user_service import get_password_hash
+from database import keep_loaded_on_commit
 from models import User
 
 
@@ -177,7 +179,14 @@ class PasswordResetService:
 
         from email_service import EmailService
 
-        token = self.create_password_reset_token(db, user)
+        # ``db`` is a sync session: write the token in a worker thread,
+        # keeping ``user`` loaded, so nothing is reloaded on the event loop
+        # and no transaction stays open across the mail provider call.
+        def _write_token() -> str:
+            with keep_loaded_on_commit(db):
+                return self.create_password_reset_token(db, user)
+
+        token = await asyncio.to_thread(_write_token)
 
         frontend_url = base_url or os.getenv("FRONTEND_URL", "")
         reset_link = f"{frontend_url}/reset-password/{token}"

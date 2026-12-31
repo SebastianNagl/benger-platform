@@ -9,6 +9,7 @@ every list and count and refused by the share, access-key and visibility
 routes while its creator still opens it.
 """
 
+import threading
 import uuid
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -310,6 +311,8 @@ async def test_finish_applies_visibility_and_attachments_in_one_step(
     w = await _org_world(db)
     c = async_test_client
     calls = []
+    notify_threads = []
+    loop_thread = threading.get_ident()
     with _as_user(w["teacher"]):
         draft = await _create(
             c, target_organization_id=w["org"].id, target_group_id=w["group"].id
@@ -324,8 +327,10 @@ async def test_finish_applies_visibility_and_attachments_in_one_step(
         }
 
         def _notify(**kwargs):
-            # Runs after the commit: the project is already finished.
+            # Runs after the commit: the project is already finished. It does
+            # Redis and broker I/O, so it runs in a worker thread.
             calls.append(kwargs)
+            notify_threads.append(threading.get_ident())
 
         with patch("routers.projects.crud._notify_project_created_sync", side_effect=_notify):
             r = await c.post(f"/api/projects/{pid}/wizard-draft/finish", json=body)
@@ -336,6 +341,7 @@ async def test_finish_applies_visibility_and_attachments_in_one_step(
         assert project["organizations"][0]["group_id"] == w["group"].id
         assert calls and calls[0]["organization_id"] == w["org"].id
         assert calls[0]["project_id"] == pid
+        assert notify_threads and loop_thread not in notify_threads
 
         # A second click (same wizard session) returns the project.
         again = await c.post(f"/api/projects/{pid}/wizard-draft/finish", json=body)

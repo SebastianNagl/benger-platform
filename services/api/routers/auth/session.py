@@ -228,175 +228,192 @@ def issue_access_token(
     }
 
 
-@router.post("/signup", response_model=User)
-async def signup(user_data: UserCreate, request: Request, db: Session = Depends(get_db)):
-    """Public signup endpoint - new users default to annotator role"""
+def _create_signup_account(db: Session, user_data: UserCreate, request: Request):
+    """The sync part of :func:`signup`: check the invitation or invite link,
+    create the account, accept the invitation and run the signup extension
+    hooks. Returns ``(user, invitation)``. Runs in a worker thread: every
+    step here is psycopg2 I/O on the sync session.
+    """
     from models import Invitation
 
+    logger.info(f"Signup attempt for email: {mask_email(user_data.email)}")
+
+    # Check if this is an invitation-based signup
+    invitation_token = getattr(user_data, 'invitation_token', None)
+    invitation = None
+
+    if invitation_token:
+        invitation = (
+            db.query(Invitation)
+            .filter(
+                Invitation.token == invitation_token,
+                func.lower(Invitation.email) == user_data.email.strip().lower(),
+                Invitation.accepted == False,  # noqa: E712
+            )
+            .first()
+        )
+
+        if not invitation:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid invitation token",
+            )
+
+        if invitation.expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invitation has expired",
+            )
+
+        logger.info(f"Invitation-based signup for invitation {invitation.id}")
+
+    # Sign-up through an invite link: refuse an unusable link before the
+    # account exists. The memberships follow on the email confirmation
+    # (services/invite_link_service.complete_pending); an email
+    # invitation, when both are given, wins.
+    invite_link_token = None if invitation else getattr(user_data, 'invite_link_token', None)
+    if invite_link_token:
+        from services import invite_link_service
+
+        auth_rate_limit.enforce_account_limit(
+            request,
+            invite_link_service.rate_limit_key(invite_link_token),
+            auth_rate_limit.INVITE_LINK_JOIN,
+            auth_rate_limit.INVITE_LINK_TOKEN_JOIN_LIMIT,
+        )
+        link_reason = invite_link_service.unusable_reason(
+            db, invite_link_service.find_link(db, invite_link_token)
+        )
+        if link_reason is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "invite_link_unavailable", "reason": link_reason},
+            )
+
+    # Extension hook: extended edition gates signup on research-data consent.
+    # No-op when extended is not loaded.
+    from extensions import validate_signup as _validate_signup_ext
+    _validate_signup_ext(db, user_data)
+
+    # Create user with password
+    user = create_user(
+        db=db,
+        username=user_data.username,
+        email=user_data.email,
+        name=user_data.name,
+        password=user_data.password,
+        is_superadmin=False,
+        legal_expertise_level=getattr(user_data, 'legal_expertise_level', None),
+        german_proficiency=getattr(user_data, 'german_proficiency', None),
+        degree_program_type=getattr(user_data, 'degree_program_type', None),
+        current_semester=getattr(user_data, 'current_semester', None),
+        legal_specializations=getattr(user_data, 'legal_specializations', None),
+        gender=getattr(user_data, 'gender', None),
+        age=getattr(user_data, 'age', None),
+        job=getattr(user_data, 'job', None),
+        years_of_experience=getattr(user_data, 'years_of_experience', None),
+        subjective_competence_civil=getattr(user_data, 'subjective_competence_civil', None),
+        subjective_competence_public=getattr(user_data, 'subjective_competence_public', None),
+        subjective_competence_criminal=getattr(user_data, 'subjective_competence_criminal', None),
+        grade_zwischenpruefung=getattr(user_data, 'grade_zwischenpruefung', None),
+        grade_vorgeruecktenubung=getattr(user_data, 'grade_vorgeruecktenubung', None),
+        grade_first_staatsexamen=getattr(user_data, 'grade_first_staatsexamen', None),
+        grade_second_staatsexamen=getattr(user_data, 'grade_second_staatsexamen', None),
+        ati_s_scores=getattr(user_data, 'ati_s_scores', None),
+        ptt_a_scores=getattr(user_data, 'ptt_a_scores', None),
+        ki_experience_scores=getattr(user_data, 'ki_experience_scores', None),
+        research_data_consent_accepted=getattr(user_data, 'research_data_consent_accepted', None),
+    )
+    logger.info(f"User created successfully: {user.id}")
+
+    # If this was an invitation signup, accept the invitation and add to organization
+    if invitation:
+        from uuid import uuid4
+
+        from models import OrganizationMembership
+
+        membership = OrganizationMembership(
+            id=str(uuid4()),
+            user_id=user.id,
+            organization_id=invitation.organization_id,
+            role=invitation.role,
+            is_active=True,
+        )
+
+        invitation.accepted = True
+        invitation.accepted_at = datetime.now(timezone.utc)
+        invitation.pending_user_id = user.id
+
+        db.add(membership)
+
+        # Group-scoped invitation: the new user also joins the group with
+        # the invitation's group role (same helper as the accept endpoint
+        # and email verification - without this, an email
+        # invite into a group would land a NEW registrant in the org but
+        # outside the group, hiding every group-scoped project).
+        from org_groups import ensure_invitation_group_membership
+
+        ensure_invitation_group_membership(db, invitation, user.id)
+
+        db.commit()
+
+        from extensions import after_invitation_accepted
+
+        after_invitation_accepted(db, invitation, user.id)
+
+        # Mark user as email verified since they came from invitation
+        user.email_verified = True
+        user.profile_completed = True
+        db.commit()
+
+        logger.info(f"User {user.id} added to organization via invitation")
+
+    if invite_link_token:
+        # Take the place on the locked link now (checked again: another
+        # sign-up may have used the last place meanwhile). The account
+        # stays either way; without a place it simply joins nothing.
+        from services import invite_link_service
+
+        link = invite_link_service.find_link(db, invite_link_token, lock=True)
+        if invite_link_service.unusable_reason(db, link) is None:
+            invite_link_service.reserve_for_signup(db, link, user.id)
+        else:
+            db.rollback()
+            logger.info(f"Invite link no longer usable at sign-up of user {user.id}")
+
+    # Extension hook: onboard a student who signed up via a student-locked
+    # host (vertretbar.net) — sets preferred_ui_mode + Vertretbar membership.
+    # The request origin is derived server-side (not a spoofable body field).
+    # No-op when extended is not loaded. Never let a hook failure break signup.
+    try:
+        from extensions import after_user_signup as _after_user_signup_ext
+
+        signup_context = {
+            "host": request.headers.get("x-forwarded-host")
+            or request.headers.get("host"),
+            "origin": request.headers.get("origin") or request.headers.get("referer"),
+        }
+        _after_user_signup_ext(db, user, signup_context)
+    except Exception as e:
+        logger.error(f"after_user_signup hook failed (non-fatal): {e}", exc_info=True)
+
+    db.refresh(user)
+    return user, invitation
+
+
+@router.post("/signup", response_model=User)
+async def signup(user_data: UserCreate, request: Request, db: Session = Depends(get_db)):
+    """Public signup endpoint - new users default to annotator role
+
+    The account is created in a worker thread (:func:`_create_signup_account`,
+    sync session); only the verification mail is awaited on the event loop.
+    """
     await asyncio.to_thread(auth_rate_limit.enforce_ip_limit, request, auth_rate_limit.SIGNUP)
 
     try:
-        logger.info(f"Signup attempt for email: {mask_email(user_data.email)}")
-
-        # Check if this is an invitation-based signup
-        invitation_token = getattr(user_data, 'invitation_token', None)
-        invitation = None
-
-        if invitation_token:
-            invitation = (
-                db.query(Invitation)
-                .filter(
-                    Invitation.token == invitation_token,
-                    func.lower(Invitation.email) == user_data.email.strip().lower(),
-                    Invitation.accepted == False,  # noqa: E712
-                )
-                .first()
-            )
-
-            if not invitation:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Invalid invitation token",
-                )
-
-            if invitation.expires_at <= datetime.now(timezone.utc):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Invitation has expired",
-                )
-
-            logger.info(f"Invitation-based signup for invitation {invitation.id}")
-
-        # Sign-up through an invite link: refuse an unusable link before the
-        # account exists. The memberships follow on the email confirmation
-        # (services/invite_link_service.complete_pending); an email
-        # invitation, when both are given, wins.
-        invite_link_token = None if invitation else getattr(user_data, 'invite_link_token', None)
-        if invite_link_token:
-            from services import invite_link_service
-
-            await asyncio.to_thread(
-                auth_rate_limit.enforce_account_limit,
-                request,
-                invite_link_service.rate_limit_key(invite_link_token),
-                auth_rate_limit.INVITE_LINK_JOIN,
-                auth_rate_limit.INVITE_LINK_TOKEN_JOIN_LIMIT,
-            )
-            link_reason = invite_link_service.unusable_reason(
-                db, invite_link_service.find_link(db, invite_link_token)
-            )
-            if link_reason is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail={"code": "invite_link_unavailable", "reason": link_reason},
-                )
-
-        # Extension hook: extended edition gates signup on research-data consent.
-        # No-op when extended is not loaded.
-        from extensions import validate_signup as _validate_signup_ext
-        _validate_signup_ext(db, user_data)
-
-        # Create user with password
-        user = create_user(
-            db=db,
-            username=user_data.username,
-            email=user_data.email,
-            name=user_data.name,
-            password=user_data.password,
-            is_superadmin=False,
-            legal_expertise_level=getattr(user_data, 'legal_expertise_level', None),
-            german_proficiency=getattr(user_data, 'german_proficiency', None),
-            degree_program_type=getattr(user_data, 'degree_program_type', None),
-            current_semester=getattr(user_data, 'current_semester', None),
-            legal_specializations=getattr(user_data, 'legal_specializations', None),
-            gender=getattr(user_data, 'gender', None),
-            age=getattr(user_data, 'age', None),
-            job=getattr(user_data, 'job', None),
-            years_of_experience=getattr(user_data, 'years_of_experience', None),
-            subjective_competence_civil=getattr(user_data, 'subjective_competence_civil', None),
-            subjective_competence_public=getattr(user_data, 'subjective_competence_public', None),
-            subjective_competence_criminal=getattr(user_data, 'subjective_competence_criminal', None),
-            grade_zwischenpruefung=getattr(user_data, 'grade_zwischenpruefung', None),
-            grade_vorgeruecktenubung=getattr(user_data, 'grade_vorgeruecktenubung', None),
-            grade_first_staatsexamen=getattr(user_data, 'grade_first_staatsexamen', None),
-            grade_second_staatsexamen=getattr(user_data, 'grade_second_staatsexamen', None),
-            ati_s_scores=getattr(user_data, 'ati_s_scores', None),
-            ptt_a_scores=getattr(user_data, 'ptt_a_scores', None),
-            ki_experience_scores=getattr(user_data, 'ki_experience_scores', None),
-            research_data_consent_accepted=getattr(user_data, 'research_data_consent_accepted', None),
+        user, invitation = await asyncio.to_thread(
+            _create_signup_account, db, user_data, request
         )
-        logger.info(f"User created successfully: {user.id}")
-
-        # If this was an invitation signup, accept the invitation and add to organization
-        if invitation:
-            from uuid import uuid4
-
-            from models import OrganizationMembership
-
-            membership = OrganizationMembership(
-                id=str(uuid4()),
-                user_id=user.id,
-                organization_id=invitation.organization_id,
-                role=invitation.role,
-                is_active=True,
-            )
-
-            invitation.accepted = True
-            invitation.accepted_at = datetime.now(timezone.utc)
-            invitation.pending_user_id = user.id
-
-            db.add(membership)
-
-            # Group-scoped invitation: the new user also joins the group with
-            # the invitation's group role (same helper as the accept endpoint
-            # and email verification - without this, an email
-            # invite into a group would land a NEW registrant in the org but
-            # outside the group, hiding every group-scoped project).
-            from org_groups import ensure_invitation_group_membership
-
-            ensure_invitation_group_membership(db, invitation, user.id)
-
-            db.commit()
-
-            from extensions import after_invitation_accepted
-
-            after_invitation_accepted(db, invitation, user.id)
-
-            # Mark user as email verified since they came from invitation
-            user.email_verified = True
-            user.profile_completed = True
-            db.commit()
-
-            logger.info(f"User {user.id} added to organization via invitation")
-
-        if invite_link_token:
-            # Take the place on the locked link now (checked again: another
-            # sign-up may have used the last place meanwhile). The account
-            # stays either way; without a place it simply joins nothing.
-            from services import invite_link_service
-
-            link = invite_link_service.find_link(db, invite_link_token, lock=True)
-            if invite_link_service.unusable_reason(db, link) is None:
-                invite_link_service.reserve_for_signup(db, link, user.id)
-            else:
-                db.rollback()
-                logger.info(f"Invite link no longer usable at sign-up of user {user.id}")
-
-        # Extension hook: onboard a student who signed up via a student-locked
-        # host (vertretbar.net) — sets preferred_ui_mode + Vertretbar membership.
-        # The request origin is derived server-side (not a spoofable body field).
-        # No-op when extended is not loaded. Never let a hook failure break signup.
-        try:
-            from extensions import after_user_signup as _after_user_signup_ext
-
-            signup_context = {
-                "host": request.headers.get("x-forwarded-host")
-                or request.headers.get("host"),
-                "origin": request.headers.get("origin") or request.headers.get("referer"),
-            }
-            _after_user_signup_ext(db, user, signup_context)
-        except Exception as e:
-            logger.error(f"after_user_signup hook failed (non-fatal): {e}", exc_info=True)
 
         # Send verification email only for non-invitation signups
         if not invitation:
@@ -406,6 +423,7 @@ async def signup(user_data: UserCreate, request: Request, db: Session = Depends(
                 signup_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
                 # No language= → send_verification_email defaults it from the host
                 # brand (Vertretbar signups get a German email, benger English).
+                # sync-db-ok: commits via asyncio.to_thread
                 success = await email_verification_service.send_verification_email(
                     db=db, user=user, host=signup_host
                 )

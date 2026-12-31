@@ -2,7 +2,7 @@
 
 The router was migrated to the async DB lane (``Depends(get_async_db)``), so
 the endpoint tests seed real projects via ``async_test_db`` and drive the HTTP
-surface through ``async_test_client``. ``require_user`` (a sync dependency) is
+surface through ``async_test_client``. ``require_user`` is
 overridden to return an auth ``User`` matching the seeded creator so the
 async-only DB transaction stays the single source of truth.
 
