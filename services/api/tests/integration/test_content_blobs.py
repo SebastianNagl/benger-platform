@@ -1,0 +1,243 @@
+"""The repeated texts of evaluation and generation rows live in content_blobs.
+
+``TaskEvaluation.ground_truth`` / ``prediction`` and ``Generation.case_data``
+keep their names and values for every reader and writer; these tests check
+that a text is stored once, read back unchanged (also through an async
+session, with no lazy load), selectable as a column, replaced by pointing to
+another blob, read from the old inline column while a row has no reference,
+and deleted once no row references it (a purged project leaves no text).
+"""
+
+import json
+import uuid
+
+import pytest
+from sqlalchemy import func, select, text
+
+import content_blobs
+from models import ContentBlob, Generation, TaskEvaluation
+from tests.integration.test_project_purge import _seed_generated_project, run_purge
+from tests.integration.test_participant_tier import _user
+
+pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+
+
+async def _refs(db, project_task_ids):
+    rows = (
+        await db.execute(
+            text(
+                "SELECT ground_truth, prediction, ground_truth_sha256, prediction_sha256 "
+                "FROM task_evaluations WHERE task_id = ANY(:ids)"
+            ),
+            {"ids": list(project_task_ids)},
+        )
+    ).all()
+    return rows
+
+
+async def _bodies(db, shas):
+    rows = await db.execute(
+        select(ContentBlob.sha256, ContentBlob.body).where(ContentBlob.sha256.in_(list(shas)))
+    )
+    return dict(rows.all())
+
+
+async def test_equal_texts_are_stored_once_and_read_back_unchanged(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=3)
+
+    rows = await _refs(db, task_ids)
+    assert len(rows) == 3
+    assert {(r.ground_truth, r.prediction) for r in rows} == {(None, None)}
+    assert len({r.ground_truth_sha256 for r in rows}) == 1
+    assert len({r.prediction_sha256 for r in rows}) == 1
+    bodies = await _bodies(db, {rows[0].ground_truth_sha256, rows[0].prediction_sha256})
+    assert sorted(bodies.values()) == [json.dumps({"v": "a"}), json.dumps({"v": "b"})]
+
+    case = (
+        await db.execute(
+            text("SELECT DISTINCT case_data, case_data_sha256 FROM generations WHERE task_id = ANY(:ids)"),
+            {"ids": list(task_ids)},
+        )
+    ).all()
+    assert len(case) == 1 and case[0].case_data is None
+    assert (await _bodies(db, {case[0].case_data_sha256})) == {case[0].case_data_sha256: "Fall"}
+
+    db.expunge_all()
+    loaded = (
+        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id.in_(task_ids)))
+    ).scalars().all()
+    # Loaded with the entity: reading the attributes needs no further query.
+    assert [(e.ground_truth, e.prediction) for e in loaded] == [({"v": "a"}, {"v": "b"})] * 3
+    gens = (await db.execute(select(Generation).where(Generation.task_id.in_(task_ids)))).scalars().all()
+    assert {g.case_data for g in gens} == {"Fall"}
+
+
+async def test_a_column_select_returns_the_values(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    row = (
+        await db.execute(
+            select(TaskEvaluation.ground_truth, TaskEvaluation.prediction).where(
+                TaskEvaluation.task_id == task_ids[0]
+            )
+        )
+    ).one()
+    assert (row.ground_truth, row.prediction) == ({"v": "a"}, {"v": "b"})
+    assert (
+        await db.execute(select(Generation.case_data).where(Generation.task_id == task_ids[0]).limit(1))
+    ).scalar() == "Fall"
+
+
+async def test_a_new_text_points_to_another_blob_and_leaves_the_old_one(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=2)
+    first, second = (
+        await db.execute(
+            select(TaskEvaluation).where(TaskEvaluation.task_id.in_(task_ids)).order_by(TaskEvaluation.id)
+        )
+    ).scalars().all()
+    old_sha = first.prediction_sha256
+    first.prediction = {"v": "revised"}
+    assert first.prediction == {"v": "revised"}
+    await db.commit()
+
+    assert first.prediction_sha256 != old_sha
+    assert second.prediction_sha256 == old_sha
+    bodies = await _bodies(db, {old_sha, first.prediction_sha256})
+    assert bodies == {old_sha: json.dumps({"v": "b"}), first.prediction_sha256: json.dumps({"v": "revised"})}
+    db.expunge_all()
+    again = await db.get(TaskEvaluation, first.id)
+    assert again.prediction == {"v": "revised"}
+
+
+async def test_a_row_without_a_reference_reads_its_inline_value_until_it_is_written(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    te = (await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == task_ids[0]))).scalar_one()
+    # A row as the previous release wrote it: the values inline, no reference.
+    await db.execute(
+        text(
+            "UPDATE task_evaluations SET ground_truth = CAST(:gt AS json), "
+            "prediction = CAST(:p AS json), ground_truth_sha256 = NULL, prediction_sha256 = NULL "
+            "WHERE id = :id"
+        ),
+        {"gt": '"inline reference"', "p": '{"value": "inline answer"}', "id": te.id},
+    )
+    db.expunge_all()
+    legacy = await db.get(TaskEvaluation, te.id)
+    assert (legacy.ground_truth, legacy.prediction) == ("inline reference", {"value": "inline answer"})
+    assert (
+        await db.execute(select(TaskEvaluation.prediction).where(TaskEvaluation.id == te.id))
+    ).scalar() == {"value": "inline answer"}
+    assert (
+        await db.execute(
+            text("SELECT prediction(te) ->> 'value' FROM task_evaluations te WHERE id = :id"),
+            {"id": te.id},
+        )
+    ).scalar() == "inline answer"
+
+    legacy.prediction = {"value": "graded again"}
+    await db.commit()
+    stored = (
+        await db.execute(
+            text("SELECT ground_truth::text, prediction, prediction_sha256 FROM task_evaluations WHERE id = :id"),
+            {"id": te.id},
+        )
+    ).one()
+    assert stored.ground_truth == '"inline reference"'
+    assert stored.prediction is None and stored.prediction_sha256 is not None
+    db.expunge_all()
+    assert (await db.get(TaskEvaluation, te.id)).prediction == {"value": "graded again"}
+
+
+async def test_core_rows_carry_references_and_their_blobs_are_written(async_test_db):
+    db = async_test_db
+    rows = [
+        {"id": "a", "ground_truth": "Muster", "prediction": {"value": "x"}, "metrics": {}},
+        {"id": "b", "ground_truth": "Muster", "prediction": {"value": "y"}, "metrics": {}},
+        {"id": "c", "metrics": {}},
+    ]
+
+    def run(session):
+        return content_blobs.externalize_rows(
+            session.connection(), rows, content_blobs.TASK_EVALUATION_FIELDS
+        )
+
+    out = await db.run_sync(run)
+    assert [sorted(r) for r in out] == [
+        ["ground_truth_sha256", "id", "metrics", "prediction_sha256"],
+        ["ground_truth_sha256", "id", "metrics", "prediction_sha256"],
+        ["id", "metrics"],
+    ]
+    assert out[0]["ground_truth_sha256"] == out[1]["ground_truth_sha256"] == content_blobs.digest('"Muster"')
+    bodies = await _bodies(db, {r[k] for r in out[:2] for k in ("ground_truth_sha256", "prediction_sha256")})
+    assert sorted(bodies.values()) == ['"Muster"', '{"value": "x"}', '{"value": "y"}']
+    assert rows[0]["ground_truth"] == "Muster"  # the caller's rows are left alone
+
+
+async def test_a_purged_project_leaves_no_text_behind(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    doomed, doomed_tasks = await _seed_generated_project(db, owner, tasks=2, deleted=True)
+    kept, kept_tasks = await _seed_generated_project(db, owner, tasks=1)
+    # A text only the doomed project holds.
+    only = (
+        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == doomed_tasks[0]))
+    ).scalar_one()
+    only.ground_truth = "Nur im gelöschten Projekt"
+    await db.commit()
+    only_sha = only.ground_truth_sha256
+    shared_sha = content_blobs.digest(json.dumps({"v": "a"}))
+
+    from models import ProjectPurgeJob
+
+    job = ProjectPurgeJob(id=str(uuid.uuid4()), project_id=doomed.id, status="pending", progress=0)
+    db.add(job)
+    await db.commit()
+    await run_purge(db, job.id)
+    deleted = await db.run_sync(lambda s: content_blobs.sweep_orphans(s, min_age_seconds=0))
+
+    assert deleted >= 1
+    present = await _bodies(db, {only_sha, shared_sha, content_blobs.digest("Fall")})
+    assert only_sha not in present
+    assert set(present) == {shared_sha, content_blobs.digest("Fall")}
+    kept_row = (
+        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == kept_tasks[0]))
+    ).scalar_one()
+    assert kept_row.ground_truth == {"v": "a"}
+    # A second sweep finds nothing left to delete.
+    assert await db.run_sync(lambda s: content_blobs.sweep_orphans(s, min_age_seconds=0)) == 0
+
+
+async def test_young_orphans_are_kept(async_test_db):
+    db = async_test_db
+    sha = content_blobs.digest("frisch")
+    await db.run_sync(lambda s: content_blobs.store(s.connection(), {sha: "frisch"}))
+    await db.commit()
+    assert await db.run_sync(lambda s: content_blobs.sweep_orphans(s)) == 0
+    assert await _bodies(db, {sha}) == {sha: "frisch"}
+
+
+async def test_export_batching_counts_the_referenced_texts(async_test_db):
+    from export_stream import _payload_size
+
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    size = (
+        await db.execute(
+            select(func.sum(_payload_size(TaskEvaluation))).where(TaskEvaluation.task_id == task_ids[0])
+        )
+    ).scalar()
+    assert size >= len(json.dumps({"v": "a"})) + len(json.dumps({"v": "b"}))
+    gen_size = (
+        await db.execute(
+            select(func.sum(_payload_size(Generation))).where(Generation.task_id == task_ids[0])
+        )
+    ).scalar()
+    assert gen_size >= 2 * (len("Fall") + len("Antwort"))

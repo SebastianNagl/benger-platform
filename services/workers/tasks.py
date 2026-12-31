@@ -5548,8 +5548,14 @@ def _bulk_upsert_task_evaluations(
     from collections import defaultdict
     from sqlalchemy import and_, func, literal_column, not_
     from sqlalchemy.dialects.postgresql import insert as pg_insert
+    import content_blobs
     from evaluation_planning import _SCORED_METRICS_SQL, _TERMINAL_ERROR_SQL
     from models import TaskEvaluation
+
+    # The texts go to content_blobs; the rows carry their references.
+    rows = content_blobs.externalize_rows(
+        db.connection(), rows, content_blobs.TASK_EVALUATION_FIELDS
+    )
 
     table = TaskEvaluation.__table__
     sentinel = literal_column("'00000000-0000-0000-0000-000000000000'")
@@ -7040,9 +7046,35 @@ def purge_project(self, job_id: str) -> Dict[str, Any]:
 
     db = SessionLocal()
     try:
-        return run_project_purge_job(db, job_id)
+        result = run_project_purge_job(db, job_id)
     finally:
         db.close()
+    # The texts only the purged rows referenced go with them.
+    try:
+        app.send_task("tasks.sweep_orphan_content_blobs")
+    except Exception:
+        logger.warning("purge_project %s: could not queue the content blob sweep", job_id)
+    return result
+
+
+# Stored texts no row references any more (content_blobs.sweep_orphans):
+# daily via beat, and after every project purge.
+@app.task(name="tasks.sweep_orphan_content_blobs", bind=True)
+def sweep_orphan_content_blobs(self) -> Dict[str, Any]:
+    import content_blobs
+
+    db = SessionLocal()
+    try:
+        deleted = content_blobs.sweep_orphans(db)
+    except Exception:
+        db.rollback()
+        logger.exception("sweep_orphan_content_blobs failed")
+        raise
+    finally:
+        db.close()
+    if deleted:
+        logger.info("sweep_orphan_content_blobs: deleted %d unreferenced text(s)", deleted)
+    return {"deleted": deleted}
 
 
 # One analysis run of a variant experiment (services/shared/analysis): the

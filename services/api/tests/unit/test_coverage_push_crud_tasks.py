@@ -1088,6 +1088,15 @@ class TestSerializers:
             created_by = "u1"
             evaluation_id = "er1"
             judge_prompts_used = None
+            raw_output = None
+            seed = None
+            finish_reason = None
+            truncated = False
+            refusal = False
+            error_type = None
+            latency_ms = None
+            input_tokens = None
+            output_tokens = None
             raw_reasoning = None
             judge_run_id = "jr-1"
             evaluation_config_id = "cfg1"

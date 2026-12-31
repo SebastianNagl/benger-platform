@@ -123,6 +123,14 @@ app.conf.beat_schedule = {
         "args": (),
         "kwargs": {},
     },
+    # Stored texts (content_blobs) no row references any more, e.g. after an
+    # evaluation run or a task was deleted; purges queue the sweep themselves.
+    "sweep-orphan-content-blobs": {
+        "task": "tasks.sweep_orphan_content_blobs",
+        "schedule": crontab(minute=5, hour=4),
+        "args": (),
+        "kwargs": {},
+    },
     # Problem reports whose delivery was never queued (broker down at submit).
     "sweep-pending-bug-reports": {
         "task": "tasks.sweep_pending_bug_reports",
