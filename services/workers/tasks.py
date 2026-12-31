@@ -331,6 +331,10 @@ def _build_multidim_judge_row_metrics(
     # criteria this row was scored against.
     if multidim.get("rubric_id"):
         details["rubric_id"] = multidim["rubric_id"]
+    # ... and, for a sheet that carries a solution graph, the immutable
+    # graph revision (task_rubric_graphs) it was graded with.
+    if multidim.get("graph_revision_id"):
+        details["graph_revision_id"] = multidim["graph_revision_id"]
     metrics: dict = {
         metric: {
             "value": float(normalized),
@@ -354,6 +358,15 @@ def _build_multidim_judge_row_metrics(
         metrics[f"{metric}_passed"] = 1.0 if multidim["passed"] else 0.0
     if multidim.get("grade_scale_source"):
         details["grade_scale_source"] = multidim["grade_scale_source"]
+    # The key table the grade was computed with, so a pinned replay can
+    # grade with exactly it (cell_evaluator._stamp_rubric_grade).
+    for key in (
+        "grade_scale_used",
+        "grade_scale_sha256",
+        "grade_scale_replayed",
+    ):
+        if key in multidim:
+            details[key] = multidim[key]
     return metrics, float(normalized)
 
 

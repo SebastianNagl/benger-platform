@@ -3781,3 +3781,39 @@ event loop.
   `project_models` imports `models` itself, so a process
   that imports only `project_models` no longer fails its first query with
   "expression 'User' failed to locate a name".
+- 2.141: solution graphs on grading sheets, behind the platform flag
+  `solution_graphs` (docs/features/solution-graphs.md). New table
+  `task_rubric_graphs` (mapped class `TaskRubricGraph`, migration 212): the
+  append-only, immutable revisions of the graph a sheet carries (contract
+  `routes-v1`), with `task_rubrics.graph_revision_id` naming the current one,
+  kept by a database trigger. New module `task_rubric_graphs`, exported from
+  `benger_shared` (`SOLUTION_GRAPHS`, `GRAPH_CONTRACTS`, `GraphDocumentError`,
+  `GraphRevisionConflict`, `graph_canonical_json`, `graph_revision_id_of`,
+  `validate_graph_document`, `record_graph_revision`, `current_graph`,
+  `current_graph_sync`, `graph_history`): the platform recomputes each
+  revision id from the document and refuses a mismatch or a stale base.
+  `task_rubric_service.create_task_rubric` and `edit_task_rubric` take
+  `graph=` (the graph whose projection the given outline and penalty lines
+  are), and an outline, penalty or Notenschlüssel edit of a sheet that
+  carries a graph without a new graph revision is refused, as is a write
+  whose revision another sheet of the task carries under another key, so a
+  revision names one key per task; a graph edit of a sheet earlier edits
+  replaced raises `GraphRevisionConflict` naming the last sheet of the
+  chain (`successor_id`). A task may have
+  a second active sheet (`status = 'second_active'`, unique per task;
+  `activate_task_rubric(..., slot=2)`, `POST .../activate?slot=2`), which
+  grades only where a sheet judge's `rubric_selector` says `slot: 2`; every
+  reader of the task's active sheet still reads exactly one. The selector
+  `rubric_selector.graph_revisions` (`{task_id: {"rubric_id": ...,
+  "revision_id": ...}}`) grades with that sheet when its current graph is
+  that revision, archived sheets included (a bare revision id only when
+  exactly one sheet of the task carries it), and never falls back to other
+  content. Sheet gradings record `details.graph_revision_id` and the key
+  table they graded with (`details.grade_scale_used`,
+  `details.grade_scale_sha256`; `rubric_structure.applied_grade_scale`);
+  a pin entry marked `"replay": true` grades with its `grade_scale_used`
+  (`details.grade_scale_replayed: true`) and pins nothing without a valid
+  one; an unmarked pin grades with today's key and carries no replay flag.
+  `grade_scale_drift` and `recompute_grade_scale` skip replayed grades
+  (the other grades of the row are still planned) and report
+  `replays_skipped`.

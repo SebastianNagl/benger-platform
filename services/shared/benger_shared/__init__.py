@@ -25,7 +25,8 @@ What it exports
   overlays use (``project_not_deleted`` and its siblings), database
   sessions, authentication and project access checks, task dispatch, cache,
   object storage, feature flags and extension activation, the model provider
-  resolver, display names and the hook exceptions. Each is marked with the
+  resolver, display names, the hook exceptions and the solution graphs a
+  grading sheet carries (``task_rubric_graphs``). Each is marked with the
   images it resolves in: ``both`` (api and workers) or ``api`` (the api
   image only).
 
@@ -336,6 +337,18 @@ _EXPORTS: dict[str, tuple[str, str, str]] = {
     "display_name": ("user_display", "display_name", BOTH),
     "masked_name": ("user_display", "masked_name", BOTH),
     "prefers_pseudonym": ("user_display", "prefers_pseudonym", BOTH),
+    # Solution graphs on grading sheets (task_rubric_graphs, core 2.141)
+    "SOLUTION_GRAPHS": ("feature_flags.registry", "SOLUTION_GRAPHS", BOTH),
+    "GRAPH_CONTRACTS": ("task_rubric_graphs", "GRAPH_CONTRACTS", BOTH),
+    "GraphDocumentError": ("task_rubric_graphs", "GraphDocumentError", BOTH),
+    "GraphRevisionConflict": ("task_rubric_graphs", "GraphRevisionConflict", BOTH),
+    "graph_canonical_json": ("task_rubric_graphs", "canonical_json", BOTH),
+    "graph_revision_id_of": ("task_rubric_graphs", "revision_id_of", BOTH),
+    "validate_graph_document": ("task_rubric_graphs", "validate_graph_document", BOTH),
+    "record_graph_revision": ("task_rubric_graphs", "record_graph_revision", BOTH),
+    "current_graph": ("task_rubric_graphs", "current_graph", BOTH),
+    "current_graph_sync": ("task_rubric_graphs", "current_graph_sync", BOTH),
+    "graph_history": ("task_rubric_graphs", "graph_history", BOTH),
 }
 
 

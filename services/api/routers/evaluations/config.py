@@ -1189,10 +1189,11 @@ def get_grade_scale_drift(
 ):
     """How many stored gradings no longer match the exam's Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
-    "project"|"rubric"|"default", "last_change": {…}|null}``; ``stale_runs``
-    counts run summaries whose Notenpunkte or pass-rate mean disagrees with
-    their rows. Read-only — the rewrite is the POST below.
+    ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
+    int, "scale_source": "project"|"rubric"|"default", "last_change":
+    {…}|null}``; ``stale_runs`` counts run summaries whose Notenpunkte or
+    pass-rate mean disagrees with their rows, ``replays_skipped`` the rows
+    whose pinned replay grades were left out. Read-only — the rewrite is the POST below.
     """
     project = _project_for_grade_scale_write(project_id, current_user, db)
     return grade_scale_drift(db, project, viewer=current_user)

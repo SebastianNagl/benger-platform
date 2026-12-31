@@ -18,6 +18,11 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
 - ``activate_task_rubric`` / ``archive_task_rubric``: the one-active-per-task
   invariant (``ux_task_rubrics_one_active`` is non-deferred, so demotion is
   flushed before promotion) plus the ``task.data["bewertungsbogen"]`` mirror.
+  ``slot=2`` makes a sheet the task's second active sheet instead
+  (``status = "second_active"``, one per task by
+  ``ux_task_rubrics_one_second_active``): it grades only where a judge
+  config asks for it and is never mirrored; the caller checks the flag
+  ``solution_graphs`` for the person who asks.
   On a project with ``rubric_review_required`` a sheet is activated only
   when a person confirmed it (``review_state == "confirmed"``), else
   ``RubricReviewRequired`` is raised before any write. Every activation path
@@ -29,6 +34,22 @@ Bewertungsbogen PATCH endpoint, the Vertretbar exam create/content PUT):
   after a key change. Two entry points over one SQL builder: the extended
   exam router and the project PATCH run on the async lane, the eval-config
   PUT on the sync one.
+- Solution graphs (``task_rubric_graphs``): ``create_task_rubric`` and
+  ``edit_task_rubric`` take the sheet's graph (``graph=``) together with its
+  projection (``structure``, ``penalties``) and record it as the sheet's new
+  graph revision; the clone made for an edit of a graded sheet records the
+  edit's graph. A sheet that carries a graph refuses an outline, penalty or
+  Notenschlüssel edit that does not come with a new graph revision: the
+  outline would no longer be the graph's projection, and a revision must
+  name one sheet key (a pinned replay grades with the key table its
+  grading recorded, ``task_rubric_resolution``). A title edit stays
+  allowed. A revision names one key per task:
+  a write (create, edit in place, the clone) whose revision another sheet
+  of the task carries under another ``grade_scale`` raises
+  ``RubricValidationError``, since another key needs a new revision. A
+  graph edit of a sheet that earlier edits replaced, or written against a
+  stale base, raises ``GraphRevisionConflict`` (naming the last sheet of
+  the ``superseded_by`` chain).
 - ``set_rubric_actor`` / ``set_rubric_actor_sync``: name the person behind
   the sheet writes of a transaction, for the versions the database records
   at commit (``task_rubric_versions``). The write functions above call it
@@ -57,6 +78,13 @@ from rubric_penalties import (
     penalties_equal,
     reanchor_penalties,
     validate_penalties,
+)
+from task_rubric_graphs import (
+    GraphDocumentError,
+    check_graph_base,
+    current_graph,
+    record_graph_revision,
+    validate_graph_document,
 )
 from rubric_structure import (
     criteria_from_structure,
@@ -99,6 +127,29 @@ REVIEW_STATE_CONFIRMED = "confirmed"
 
 #: Largest ``origin`` (JSON) ``create_task_rubric`` stores.
 MAX_ORIGIN_BYTES = 4096
+
+#: ``status`` of a task's active sheet and of its second active sheet.
+STATUS_ACTIVE = "active"
+STATUS_SECOND_ACTIVE = "second_active"
+#: The status each active slot gives a sheet (slot 1 is "the" active sheet).
+ACTIVE_SLOT_STATUS = {1: STATUS_ACTIVE, 2: STATUS_SECOND_ACTIVE}
+ACTIVE_STATUSES = (STATUS_ACTIVE, STATUS_SECOND_ACTIVE)
+
+#: The message of an outline, penalty or Notenschlüssel edit of a sheet that
+#: carries a graph, without a new graph revision.
+GRAPH_BACKED_EDIT = (
+    "Dieser Bogen trägt einen Lösungsgraphen: Gliederung, Abzüge und "
+    "Notenschlüssel gehören zu seiner Revision und ändern sich nur mit einer "
+    "neuen Graph-Revision."
+)
+
+
+def active_slot(status: Optional[str]) -> Optional[int]:
+    """The active slot a sheet of ``status`` holds (1, 2), else None."""
+    for slot, value in ACTIVE_SLOT_STATUS.items():
+        if status == value:
+            return slot
+    return None
 
 
 class RubricReviewRequired(Exception):
@@ -329,8 +380,14 @@ async def create_task_rubric(
     generation_metadata: Optional[Dict[str, Any]] = None,
     origin: Optional[Dict[str, Any]] = None,
     penalties: Optional[Dict[str, Any]] = None,
+    graph: Optional[Dict[str, Any]] = None,
 ) -> TaskRubric:
     """Persist a new rubric row from a structure (raises RubricValidationError).
+
+    ``graph`` is the sheet's solution graph (``task_rubric_graphs``), of
+    which ``structure`` and ``penalties`` are the projection; it is recorded
+    as the sheet's first graph revision. ``status`` is ``"candidate"``,
+    ``"active"``, ``"second_active"`` or ``"archived"``.
 
     ``penalties`` is the sheet's optional penalty document
     (``rubric_penalties``); ``None`` or one without lines stores none.
@@ -344,13 +401,16 @@ async def create_task_rubric(
     """
     normalized, scale, errors = _validated(structure, grade_scale)
     stored_penalties = _validated_penalties(penalties, normalized, errors)
+    if graph is not None:
+        errors.extend(validate_graph_document(graph))
     if errors:
         raise RubricValidationError(errors)
     assert normalized is not None
     if origin is not None:
         generation_metadata = {**(generation_metadata or {}), "origin": _validated_origin(origin)}
     rubric_id = str(uuid.uuid4())
-    if status == "active":
+    slot = active_slot(status)
+    if slot is not None:
         await ensure_activation_allowed(
             db, rubric_id=rubric_id, project_id=project_id, review_state=None
         )
@@ -372,8 +432,10 @@ async def create_task_rubric(
     )
     db.add(rubric)
     await db.flush()
-    if status == "active":
-        await activate_task_rubric(db, rubric, task, actor_id=actor_id)
+    if graph is not None:
+        await _record_graph(db, rubric, graph, actor_id=actor_id)
+    if slot is not None:
+        await activate_task_rubric(db, rubric, task, actor_id=actor_id, slot=slot)
     elif status == "archived":
         rubric.status = "archived"
         await db.flush()
@@ -389,10 +451,23 @@ async def edit_task_rubric(
     grade_scale: Any = UNSET,
     title: Any = UNSET,
     penalties: Any = UNSET,
+    graph: Any = UNSET,
     actor_id: Optional[str],
 ) -> TaskRubric:
     """Apply an edit; returns the row that now carries it (a clone when the
     rubric already scored gradings — callers re-point to ``result.id``).
+
+    ``graph`` is the sheet's new solution graph, given together with its
+    projection (``structure``, ``penalties``); a graph whose revision
+    differs from the sheet's current one is a content change. On a sheet
+    that carries a graph, an outline, penalty or Notenschlüssel change
+    without a new graph revision is refused (``RubricValidationError``), as
+    is a ``graph`` whose revision another sheet of the task carries under
+    another key, so a revision always names one key;
+    ``GraphRevisionConflict`` is raised when ``graph`` was written against
+    another revision than the sheet's current one, or when the sheet was
+    already replaced by an edit (``successor_id`` names the last sheet of
+    the chain, which carries the edits since).
 
     Omitted fields (``UNSET``) are left alone; ``grade_scale=None`` clears
     the scale (default table applies); ``title=None`` clears the title;
@@ -413,6 +488,11 @@ async def edit_task_rubric(
     if penalties is UNSET and normalized is not None and rubric.penalties is not None:
         penalties = rubric.penalties
     new_penalties = _validated_penalties(penalties, outline, errors)
+    if graph is not UNSET:
+        if graph is None:
+            errors.append("graph cannot be null")
+        else:
+            errors.extend(validate_graph_document(graph))
     if errors:
         raise RubricValidationError(errors)
     await set_rubric_actor(db, actor_id)
@@ -424,7 +504,27 @@ async def edit_task_rubric(
     penalties_changed = new_penalties is not UNSET and not penalties_equal(
         new_penalties, rubric.penalties
     )
-    content_changed = structure_changed or scale_changed or penalties_changed
+    if graph is UNSET:
+        stored_graph = await current_graph(db, rubric.id)
+        graph_changed = False
+    else:
+        try:
+            stored_graph = await check_graph_base(
+                db, rubric, graph, grade_scale=scale if scale_changed else rubric.grade_scale
+            )
+        except GraphDocumentError as exc:
+            raise RubricValidationError(exc.errors) from exc
+        graph_changed = (
+            stored_graph is None
+            or graph["revision"]["revision_id"] != stored_graph.revision_id
+        )
+    if (
+        stored_graph is not None
+        and not graph_changed
+        and (structure_changed or penalties_changed or scale_changed)
+    ):
+        raise RubricValidationError([GRAPH_BACKED_EDIT])
+    content_changed = structure_changed or scale_changed or penalties_changed or graph_changed
 
     if content_changed and await rubric_referenced_by_gradings(db, rubric.id, task.id):
         return await _clone_for_edit(
@@ -434,8 +534,19 @@ async def edit_task_rubric(
             structure=normalized if structure_changed else UNSET,
             grade_scale=scale if scale_changed else UNSET,
             penalties=new_penalties if penalties_changed else UNSET,
+            graph=graph,
             title=title,
             actor_id=actor_id,
+        )
+    if graph is not UNSET:
+        # Also an unchanged revision id: the revision record (approvals,
+        # header defaults) may differ, which records a new row.
+        await _record_graph(
+            db,
+            rubric,
+            graph,
+            actor_id=actor_id,
+            grade_scale=scale if scale_changed else rubric.grade_scale,
         )
 
     if structure_changed:
@@ -462,7 +573,7 @@ async def edit_task_rubric(
         rubric.source = "llm_edited"
     if title_changed:
         rubric.title = _clean_title(title)
-    if (content_changed or title_changed) and rubric.status == "active" and task is not None:
+    if (content_changed or title_changed) and rubric.status == STATUS_ACTIVE and task is not None:
         mirror_rubric_into_task_data(
             task, rubric, await _project_evaluation_config(db, rubric.project_id)
         )
@@ -480,6 +591,7 @@ async def _clone_for_edit(
     title: Any,
     actor_id: Optional[str],
     penalties: Any = UNSET,
+    graph: Any = UNSET,
 ) -> TaskRubric:
     old_meta = dict(old.generation_metadata or {})
     clone_meta: Dict[str, Any] = {"cloned_from": old.id}
@@ -511,8 +623,8 @@ async def _clone_for_edit(
         clone_total = float(old.total_points or 100.0)
 
     clone_id = str(uuid.uuid4())
-    was_active = old.status == "active"
-    if was_active:
+    slot = active_slot(old.status)
+    if slot is not None:
         # The clone takes over the check of the old row (copied below), so
         # it passes exactly when the old row would; refuse before writing,
         # naming the sheet the caller edited (the clone never exists).
@@ -549,9 +661,28 @@ async def _clone_for_edit(
     # The demotion must hit the DB before the promotion (non-deferred
     # partial unique index).
     await db.flush()
-    if was_active:
-        await activate_task_rubric(db, clone, task, actor_id=actor_id)
+    if graph is not UNSET:
+        await _record_graph(db, clone, graph, actor_id=actor_id)
+    if slot is not None:
+        await activate_task_rubric(db, clone, task, actor_id=actor_id, slot=slot)
     return clone
+
+
+async def _record_graph(
+    db: AsyncSession, rubric: TaskRubric, graph: Any, *, actor_id, grade_scale: Any = UNSET
+) -> None:
+    """:func:`task_rubric_graphs.record_graph_revision`, its envelope errors
+    as ``RubricValidationError`` (a ``GraphRevisionConflict`` passes).
+    ``grade_scale`` is the key the sheet has with the graph (default: its
+    stored one)."""
+    if grade_scale is UNSET:
+        grade_scale = rubric.grade_scale
+    try:
+        await record_graph_revision(
+            db, rubric, graph, actor_id=actor_id, grade_scale=grade_scale
+        )
+    except GraphDocumentError as exc:
+        raise RubricValidationError(exc.errors) from exc
 
 
 async def activate_task_rubric(
@@ -561,33 +692,45 @@ async def activate_task_rubric(
     *,
     demote_to: str = "candidate",
     actor_id: Optional[str] = None,
+    slot: int = 1,
 ) -> None:
     """Make ``rubric`` the task's active rubric (others → ``demote_to``) and mirror it.
 
+    ``slot=2`` makes it the task's second active sheet instead
+    (``status = "second_active"``; the previous one → ``demote_to``), which
+    is not mirrored; moving the active sheet there removes the mirror.
     Raises ``RubricReviewRequired`` before any write when the rubric's
     project requires a confirmed check and the rubric has none. ``actor_id``
     names who activates it (:func:`set_rubric_actor`).
     """
+    if slot not in ACTIVE_SLOT_STATUS:
+        raise ValueError(f"slot must be one of {sorted(ACTIVE_SLOT_STATUS)}, not {slot!r}")
+    target = ACTIVE_SLOT_STATUS[slot]
     await ensure_activation_allowed(
         db, rubric_id=rubric.id, project_id=rubric.project_id, review_state=rubric.review_state
     )
     await set_rubric_actor(db, actor_id)
+    was_mirrored = rubric.status == STATUS_ACTIVE
     others = await db.execute(
         select(TaskRubric).where(
             TaskRubric.task_id == rubric.task_id,
-            TaskRubric.status == "active",
+            TaskRubric.status == target,
             TaskRubric.id != rubric.id,
         )
     )
     for row in others.scalars().all():
         row.status = demote_to
     await db.flush()
-    rubric.status = "active"
+    rubric.status = target
     await db.flush()
-    if task is not None:
+    if task is None:
+        return
+    if slot == 1:
         mirror_rubric_into_task_data(
             task, rubric, await _project_evaluation_config(db, rubric.project_id)
         )
+    elif was_mirrored:
+        mirror_rubric_into_task_data(task, None)
 
 
 async def archive_task_rubric(
@@ -596,7 +739,7 @@ async def archive_task_rubric(
     """Archive ``rubric``; when it was active the task-data mirror is removed.
     ``actor_id`` names who archives it (:func:`set_rubric_actor`)."""
     await set_rubric_actor(db, actor_id)
-    was_active = rubric.status == "active"
+    was_active = rubric.status == STATUS_ACTIVE
     rubric.status = "archived"
     await db.flush()
     if was_active and task is not None:

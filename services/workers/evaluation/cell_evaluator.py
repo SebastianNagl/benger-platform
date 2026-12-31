@@ -425,43 +425,70 @@ def _falloesung_grade_scale_kwargs(fn, db, project_id) -> Dict[str, Any]:
     return {"grade_scale": scale} if scale else {}
 
 
-def _stamp_rubric_grade(result, task_rubric, project_config=None) -> None:
-    """Add ``grade_points`` / ``passed`` / ``grade_scale_source`` to a scored
-    multi-dim result of an ``llm_judge_rubric`` cell (in place).
+def _stamp_rubric_grade(
+    result, task_rubric, project_config=None, metric_parameters=None
+) -> None:
+    """Add ``grade_points`` / ``passed`` / ``grade_scale_source`` and the
+    key table it graded with (``grade_scale_used``, ``grade_scale_sha256``)
+    to a scored multi-dim result of an ``llm_judge_rubric`` cell (in place).
 
     Notenpunkte come from the exam's Notenschlüssel
     (``project_config["grade_scale"]``), else the rubric's own, else the
-    default table scaled to its total (``rubric_structure.grade_for_rubric``);
-    ``_build_multidim_judge_row_metrics`` lifts them into the row shape.
-    Error results and results without scores are left untouched.
+    default table scaled to its total (``rubric_structure.grade_for_rubric``).
+    A replay (a ``rubric_selector.graph_revisions`` entry marked
+    ``"replay": true``) grades with the ``grade_scale_used`` of the grading
+    it replays instead, whatever key applies today, and is marked
+    ``grade_scale_replayed: true``; any other grading carries no replay
+    flag. ``_build_multidim_judge_row_metrics``
+    lifts the fields into the row shape. Error results and results without
+    scores are left untouched.
     """
     if not isinstance(result, dict) or result.get("error") or "scores" not in result:
         return
-    from rubric_structure import grade_for_rubric
+    from rubric_structure import (
+        applied_grade_scale,
+        grade_scale_sha256,
+        grade_with_applied_scale,
+    )
+    from task_rubric_resolution import replay_grade_scale
 
     total = float(result.get("total_score") or 0.0)
     total_max = float(result.get("total_max") or 0.0)
-    grade_points, passed, source = grade_for_rubric(
-        task_rubric, total, total_max, project_config
+    recorded = replay_grade_scale(metric_parameters, getattr(task_rubric, "task_id", None))
+    used = recorded if recorded is not None else applied_grade_scale(
+        task_rubric, total_max, project_config
     )
+    grade_points, passed = grade_with_applied_scale(total, used)
     result["grade_points"] = grade_points
     result["passed"] = passed
-    result["grade_scale_source"] = source
+    result["grade_scale_source"] = used.get("source")
+    result["grade_scale_used"] = used
+    result["grade_scale_sha256"] = grade_scale_sha256(used)
+    if recorded is not None:
+        result["grade_scale_replayed"] = True
 
 
-def _stamp_rubric_result(result, judge_prompts, task_rubric, project_config=None) -> None:
+def _stamp_rubric_result(
+    result, judge_prompts, task_rubric, project_config=None, metric_parameters=None
+) -> None:
     """Stamp an ``llm_judge_rubric`` judge result with its rubric provenance
     and grade (in place), for every lane that grades against a task rubric.
 
-    ``result`` gets ``rubric_id`` plus the Notenpunkte fields from
-    ``_stamp_rubric_grade``; ``judge_prompts`` (the ``_judge_prompts_used``
-    dict) gets ``task_rubric_id`` / ``task_rubric_generator`` so a reader
-    can tell which sheet and generator the row was scored against.
+    ``result`` gets ``rubric_id`` (and ``graph_revision_id`` when the sheet
+    carries a solution graph: the immutable revision it was graded with)
+    plus the Notenpunkte fields from ``_stamp_rubric_grade`` (which reads
+    the pin of ``metric_parameters``);
+    ``judge_prompts`` (the ``_judge_prompts_used`` dict) gets
+    ``task_rubric_id`` / ``task_rubric_generator`` so a reader can tell
+    which sheet and generator the row was scored against.
     Non-dict inputs (error paths) are left untouched.
     """
+    revision = getattr(task_rubric, "graph_revision_id", None)
     if isinstance(result, dict):
         result["rubric_id"] = task_rubric.id
-        _stamp_rubric_grade(result, task_rubric, project_config)
+        if revision:
+            result["graph_revision_id"] = revision
+        _stamp_rubric_grade(result, task_rubric, project_config, metric_parameters)
     if isinstance(judge_prompts, dict):
         judge_prompts["task_rubric_id"] = task_rubric.id
         judge_prompts["task_rubric_generator"] = task_rubric.generator_model_id
@@ -1160,6 +1187,7 @@ def evaluate_generation_cell_impl(
                                             judge_prompts,
                                             task_rubric,
                                             _proj_cfg,
+                                            config.get("metric_parameters"),
                                         )
                                     error_msg = (
                                         result.get("error_message")
@@ -1961,6 +1989,7 @@ def evaluate_annotation_cell_impl(
                                                 judge_prompts,
                                                 task_rubric,
                                                 _proj_cfg,
+                                                config.get("metric_parameters"),
                                             )
                                         error_msg = (
                                             result.get("error_message")

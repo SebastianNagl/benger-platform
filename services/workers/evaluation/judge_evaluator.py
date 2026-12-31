@@ -282,7 +282,11 @@ def _evaluate_llm_judge_single_impl(
             # rubric_id + Notenpunkte on the result, sheet provenance on the
             # prompts: the same stamp the bulk cell paths apply.
             _stamp_rubric_result(
-                multidim, judge_prompts_used, task_rubric, _project_eval_config(db, project_id)
+                multidim,
+                judge_prompts_used,
+                task_rubric,
+                _project_eval_config(db, project_id),
+                params,
             )
         # One row shape for bulk and immediate rows (details incl. the
         # <metric>_grade_points / <metric>_passed siblings, scrubbed text),

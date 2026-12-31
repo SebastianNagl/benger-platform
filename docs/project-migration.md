@@ -499,6 +499,13 @@ active sheet that is not confirmed in as a candidate. The content history of
 the sheets (`task_rubric_versions`) is not exported: the imported project
 starts its own, as the database records the state each sheet is imported with
 as its first version.
+A task's second active sheet (`status` `second_active`, see
+[the solution graphs](features/solution-graphs.md)) travels like the active
+one: at most one per task, and an unconfirmed one comes into a project that
+requires the check as a candidate. The solution graph revisions of the
+sheets (`task_rubric_graphs`) are not exported yet, so an imported sheet
+carries no graph: it keeps the outline, criteria and penalty lines it was
+exported with, which are the projection of its graph at export time.
 
 `grading_review_events` holds the review history of the gradings in
 `task_evaluations` (who drafted, edited, checked or released which grading

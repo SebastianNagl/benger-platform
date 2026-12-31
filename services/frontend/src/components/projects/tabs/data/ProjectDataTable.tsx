@@ -662,6 +662,14 @@ const REVIEW_STATE_KEYS: Record<string, string> = {
   unusable: 'annotationTab.rubrics.unusable',
 }
 
+/** The badge of a sheet's role: the active sheet, the second active sheet
+ * (two practice grades per submission), or a candidate. */
+const RUBRIC_STATUS_KEYS: Record<TaskRubricSummary['status'], string> = {
+  active: 'rubricPanel.active',
+  second_active: 'rubricPanel.secondActive',
+  candidate: 'rubricPanel.candidate',
+}
+
 /**
  * Every grading sheet of a task that is not archived (`task.rubrics`), one
  * line each: role, generator model and check state, linking to the task
@@ -693,14 +701,13 @@ function TaskRubricsCell({ task }: { task: LabelStudioTask }) {
             >
               <span
                 className={`shrink-0 rounded px-1.5 py-0.5 font-medium ${
-                  rubric.status === 'active'
+                  rubric.status === 'active' ||
+                  rubric.status === 'second_active'
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
                     : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
                 }`}
               >
-                {rubric.status === 'active'
-                  ? t('rubricPanel.active')
-                  : t('rubricPanel.candidate')}
+                {t(RUBRIC_STATUS_KEYS[rubric.status])}
               </span>
               <span>
                 {model || rubric.title || t('annotationTab.rubrics.untitled')}

@@ -18,6 +18,7 @@ coupled to no overlay's master flag.
 | `bug_reports` | off | "Report a problem": in-app problem reports delivered as issues ([bug-reports.md](bug-reports.md)) |
 | `leaderboards` | everyone | the leaderboards, see below |
 | `task_schedules` | off | setting a task's own access window and time limit in the project settings, see below |
+| `solution_graphs` | off | the solution graph revisions of grading sheets and a second active sheet per task ([solution-graphs.md](solution-graphs.md)) |
 
 ## The state `everyone_except`
 
