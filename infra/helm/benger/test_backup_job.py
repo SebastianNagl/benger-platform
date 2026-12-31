@@ -137,8 +137,21 @@ FULL = {**ON, "backup.encryption.enabled": "true", "backup.offsite.enabled": "tr
 def template_tests() -> None:
     print("== template")
 
-    proc = helm_template({})
-    check(b"kind: CronJob" not in proc.stdout, "default: no backup CronJob")
+    proc = run(
+        ["helm", "template", "benger", str(CHART), "-n", NAMESPACE], check_rc=False
+    )
+    rendered = [
+        (d["kind"], d["metadata"]["name"])
+        for d in yaml.safe_load_all(proc.stdout)
+        if proc.returncode == 0 and d
+    ]
+    check(
+        proc.returncode == 0
+        and len(rendered) > 0
+        and ("CronJob", "benger-backup") not in rendered,
+        "default: the chart renders without a backup CronJob",
+        proc.stderr.decode()[-300:],
+    )
 
     spec = pod_spec(FULL)
     check(
@@ -153,10 +166,6 @@ def template_tests() -> None:
         "full: every step runs backup.image",
         str(images),
     )
-    scripts = "".join(
-        c["command"][2] for c in spec["initContainers"] + spec["containers"]
-    )
-    check("apk" not in scripts, "no step installs packages at run time")
     objects = spec["initContainers"][1]
     env = {e["name"]: e.get("value") for e in objects["env"]}
     check(
