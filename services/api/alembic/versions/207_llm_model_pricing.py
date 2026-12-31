@@ -13,8 +13,8 @@ table rewrite); the next seed fills it from the YAML. Idempotent: guards on
 the column's existence. Downgrade drops the column; costs then fall back to
 the flat input price.
 
-Revision ID: 202_llm_model_pricing
-Revises: 201_annotation_submitted_late
+Revision ID: 207_llm_model_pricing
+Revises: 206_drop_task_eval_backup_table
 Create Date: 2026-12-31
 """
 
@@ -23,8 +23,8 @@ from sqlalchemy import inspect
 
 from alembic import op
 
-revision = "202_llm_model_pricing"
-down_revision = "201_annotation_submitted_late"
+revision = "207_llm_model_pricing"
+down_revision = "206_drop_task_eval_backup_table"
 branch_labels = None
 depends_on = None
 

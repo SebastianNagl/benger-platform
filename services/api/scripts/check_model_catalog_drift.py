@@ -63,7 +63,7 @@ COMPARE_FIELDS = (
     "is_active",
     "input_cost_per_million",
     "output_cost_per_million",
-    # Migration 202: cached-input, cache-write and long-context prices.
+    # Migration 207: cached-input, cache-write and long-context prices.
     "pricing",
     "default_config",
     "parameter_constraints",

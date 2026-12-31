@@ -18,8 +18,8 @@ run online. Idempotent: guards on the tables' existence. Downgrade drops
 both tables; runs still waiting for a batch job then stay running until
 they are cancelled.
 
-Revision ID: 203_provider_batch_requests
-Revises: 202_llm_model_pricing
+Revision ID: 208_provider_batch_requests
+Revises: 207_llm_model_pricing
 Create Date: 2026-12-31
 """
 
@@ -29,8 +29,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
-revision = "203_provider_batch_requests"
-down_revision = "202_llm_model_pricing"
+revision = "208_provider_batch_requests"
+down_revision = "207_llm_model_pricing"
 branch_labels = None
 depends_on = None
 

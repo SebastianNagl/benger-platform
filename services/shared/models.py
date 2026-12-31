@@ -3347,7 +3347,7 @@ class LLMModel(Base):
     # Pricing per million tokens (USD)
     input_cost_per_million = Column(Float, nullable=True)
     output_cost_per_million = Column(Float, nullable=True)
-    # Prices beside the base ones (migration 202): cached-input and
+    # Prices beside the base ones (migration 207): cached-input and
     # cache-write prices per million tokens and the long-context tier, as in
     # the YAML's ``pricing`` (provider_capabilities.ModelCost). NULL bills
     # every input token at input_cost_per_million.
@@ -5252,7 +5252,7 @@ class BugReport(Base):
 class ProviderBatch(Base):
     """One job on a provider's Batch API (OpenAI ``/v1/batches``, Anthropic
     Message Batches) holding the requests of runs in ``execution_mode``
-    ``batch`` (migration 203, ``provider_batches.py``).
+    ``batch`` (migration 208, ``provider_batches.py``).
 
     ``id`` is the provider's batch id. ``credential`` is the API key the job
     was submitted with, encrypted like stored keys and cleared once the job

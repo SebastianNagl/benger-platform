@@ -1,7 +1,7 @@
-"""Migration 202: catalog models get ``pricing`` (cached-input, cache-write
+"""Migration 207: catalog models get ``pricing`` (cached-input, cache-write
 and long-context prices).
 
-``llm_models`` is shadowed by a temporary copy with the pre-202 shape, so
+``llm_models`` is shadowed by a temporary copy with the pre-207 shape, so
 the shared schema is not changed.
 """
 
@@ -16,7 +16,7 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 
 API = Path(__file__).resolve().parents[2]
-REVISION = "202_llm_model_pricing"
+REVISION = "207_llm_model_pricing"
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def connection(test_db):
 
 def migration():
     spec = importlib.util.spec_from_file_location(
-        "mig_202", API / "alembic" / "versions" / f"{REVISION}.py"
+        "mig_207", API / "alembic" / "versions" / f"{REVISION}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -49,9 +49,9 @@ def _columns(conn) -> dict:
     return {c["name"]: c for c in sa.inspect(conn).get_columns("llm_models")}
 
 
-def test_revision_chains_after_201():
+def test_revision_chains_after_206():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_revision(REVISION).down_revision == "201_annotation_submitted_late"
+    assert scripts.get_revision(REVISION).down_revision == "206_drop_task_eval_backup_table"
 
 
 def test_upgrade_adds_a_nullable_column_and_is_idempotent(connection):
