@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -135,13 +134,25 @@ def test_payload_names_the_pr_head_and_base(steps):
         "base_ref": "dev",
         "status_context": "Overlay Smoke",
     }
-    assert "github.sha" not in raw, "github.sha is the merge ref, not the commit the PR shows"
 
 
-def test_no_expression_in_a_shell_script(steps):
-    for step in steps:
-        script = step.get("run")
-        if script:
-            assert not re.search(
-                r"\$\{\{", script
-            ), f"step {step['name']!r} pastes an expression into its script"
+def test_run_steps_treat_their_inputs_as_data(steps, tmp_path):
+    # Every value reaches a script through its env mapping. A hostile value
+    # must not run, and a script that still holds an unexpanded expression
+    # fails in bash.
+    marker = tmp_path / "ran"
+    hostile = f'"; touch {marker}; echo "$(touch {marker})`touch {marker}`'
+    scripts = [s for s in steps if "run" in s]
+    assert scripts
+    for step in scripts:
+        output = tmp_path / "output"
+        summary = tmp_path / "summary"
+        env = {name: hostile for name in step.get("env", {})}
+        env.update(
+            PATH=os.environ["PATH"], GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)
+        )
+        result = subprocess.run(
+            ["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True
+        )
+        assert result.returncode == 0, f"{step['name']}: {result.stderr}"
+        assert not marker.exists(), f"step {step['name']!r} ran part of an input as code"

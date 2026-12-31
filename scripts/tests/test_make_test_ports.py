@@ -10,7 +10,8 @@ Makefile derives four consecutive ports from the project name
 E2E included, side by side; benger-test keeps 8002, 8090, 8091 and 9100.
 
 The make targets run against a fake `docker` first on PATH that records the
-port variables each call sees; the compose file itself is rendered with the
+port variables each call sees, and fake `curl`, `npx` and `sleep` that record
+the URLs the health checks and Playwright are pointed at; the compose file itself is rendered with the
 real `docker compose config`, which needs no daemon.
 """
 
@@ -40,6 +41,17 @@ import json, os, sys
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({{"argv": sys.argv[1:],
         "ports": {{k: os.environ.get(k) for k in {list(PORT_VARS)!r}}}}}) + "\\n")
+if sys.argv[1:2] == ["ps"]:
+    print("\\n".join(f"svc{{i}}" for i in range(7)))
+"""
+
+# curl and npx record their arguments and PLAYWRIGHT_BASE_URL and succeed;
+# sleep returns at once. Nothing reaches the network.
+FAKE_TOOL = f"""#!{sys.executable}
+import json, os, sys
+with open(os.environ["TOOL_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({{"tool": os.path.basename(sys.argv[0]), "argv": sys.argv[1:],
+        "base_url": os.environ.get("PLAYWRIGHT_BASE_URL")}}) + "\\n")
 """
 
 
@@ -49,8 +61,17 @@ def _make(tmp_path: Path, *args: str, project: str | None = None, **env_extra: s
     docker = bin_dir / "docker"
     docker.write_text(FAKE_DOCKER, encoding="utf-8")
     docker.chmod(0o755)
+    for name in ("curl", "npx"):
+        tool = bin_dir / name
+        tool.write_text(FAKE_TOOL, encoding="utf-8")
+        tool.chmod(0o755)
+    sleep = bin_dir / "sleep"
+    sleep.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    sleep.chmod(0o755)
     log = tmp_path / "calls.jsonl"
     log.unlink(missing_ok=True)
+    tool_log = tmp_path / "tools.jsonl"
+    tool_log.unlink(missing_ok=True)
     env = {
         k: v
         for k, v in os.environ.items()
@@ -58,6 +79,7 @@ def _make(tmp_path: Path, *args: str, project: str | None = None, **env_extra: s
     }
     env["PATH"] = f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"
     env["FAKE_LOG"] = str(log)
+    env["TOOL_LOG"] = str(tool_log)
     env["LTVM2_HEAVY_RUN"] = "1"  # never re-run inside a host's heavy-job wrapper
     if project is not None:
         env["COMPOSE_PROJECT_NAME"] = project
@@ -71,14 +93,23 @@ def _make(tmp_path: Path, *args: str, project: str | None = None, **env_extra: s
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    calls = (
+        [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        if log.exists()
+        else []
+    )
     compose = [c for c in calls if c["argv"][:1] == ["compose"] and c["argv"][1:2] != ["version"]]
-    assert compose, f"no docker compose call recorded: {calls}"
-    return result, compose
+    tools = (
+        [json.loads(line) for line in tool_log.read_text(encoding="utf-8").splitlines()]
+        if tool_log.exists()
+        else []
+    )
+    return compose, tools
 
 
 def _ports(tmp_path: Path, **kwargs) -> dict[str, str]:
-    _, compose = _make(tmp_path, "test-status", **kwargs)
+    compose, _ = _make(tmp_path, "test-status", **kwargs)
+    assert compose, "no docker compose call recorded"
     seen = {json.dumps(c["ports"], sort_keys=True) for c in compose}
     assert len(seen) == 1, f"compose calls of one make run saw different ports: {seen}"
     return compose[0]["ports"]
@@ -110,19 +141,27 @@ def test_an_explicit_port_wins(tmp_path):
     assert ports["TEST_API_PORT"] != DEFAULTS["TEST_API_PORT"]
 
 
-def test_no_recipe_hardcodes_a_test_port():
-    # Health checks, the proxy check and PLAYWRIGHT_BASE_URL go through
-    # TEST_API_URL / TEST_FRONTEND_URL, or a custom stack would be probed on
-    # benger-test's ports.
-    hardcoded = [
-        f"Makefile:{number}: {line.strip()}"
-        for number, line in enumerate(
-            (REPO / "Makefile").read_text(encoding="utf-8").splitlines(), 1
-        )
-        if not line.lstrip().startswith("#")
-        and any(f":{port}" in line for port in DEFAULTS.values())
-    ]
-    assert not hardcoded, "\n".join(hardcoded)
+@pytest.mark.parametrize("project", [None, "lane-a"], ids=["benger-test", "custom"])
+def test_test_start_probes_the_stacks_own_ports(tmp_path, project):
+    compose, tools = _make(tmp_path, "test-start", project=project)
+    ports = compose[0]["ports"]
+    if project is None:
+        assert ports == DEFAULTS
+    urls = [a for t in tools if t["tool"] == "curl" for a in t["argv"] if a.startswith("http")]
+    assert f"http://localhost:{ports['TEST_API_PORT']}/health" in urls
+    assert f"http://benger-test.localhost:{ports['TEST_TRAEFIK_PORT']}/api/auth/login" in urls
+    assert len(urls) == 2, urls
+
+
+@pytest.mark.parametrize("project", [None, "lane-a"], ids=["benger-test", "custom"])
+def test_test_e2e_runs_playwright_against_the_stacks_frontend(tmp_path, project):
+    traefik = _ports(tmp_path, project=project)["TEST_TRAEFIK_PORT"]
+    if project is None:
+        assert traefik == DEFAULTS["TEST_TRAEFIK_PORT"]
+    _, tools = _make(tmp_path, "test-e2e", project=project)
+    runs = [t for t in tools if t["tool"] == "npx" and t["argv"][:2] == ["playwright", "test"]]
+    assert len(runs) == 1, tools
+    assert runs[0]["base_url"] == f"http://benger-test.localhost:{traefik}"
 
 
 @pytest.fixture(scope="module")
