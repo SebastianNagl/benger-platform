@@ -5167,8 +5167,9 @@ class BugReport(Base):
       issue exists, ``issue_url``), ``failed`` (``delivery_error``) or
       ``stored`` (no delivery target configured, the report is only kept).
     - ``delivery_claimed_at``: set while a worker runs a delivery attempt
-      (migration 202), so a second send of the report skips it; a claim
-      older than ``bug_reports.CLAIM_TIMEOUT`` has expired.
+      (migration 202), so a second send of the report retries later instead
+      of running at the same time; a claim older than
+      ``bug_reports.CLAIM_TIMEOUT`` has expired.
 
     Platform owns the table (migration 160); delivery lives in
     ``services/shared/bug_reports.py``.
