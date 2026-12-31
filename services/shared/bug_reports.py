@@ -828,8 +828,9 @@ def deliver_report(
     (``delivery_claimed_at``), makes the GitHub calls with no transaction
     open, and records the outcome in a second short transaction. A second
     send of the same report (a sweep, a redelivery) while a claim younger
-    than :data:`CLAIM_TIMEOUT` is held is skipped; so is a report that is
-    already delivered. The issue body carries :func:`issue_marker`, so an
+    than :data:`CLAIM_TIMEOUT` is held asks for a retry, so it runs again
+    once the claim is released or has expired; a report that is already
+    delivered is skipped. The issue body carries :func:`issue_marker`, so an
     attempt after an earlier one whose outcome was lost finds that issue
     instead of creating a second. Without a target the report becomes
     ``stored``. A transient error keeps it ``pending`` and asks for a retry
@@ -889,7 +890,7 @@ def deliver_report(
     ).scalar_one_or_none()
     db.commit()
     if attempts is None:
-        return DeliveryOutcome("skipped")
+        return DeliveryOutcome(STATUS_PENDING, retry=True)
 
     existing = (marker, created_at) if attempts > 1 else None
     error: Optional[str] = None

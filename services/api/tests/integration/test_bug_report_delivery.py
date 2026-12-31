@@ -153,25 +153,23 @@ def _claim(db, row, at):
     db.commit()
 
 
-def test_a_report_claimed_by_a_running_attempt_is_skipped(test_db, target):
+@pytest.mark.parametrize("final", [False, True])
+def test_a_report_claimed_by_another_attempt_is_retried_later(test_db, target, final):
+    """A claim left by a worker that died mid-attempt must not end the
+    redelivered task: it retries, and once the claim has expired the retry
+    delivers the report."""
     row = _stored_report(test_db)
     _claim(test_db, row, datetime.now(timezone.utc) - timedelta(minutes=1))
     github = FakeGitHub()
-    outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
-    assert outcome.state == "skipped" and not outcome.retry
+    outcome = reports.deliver_report(test_db, row.id, final=final, create_issue=github.create_issue)
+    assert outcome.state == "pending" and outcome.retry
     assert github.requests == [] and github.lookups == []
     test_db.refresh(row)
     assert row.status == "pending" and row.delivery_attempts == 0
 
-
-def test_an_expired_claim_no_longer_blocks_delivery(test_db, target):
-    row = _stored_report(test_db)
     _claim(test_db, row, datetime.now(timezone.utc) - reports.CLAIM_TIMEOUT - timedelta(minutes=1))
-    github = FakeGitHub()
-    outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=github.create_issue)
-    assert outcome.state == "delivered" and len(github.requests) == 1
-    test_db.refresh(row)
-    assert row.status == "delivered" and row.delivery_claimed_at is None
+    again = reports.deliver_report(test_db, row.id, final=final, create_issue=github.create_issue)
+    assert again.state == "delivered" and len(github.requests) == 1
 
 
 def test_the_github_calls_run_with_no_transaction_open_and_the_claim_held(test_db, target):
@@ -193,7 +191,7 @@ def test_the_github_calls_run_with_no_transaction_open_and_the_claim_held(test_d
     outcome = reports.deliver_report(test_db, row.id, final=False, create_issue=create_issue)
     assert outcome.state == "delivered"
     assert seen["in_transaction"] is False and seen["in_transaction_after"] is False
-    assert seen["second_send"] == "skipped"
+    assert seen["second_send"] == "pending"
     assert len(github.requests) == 1
     test_db.refresh(row)
     assert row.delivery_claimed_at is None and row.delivery_attempts == 1
