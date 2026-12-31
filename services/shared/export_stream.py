@@ -78,6 +78,7 @@ from label_config_repeater import control_targets, expand_repeaters, repeater_bl
 # serializers relocated to /shared alongside this module (issue #158) so the
 # worker can import it; /shared is first on sys.path in both containers.
 from serializers import (
+    CALL_TELEMETRY_FIELDS,
     build_evaluation_indexes,
     build_judge_model_lookup,
     serialize_annotation,
@@ -976,6 +977,8 @@ def stream_export_label_studio(
                         "metrics": te.metrics,
                         "passed": te.passed,
                         "confidence_score": te.confidence_score,
+                        "raw_output": te.raw_output,
+                        **{f: getattr(te, f) for f in CALL_TELEMETRY_FIELDS},
                         "created_at": (
                             te.created_at.isoformat() if te.created_at else None
                         ),

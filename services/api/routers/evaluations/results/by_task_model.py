@@ -12,6 +12,7 @@ from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared
 import current_scores
 from evaluation_run_models import without_moverscore_corpora
 from human_graded_metrics import sql_scored_run
+from judge_output import with_call_columns
 from result_judges import result_config_label
 from services.member_privacy import real_name_access
 from user_display import display_name, masked_name
@@ -1751,7 +1752,8 @@ async def get_sample_result_by_task_model(
                 "prediction": full.get("prediction", sr.prediction),
                 "ground_truth_cut": full.get("ground_truth_cut", False),
                 "prediction_cut": full.get("prediction_cut", False),
-                "metrics": sr.metrics,
+                # The judge's whole answer, with what its columns hold.
+                "metrics": with_call_columns(sr.metrics, sr),
                 "passed": sr.passed,
                 "confidence_score": sr.confidence_score,
                 "error_message": sr.error_message,

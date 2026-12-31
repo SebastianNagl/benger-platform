@@ -11,7 +11,7 @@ table rewrite. Existing rows read NULL (not claimed). Idempotent: guards on
 the column's existence. Downgrade drops the column.
 
 Revision ID: 202_bug_report_delivery_claim
-Revises: 201_annotation_submitted_late
+Revises: 202_lti_grade_sync_claim
 Create Date: 2026-12-31
 """
 
@@ -21,7 +21,7 @@ from sqlalchemy import inspect
 from alembic import op
 
 revision = "202_bug_report_delivery_claim"
-down_revision = "201_annotation_submitted_late"
+down_revision = "202_lti_grade_sync_claim"
 branch_labels = None
 depends_on = None
 

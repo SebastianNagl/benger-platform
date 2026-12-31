@@ -48,9 +48,9 @@ def _columns(conn) -> dict:
     return {c["name"]: c for c in sa.inspect(conn).get_columns("bug_reports")}
 
 
-def test_revision_chains_after_201():
+def test_revision_chains_after_202_lti_grade_sync_claim():
     scripts = ScriptDirectory(str(API / "alembic"))
-    assert scripts.get_revision(REVISION).down_revision == "201_annotation_submitted_late"
+    assert scripts.get_revision(REVISION).down_revision == "202_lti_grade_sync_claim"
 
 
 def test_upgrade_adds_an_unclaimed_column_and_is_idempotent(connection):

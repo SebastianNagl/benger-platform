@@ -68,8 +68,10 @@ def _extract_call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
     The AI service's ``response["usage"]`` already holds token counts;
     ``response["metadata"]`` holds latency / finish_reason / seed /
     refusal / truncated / error_type and the retry+billing provenance.
-    This helper flattens them into one dict keyed for persistence under
-    ``task_evaluations.metrics[criterion].details.call_metadata``.
+    This helper flattens them into one dict for persistence: the keys with
+    a column go to the ``task_evaluations`` columns, the rest under
+    ``task_evaluations.metrics[criterion].details.call_metadata``
+    (``tasks._judge_call_details``).
     """
     meta = response.get("metadata") or {}
     usage = response.get("usage") or {}

@@ -583,6 +583,7 @@ def evaluate_generation_cell_impl(
     _extract_field_value_from_parsed_annotation = tasks._extract_field_value_from_parsed_annotation
     get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
+    _judge_response_blob = tasks._judge_response_blob
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
     _publish_progress = tasks._publish_progress
@@ -1222,7 +1223,7 @@ def evaluate_generation_cell_impl(
                                         "metrics": {
                                             metric: score,
                                             "raw_score": raw_score,
-                                            f"{metric}_response": result,
+                                            f"{metric}_response": _judge_response_blob(result),
                                             **(
                                                 {f"{metric}_grade_points": result["grade_points"]}
                                                 if result and result.get("grade_points") is not None
@@ -1456,6 +1457,7 @@ def evaluate_annotation_cell_impl(
     _extract_field_value_from_annotation = tasks._extract_field_value_from_annotation
     get_insensitive = tasks.get_insensitive
     _llm_judge_columns_from_result = tasks._llm_judge_columns_from_result
+    _judge_response_blob = tasks._judge_response_blob
     _pop_judge_reasoning = tasks._pop_judge_reasoning
     _normalize_field_key = tasks._normalize_field_key
     _publish_progress = tasks._publish_progress
@@ -2019,7 +2021,7 @@ def evaluate_annotation_cell_impl(
                                             "metrics": {
                                                 metric: score,
                                                 "raw_score": raw_score,
-                                                f"{metric}_response": result,
+                                                f"{metric}_response": _judge_response_blob(result),
                                                 **(
                                                     {f"{metric}_grade_points": result["grade_points"]}
                                                     if result and result.get("grade_points") is not None

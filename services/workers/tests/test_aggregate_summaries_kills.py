@@ -113,29 +113,34 @@ class TestPeriodCutoff:
 # ===========================================================================
 class TestRefreshProjectSummary:
     def test_refreshes_every_period_and_commits(self, monkeypatch):
-        from unittest.mock import MagicMock, call
+        from unittest.mock import MagicMock
 
-        compute = MagicMock(side_effect=lambda db, pid, period, cutoff, now: {
-            "project_id": pid,
-            "period": period,
-        })
+        rows = [{"project_id": "proj-1", "period": p} for p in agg.PERIODS]
+        compute = MagicMock(return_value=rows)
         upsert = MagicMock()
-        monkeypatch.setattr(agg, "_compute_project_summary", compute)
-        monkeypatch.setattr(agg, "_upsert_project_summary", upsert)
+        monkeypatch.setattr(agg, "_compute_project_summaries", compute)
+        monkeypatch.setattr(agg, "_upsert_project_summaries", upsert)
 
         db = MagicMock()
         agg.refresh_project_summary(db, "proj-1")
 
-        # One (compute, upsert) pair per period, all for the SAME project —
-        # a mutation that loops projects (like recompute_project_summaries)
-        # or skips a period must fail here.
-        assert compute.call_count == len(agg.PERIODS)
-        assert {c.args[1] for c in compute.call_args_list} == {"proj-1"}
-        assert {c.args[2] for c in compute.call_args_list} == set(agg.PERIODS)
-        assert upsert.call_args_list == [
-            call(db, {"project_id": "proj-1", "period": p}) for p in agg.PERIODS
-        ]
+        # The rows of the SAME project only, written once and committed - a
+        # mutation that refreshes every project (like
+        # recompute_project_summaries) must fail here.
+        compute.assert_called_once()
+        assert compute.call_args.args[:2] == (db, ["proj-1"])
+        upsert.assert_called_once_with(db, rows)
         db.commit.assert_called_once()
+
+    def test_periods_end_at_one_moment(self):
+        # The refresh passes one `now` to every period, so the monthly and
+        # weekly rows of a project cover windows ending at the same instant.
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
+        assert agg._period_cutoff("overall", now) is None
+        assert agg._period_cutoff("monthly", now) == now - timedelta(days=30)
+        assert agg._period_cutoff("weekly", now) == now - timedelta(days=7)
 
 
 # ===========================================================================
@@ -381,7 +386,7 @@ class TestMetricKeyIsReal:
         assert metric_key_is_real("other_grade_points") is False
 
     def test_module_counts_evaluations_with_the_narrower_predicate(self):
-        # The project tile (`_count_eval_pairs`) must use the counting
+        # The project tile (`count_eval_pairs_by_project`) must use the counting
         # predicate, not the display one: a registered Notenpunkte twin gets
         # a leaderboard column but is the same judge call as its base, so
         # counting it doubled every judged answer in the tile.

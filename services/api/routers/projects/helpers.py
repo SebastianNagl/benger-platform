@@ -547,7 +547,7 @@ def calculate_project_stats_batch(db: Session, project_ids: List[str]) -> Dict[s
                 stat.completed_tasks_count or 0
             )
 
-        # Match the worker's filter (services/aggregate_summaries._compute_project_summary)
+        # Match the worker's filter (services/aggregate_summaries._compute_project_summaries)
         # so freshly-created projects display the same number both before and
         # after the next recompute_aggregates cycle.
         annotation_stats = (

@@ -142,7 +142,7 @@ class User(Base):
 
     __tablename__ = "users"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     username = Column(String, unique=True, index=True, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     email_verified = Column(Boolean, default=False, nullable=False)  # Email verification status
@@ -388,7 +388,7 @@ class UserProfileHistory(Base):
 
     __tablename__ = "user_profile_history"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     changed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     change_type = Column(String(50), nullable=False)  # 'profile_update', 'confirmation', 'signup'
@@ -403,7 +403,7 @@ class RefreshToken(Base):
 
     __tablename__ = "refresh_tokens"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     token_hash = Column(String, nullable=False, unique=True, index=True)  # Hashed refresh token
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
@@ -433,7 +433,7 @@ class Organization(Base):
 
     __tablename__ = "organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
     display_name = Column(String, nullable=False)
     slug = Column(String, unique=True, index=True, nullable=False)  # URL-friendly identifier
@@ -465,7 +465,7 @@ class OrganizationMembership(Base):
 
     __tablename__ = "organization_memberships"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id"), nullable=False)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
     role = Column(SQLEnum(OrganizationRole), nullable=False)
@@ -499,7 +499,7 @@ class OrganizationGroup(Base):
 
     __tablename__ = "organization_groups"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -563,7 +563,7 @@ class OrganizationGroupMembership(Base):
 
     __tablename__ = "organization_group_memberships"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     group_id = Column(
         String, ForeignKey("organization_groups.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -646,7 +646,7 @@ class OrganizationApiKey(Base):
 
     __tablename__ = "organization_api_keys"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -859,7 +859,7 @@ class OrgStorageConnection(Base):
 
     __tablename__ = "org_storage_connections"
 
-    id = Column(String, primary_key=True, index=True)  # uuid4
+    id = Column(String, primary_key=True)  # uuid4
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -1165,13 +1165,12 @@ class StudentSubscription(Base):
 
     __tablename__ = "student_subscriptions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String,
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
     provider = Column(String, nullable=False, default="stripe")
     provider_customer_id = Column(String, nullable=True, index=True)
@@ -1207,7 +1206,7 @@ class GradingUsageEvent(Base):
 
     __tablename__ = "grading_usage_events"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String,
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -1274,13 +1273,12 @@ class VendorAccount(Base):
 
     __tablename__ = "vendor_accounts"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String,
         ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
     # Superadmin approval provenance (the row existing at all == approved).
     approved_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -1331,7 +1329,7 @@ class MarketplaceOrder(Base):
 
     __tablename__ = "marketplace_orders"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     buyer_user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -1354,7 +1352,7 @@ class MarketplaceOrder(Base):
     platform_fee_cents = Column(Integer, nullable=False, default=0)
     vendor_stripe_account_id = Column(String, nullable=True)
     # Webhook idempotency key.
-    stripe_checkout_session_id = Column(String, nullable=True, unique=True, index=True)
+    stripe_checkout_session_id = Column(String, nullable=True, unique=True)
     stripe_payment_intent_id = Column(String, nullable=True, index=True)
     # pending | paid | failed | refunded
     status = Column(String, nullable=False, default="pending", server_default="pending")
@@ -1394,7 +1392,7 @@ class LtiPlatformRegistration(Base):
 
     __tablename__ = "lti_platform_registrations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # RESTRICT: deleting an org with live LMS wiring must be an explicit,
     # two-step act — silently cascading a tenant's Moodle integration away
     # (and with it every resource/user link below) would be surprising.
@@ -1494,7 +1492,7 @@ class LtiDeployment(Base):
 
     __tablename__ = "lti_deployments"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1542,7 +1540,7 @@ class LtiResourceLink(Base):
 
     __tablename__ = "lti_resource_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1632,7 +1630,7 @@ class LtiUserLink(Base):
 
     __tablename__ = "lti_user_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1693,7 +1691,7 @@ class LtiGradeSync(Base):
 
     __tablename__ = "lti_grade_syncs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     resource_link_id = Column(
         String,
         ForeignKey("lti_resource_links.id", ondelete="CASCADE"),
@@ -1824,7 +1822,7 @@ class LtiRegistrationInvite(Base):
 
     __tablename__ = "lti_registration_invites"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # CASCADE: invites are org-scoped ephemera/audit, not live LMS wiring —
     # unlike registrations (RESTRICT above) they must never block an org
     # deletion.
@@ -1999,7 +1997,7 @@ class Invitation(Base):
 
     __tablename__ = "invitations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
     email = Column(String, nullable=False)
     role = Column(SQLEnum(OrganizationRole), nullable=False)
@@ -2073,7 +2071,7 @@ class InviteLink(Base):
 
     __tablename__ = "invite_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2155,7 +2153,7 @@ class InviteLinkRedemption(Base):
 
     __tablename__ = "invite_link_redemptions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     invite_link_id = Column(
         String, ForeignKey("invite_links.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2193,7 +2191,7 @@ class EvaluationType(Base):
     __tablename__ = "evaluation_types"
 
     # e.g., "accuracy", "f1", "bleu"
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)  # Human-readable name
     description = Column(Text, nullable=True)  # Description of the metric
     category = Column(String, nullable=False)  # e.g., "classification", "generation", "similarity"
@@ -2220,7 +2218,7 @@ class UploadedData(Base):
 
     __tablename__ = "uploaded_data"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
     original_filename = Column(String, nullable=False)
     file_path = Column(String, nullable=False)
@@ -2263,7 +2261,7 @@ class ResponseGeneration(Base):
 
     __tablename__ = "response_generations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # Both cascade (migration 140): before that a project purge or a task
     # delete left the jobs and their generations behind without an owner.
     project_id = Column(
@@ -2368,7 +2366,7 @@ class Generation(Base):
         ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     generation_id = Column(
         String, ForeignKey("response_generations.id", ondelete="CASCADE"), nullable=False
     )  # Parent generation job
@@ -2460,9 +2458,17 @@ class EvaluationRun(Base):
                 "AND (eval_metadata ->> 'evaluation_type') = 'korrektur_falloesung'"
             ),
         ),
+        # The running runs, which the reaper of orphaned runs
+        # (orphaned_evaluation_runs.reap, every 5 minutes) reads; without it
+        # every sweep scanned the table (migration 205).
+        Index(
+            "ix_evaluation_runs_running",
+            "id",
+            postgresql_where=text("status = 'running'"),
+        ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, nullable=True)  # Associated task ID (legacy)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
@@ -2519,7 +2525,7 @@ class EvaluationJudgeRun(Base):
         ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(
         String,
         ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
@@ -2553,7 +2559,7 @@ class EvaluationRunMetric(Base):
 
     __tablename__ = "evaluation_run_metrics"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(String, ForeignKey("evaluation_runs.id"), nullable=False)
     evaluation_type_id = Column(String, ForeignKey("evaluation_types.id"), nullable=False)
     value = Column(Float, nullable=False)  # The metric value
@@ -2576,7 +2582,7 @@ class TaskEvaluation(Base):
 
     __tablename__ = "task_evaluations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(
         String, ForeignKey("evaluation_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2625,9 +2631,11 @@ class TaskEvaluation(Base):
     # Prompt provenance for LLM judge evaluations
     judge_prompts_used = Column(JSON, nullable=True)
     # Phase 6.6: academic-rigor metadata for the per-call judge invocation,
-    # promoted to discrete columns for SQL slicing (migration 040). The
-    # same keys still live under metrics[criterion].details.call_metadata
-    # in JSON for the long tail.
+    # promoted to discrete columns for SQL slicing (migration 040). These
+    # columns and raw_output are the only copy (migration 203): the call
+    # keys no column holds (temperature, retries, provider, billing ids,
+    # error_type) stay under metrics[criterion].details.call_metadata, or
+    # metrics["<criterion>_response"]._call_metadata for a single-score judge.
     seed = Column(Integer, nullable=True)
     finish_reason = Column(String(64), nullable=True)
     truncated = Column(Boolean, nullable=False, server_default=text("false"))
@@ -3324,7 +3332,7 @@ class LLMModel(Base):
 
     __tablename__ = "llm_models"
 
-    id = Column(String, primary_key=True, index=True)  # e.g., "gpt-4", "claude-3-sonnet"
+    id = Column(String, primary_key=True)  # e.g., "gpt-4", "claude-3-sonnet"
     name = Column(String, nullable=False)  # Human-readable name
     description = Column(Text, nullable=True)  # Description of the model
     provider = Column(String, nullable=False)  # e.g., "openai", "anthropic", "huggingface"
@@ -3474,7 +3482,7 @@ class ModelOrganization(Base):
 
     __tablename__ = "model_organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     model_id = Column(
         String,
         ForeignKey("llm_models.id", ondelete="CASCADE"),
@@ -3517,7 +3525,7 @@ class CustomModelCredential(Base):
 
     __tablename__ = "custom_model_credentials"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -3555,7 +3563,7 @@ class CustomModelOrgCredential(Base):
 
     __tablename__ = "custom_model_org_credentials"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String,
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -3596,7 +3604,7 @@ class UserColumnPreferences(Base):
 
     __tablename__ = "user_column_preferences"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     task_id = Column(String, nullable=True)
     # JSON object with column visibility settings
@@ -3700,7 +3708,7 @@ class Notification(Base):
 
     __tablename__ = "notifications"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=True)
     type = Column(
@@ -3718,6 +3726,20 @@ class Notification(Base):
     user = relationship("User")
     organization = relationship("Organization")
 
+    __table_args__ = (
+        # A user's unread notifications: the unread count and list, the
+        # per-type de-duplication of a fan-out and the stats (migration 205).
+        # ix_notifications_user_created_id (migration 056) serves the
+        # stream cursor over all of them.
+        Index(
+            "ix_notifications_unread_user",
+            "user_id",
+            "type",
+            "created_at",
+            postgresql_where=text("is_read = false"),
+        ),
+    )
+
     def __repr__(self):
         return f"<Notification(id={self.id}, type={self.type}, user_id={self.user_id}, is_read={self.is_read})>"
 
@@ -3727,7 +3749,7 @@ class UserNotificationPreference(Base):
 
     __tablename__ = "notification_preferences"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     notification_type = Column(String, nullable=False)
     email_enabled = Column(Boolean, nullable=False, default=False)
@@ -3767,7 +3789,7 @@ class HumanEvaluationConfig(Base):
 
     __tablename__ = "human_evaluation_configs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, nullable=True, unique=True)
     evaluation_project_id = Column(
         String, nullable=True
@@ -3798,7 +3820,7 @@ class HumanEvaluationResult(Base):
 
     __tablename__ = "human_evaluation_results"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     config_id = Column(String, ForeignKey("human_evaluation_configs.id"), nullable=False)
     task_id = Column(String, nullable=True)
     response_id = Column(String, nullable=False)  # Anonymized response identifier
@@ -3840,7 +3862,7 @@ class HumanEvaluationSession(Base):
 
     __tablename__ = "human_evaluation_sessions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -3870,7 +3892,7 @@ class PreferenceRanking(Base):
 
     __tablename__ = "preference_rankings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     session_id = Column(
         String,
         ForeignKey("human_evaluation_sessions.id", ondelete="CASCADE"),
@@ -3898,7 +3920,7 @@ class LikertScaleEvaluation(Base):
 
     __tablename__ = "likert_scale_evaluations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     session_id = Column(
         String,
         ForeignKey("human_evaluation_sessions.id", ondelete="CASCADE"),
@@ -3956,7 +3978,7 @@ class FeatureFlag(Base):
         ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
     state = Column(String(16), nullable=False, default="off", server_default="off")
@@ -4234,8 +4256,9 @@ class ProjectSummary(Base):
 
     __tablename__ = "project_summaries"
     __table_args__ = (
+        # uq_ps_scope's index serves the (project_id, period) lookups
+        # (migration 204 dropped the duplicate ix_ps_lookup).
         UniqueConstraint("project_id", "period", name="uq_ps_scope"),
-        Index("ix_ps_lookup", "project_id", "period"),
     )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

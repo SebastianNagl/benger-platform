@@ -45,6 +45,7 @@ from tasks import (
     _finalize_judge_runs_by_rows,
     get_insensitive,
     _immediate_eval_metadata,
+    _judge_response_blob,
     _llm_judge_columns_from_result,
     _normalize_field_key,
     _record_cell_attempt,
@@ -187,7 +188,10 @@ class TestBuildMultidimJudgeRowMetrics:
         )
         assert value is None
         assert metrics["llm_judge"]["error"] == "judge boom"
-        assert metrics["llm_judge"]["details"]["raw_output"] == "r"
+        assert "raw_output" not in metrics["llm_judge"]["details"]
+        assert _llm_judge_columns_from_result(
+            {"error": True, "error_message": "judge boom", "_raw_output": "r"}
+        )["raw_output"] == "r"
 
     def test_error_msg_arg_wins_over_internal(self):
         metrics, _ = _build_multidim_judge_row_metrics(
@@ -235,17 +239,94 @@ class TestBuildMultidimJudgeRowMetrics:
         metrics, _ = _build_multidim_judge_row_metrics(multidim, "llm_judge", None)
         details = metrics["llm_judge"]["details"]
         assert details["overall_assessment"] == "solide Arbeit"
-        assert details["raw_output"] == "rawtext\nzeile2"
+        # The raw answer goes to the raw_output column only, scrubbed there.
+        assert "raw_output" not in details
+        assert _llm_judge_columns_from_result(multidim)["raw_output"] == "rawtext\nzeile2"
         assert details["scores"]["clarity"]["feedback"] == "gutgemacht"
 
-    def test_error_branch_scrubs_raw_output_and_message(self):
+    def test_call_columns_are_not_copied_into_details(self):
+        """With call metadata the row's columns hold the raw answer, tokens,
+        latency, seed and finish reason; details keep only what no column
+        holds, so nothing is lost and nothing is stored twice."""
+        call_metadata = {
+            "seed": 7,
+            "finish_reason": "stop",
+            "truncated": False,
+            "refusal": False,
+            "response_time_ms": 1234,
+            "input_tokens": 900,
+            "output_tokens": 300,
+            "total_tokens": 1200,
+            "temperature": 0.0,
+            "retry_attempts": 1,
+            "provider_name": "openai",
+            "billed_user_id": "u1",
+        }
+        multidim = {
+            "scores": {"clarity": 3},
+            "total_score": 3.0,
+            "total_max": 4.0,
+            "_call_metadata": dict(call_metadata),
+            "_raw_output": "the judge's answer",
+        }
+        metrics, _ = _build_multidim_judge_row_metrics(multidim, "llm_judge", None)
+        details = metrics["llm_judge"]["details"]
+        columns = _llm_judge_columns_from_result(multidim)
+
+        assert "raw_output" not in details
+        assert details["call_metadata"] == {
+            "total_tokens": 1200,
+            "temperature": 0.0,
+            "retry_attempts": 1,
+            "provider_name": "openai",
+            "billed_user_id": "u1",
+        }
+        assert columns["raw_output"] == "the judge's answer"
+        assert (
+            columns["seed"],
+            columns["finish_reason"],
+            columns["latency_ms"],
+            columns["input_tokens"],
+            columns["output_tokens"],
+        ) == (7, "stop", 1234, 900, 300)
+
+    def test_error_row_keeps_error_type_for_the_retry_check(self):
+        """A timed-out judge must stay retryable: ``error_type`` is read from
+        ``details.call_metadata`` by missing-only, so it is not moved out."""
         metrics, _ = _build_multidim_judge_row_metrics(
-            {"error": True, "error_message": "boom\x00!", "_raw_output": "r\x1fx"},
+            {
+                "error": True,
+                "error_message": "judge failed",
+                "_raw_output": "partial",
+                "_call_metadata": {"error_type": "timeout", "input_tokens": 10},
+            },
             "llm_judge",
             None,
         )
+        details = metrics["llm_judge"]["details"]
+        assert details["call_metadata"] == {"error_type": "timeout"}
+        assert "raw_output" not in details
+        assert _row_is_terminal_error(metrics) is False
+
+    @pytest.mark.parametrize(
+        "multidim",
+        [None, {"error": True, "_call_metadata": "oops", "_raw_output": "raw"}],
+    )
+    def test_without_call_columns_details_keep_the_raw_answer(self, multidim):
+        # No columns are written for these results (``_call_metadata`` is
+        # malformed, or there is no result), so details stay the only copy.
+        metrics, _ = _build_multidim_judge_row_metrics(multidim, "llm_judge", None)
+        assert _llm_judge_columns_from_result(multidim) == {}
+        details = metrics["llm_judge"]["details"]
+        assert details["raw_output"] == ("raw" if multidim else "")
+        assert details["call_metadata"] == ("oops" if multidim else {})
+
+    def test_error_branch_scrubs_raw_output_and_message(self):
+        result = {"error": True, "error_message": "boom\x00!", "_raw_output": "r\x1fx"}
+        metrics, _ = _build_multidim_judge_row_metrics(result, "llm_judge", None)
         assert metrics["llm_judge"]["error"] == "boom!"
-        assert metrics["llm_judge"]["details"]["raw_output"] == "rx"
+        assert "raw_output" not in metrics["llm_judge"]["details"]
+        assert _llm_judge_columns_from_result(result)["raw_output"] == "rx"
 
     def test_rubric_id_lands_in_details_when_present(self):
         """llm_judge_rubric cells stamp the task_rubrics row id into the
@@ -312,6 +393,70 @@ class TestBuildMultidimJudgeRowMetrics:
         assert metrics["llm_judge_rubric"]["details"]["passed"] is False
         assert metrics["llm_judge_rubric_passed"] == 0.0
         assert metrics["llm_judge_rubric_grade_points"] == 2.0
+
+
+# ===========================================================================
+# _judge_response_blob
+# ===========================================================================
+
+
+class TestJudgeResponseBlob:
+    """The single-score judge answer stored under ``<metric>_response``
+    keeps only what the row's columns do not hold."""
+
+    CALL_METADATA = {
+        "seed": 7,
+        "finish_reason": "stop",
+        "truncated": False,
+        "refusal": False,
+        "response_time_ms": 1234,
+        "input_tokens": 900,
+        "output_tokens": 300,
+        "total_tokens": 1200,
+        "temperature": 0.0,
+        "provider_name": "openai",
+    }
+
+    def test_raw_answer_and_column_keys_live_only_in_the_columns(self):
+        result = {
+            "score": 4,
+            "justification": "gut",
+            "_raw_output": '{"score": 4}',
+            "_call_metadata": dict(self.CALL_METADATA),
+        }
+        original = {**result, "_call_metadata": dict(self.CALL_METADATA)}
+
+        blob = _judge_response_blob(result)
+        columns = _llm_judge_columns_from_result(result)
+
+        assert blob == {
+            "score": 4,
+            "justification": "gut",
+            "_call_metadata": {"total_tokens": 1200, "temperature": 0.0, "provider_name": "openai"},
+        }
+        assert (columns["raw_output"], columns["seed"], columns["finish_reason"],
+                columns["latency_ms"], columns["input_tokens"], columns["output_tokens"]) == (
+            '{"score": 4}', 7, "stop", 1234, 900, 300,
+        )
+        # The caller's result (its grade points, passed flag) is not changed.
+        assert result == original
+
+    def test_timed_out_judge_stays_retryable(self):
+        result = {
+            "error": True,
+            "error_message": "judge failed",
+            "_raw_output": "",
+            "_call_metadata": {"error_type": "timeout", "input_tokens": None},
+        }
+        metrics = {"llm_judge_custom": None, "llm_judge_custom_response": _judge_response_blob(result)}
+
+        assert metrics["llm_judge_custom_response"]["_call_metadata"] == {"error_type": "timeout"}
+        assert _row_is_terminal_error(metrics) is False
+
+    @pytest.mark.parametrize("result", [None, {"score": 3, "_call_metadata": "oops", "_raw_output": "raw"}])
+    def test_without_call_columns_the_answer_is_kept_whole(self, result):
+        assert _llm_judge_columns_from_result(result) == {}
+        assert _judge_response_blob(result) == result
 
 
 # ===========================================================================
@@ -885,7 +1030,7 @@ class TestBuildMultidimJudgeRowMetricsEvidence:
         assert details["scores"]["s02"]["evidence_verified"] is True
         assert set(details) == {
             "scores", "total_score", "total_max", "overall_assessment",
-            "call_metadata", "raw_output",
+            "call_metadata",
         }
         assert details["total_score"] == 1.0
         assert value == pytest.approx(1 / 3)

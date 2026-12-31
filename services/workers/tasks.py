@@ -209,6 +209,57 @@ def _llm_judge_columns_from_result(result: Optional[dict]) -> dict:
     }
 
 
+def _call_metadata_without_columns(meta):
+    """``meta`` without the keys the row's columns hold
+    (``judge_output.CALL_METADATA_COLUMNS``; ``error_type`` and every key no
+    column holds stay); anything but a dict unchanged."""
+    if isinstance(meta, dict):
+        return {k: v for k, v in meta.items() if k not in _CALL_METADATA_COLUMNS}
+    return meta
+
+
+def _judge_response_blob(result: Optional[dict]):
+    """The judge ``result`` as stored whole in a row's metrics (under
+    ``<metric>_response`` or ``<metric>_details`` of a single-score judge).
+
+    The same rule as :func:`_judge_call_details`: when
+    ``_llm_judge_columns_from_result`` of it fills the row's columns, the raw
+    answer and the column-held call keys live only there. The blob keeps its
+    ``_call_metadata`` object, which marks it as a judge result
+    (``judge_output.with_call_columns``, migration 203). The caller's
+    ``result`` is not changed.
+    """
+    if not isinstance((result or {}).get("_call_metadata"), dict) or not (
+        _llm_judge_columns_from_result(result)
+    ):
+        return result
+    blob = {k: v for k, v in result.items() if k != "_raw_output"}
+    blob["_call_metadata"] = _call_metadata_without_columns(blob["_call_metadata"])
+    return blob
+
+
+def _judge_call_details(multidim: Optional[dict]) -> dict:
+    """The ``raw_output`` / ``call_metadata`` part of a judge row's ``details``.
+
+    Every row builder also writes ``_llm_judge_columns_from_result`` of the
+    same result into the row's columns. When that fills them, the raw answer
+    lives only in ``task_evaluations.raw_output`` and ``details.call_metadata``
+    keeps only the keys no column holds (temperature, retries, provider,
+    billing ids, ``error_type``). Storing both copied the 10-30 KB judge
+    answer into the metrics blob of nearly every judge row, which every score
+    reader then de-TOASTed. A result that yields no columns (none, or a
+    malformed ``_call_metadata``) keeps both in ``details`` as before.
+    """
+    src = multidim if isinstance(multidim, dict) else {}
+    meta = src.get("_call_metadata", {})
+    if not _llm_judge_columns_from_result(src):
+        return {
+            "raw_output": _strip_control_chars(src.get("_raw_output", "")),
+            "call_metadata": meta,
+        }
+    return {"call_metadata": _call_metadata_without_columns(meta)}
+
+
 def _build_multidim_judge_row_metrics(
     multidim: Optional[dict],
     metric: str,
@@ -234,10 +285,7 @@ def _build_multidim_judge_row_metrics(
                     "value": None,
                     "method": metric,
                     "details": {
-                        "raw_output": _strip_control_chars(
-                            (multidim or {}).get("_raw_output", "")
-                        ),
-                        "call_metadata": (multidim or {}).get("_call_metadata", {}),
+                        **_judge_call_details(multidim),
                         # A judge that found the inputs not evaluable says why.
                         **(
                             {"assessment": _scrub_control_chars(multidim["assessment"])}
@@ -265,8 +313,7 @@ def _build_multidim_judge_row_metrics(
         "overall_assessment": _strip_control_chars(
             multidim.get("overall_assessment", "")
         ),
-        "call_metadata": multidim.get("_call_metadata", {}),
-        "raw_output": _strip_control_chars(multidim.get("_raw_output", "")),
+        **_judge_call_details(multidim),
     }
     # Notes the rubric judge set through an overlay (ml_evaluation.judge_notes),
     # anchored to passages of the answer.
@@ -338,6 +385,7 @@ from evaluation_planning import (  # noqa: E402,F401
 )
 
 # Control-character cleaning of judge text (shared with every judge).
+from judge_output import CALL_METADATA_COLUMNS as _CALL_METADATA_COLUMNS  # noqa: E402
 from judge_output import scrub_control_chars as _scrub_control_chars  # noqa: E402
 from judge_output import strip_control_chars as _strip_control_chars  # noqa: E402
 

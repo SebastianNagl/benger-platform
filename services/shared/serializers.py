@@ -362,6 +362,10 @@ def serialize_task_evaluation(
         "error_message": te.error_message,
         "processing_time_ms": te.processing_time_ms,
         "judge_prompts_used": te.judge_prompts_used,
+        # The judge's raw answer and the call telemetry exist only as
+        # columns of this row.
+        "raw_output": te.raw_output,
+        **_call_telemetry(te),
         # Reasoning the judge model returned beside its output (None when none).
         "raw_reasoning": te.raw_reasoning,
         # judge_run_id is the per-row link to EvaluationJudgeRun; needed so
@@ -411,10 +415,6 @@ def serialize_task_evaluation(
             "evaluation_id": te.evaluation_id,
             "task_id": te.task_id,
             "generation_id": te.generation_id,
-            # The judge's raw answer and the call telemetry exist only as
-            # columns of this row.
-            "raw_output": te.raw_output,
-            **_call_telemetry(te),
             "updated_at": _isoformat(te.updated_at),
         })
     return d

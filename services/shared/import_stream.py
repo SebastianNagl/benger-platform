@@ -1420,6 +1420,8 @@ def run_nested_import(
                         processing_time_ms=eval_data.get("processing_time_ms"),
                         judge_prompts_used=eval_data.get("judge_prompts_used"),
                         raw_reasoning=eval_data.get("raw_reasoning"),
+                        raw_output=eval_data.get("raw_output"),
+                        **_call_telemetry_kwargs(eval_data),
                         # Grader identity (human korrektur rows); part of the
                         # per-cell unique key. Stub users were pre-created.
                         created_by=eval_data.get("created_by"),
@@ -1472,6 +1474,8 @@ def run_nested_import(
                 processing_time_ms=eval_data.get("processing_time_ms"),
                 judge_prompts_used=eval_data.get("judge_prompts_used"),
                 raw_reasoning=eval_data.get("raw_reasoning"),
+                raw_output=eval_data.get("raw_output"),
+                **_call_telemetry_kwargs(eval_data),
                 grading_origin=_grading_origin(eval_data),
                 # Grader identity (human korrektur rows); see comment above.
                 created_by=eval_data.get("created_by"),

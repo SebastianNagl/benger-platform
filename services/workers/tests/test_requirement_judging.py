@@ -755,15 +755,20 @@ class TestDispatchHelpers:
         metrics, normalized = tasks._build_multidim_judge_row_metrics(failed, "llm_judge_rubric", None)
         row = metrics["llm_judge_rubric"]
         assert normalized is None and row["value"] is None and row["error"] == "nicht bewertbar"
+        # The raw answer and finish reason are in the row's columns.
         assert row["details"] == {
-            "raw_output": "{}", "call_metadata": {"finish_reason": "stop"},
+            "call_metadata": {},
             "assessment": {"assessment_status": "not_evaluable", "review_reasons": ["Bearbeitung leer"]},
         }
         # Without findings, or with findings in another shape, the row is as before.
-        for other in ({"error": True}, {"error": True, "assessment": "x"}, None):
+        for other in ({"error": True}, {"error": True, "assessment": "x"}):
             details = tasks._build_multidim_judge_row_metrics(other, "llm_judge_rubric", "E")[0][
                 "llm_judge_rubric"]["details"]
-            assert set(details) == {"raw_output", "call_metadata"}
+            assert set(details) == {"call_metadata"}
+        # No result at all writes no call columns, so details keep both keys.
+        details = tasks._build_multidim_judge_row_metrics(None, "llm_judge_rubric", "E")[0][
+            "llm_judge_rubric"]["details"]
+        assert set(details) == {"raw_output", "call_metadata"}
 
 
 class TestPromptsForTheUi:

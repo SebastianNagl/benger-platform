@@ -26,7 +26,7 @@ class Project(Base):
     __tablename__ = "projects"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     title = Column(String(255), nullable=False)  # Primary name field
     description = Column(Text, nullable=True)
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
@@ -414,7 +414,7 @@ class Task(Base):
     __tablename__ = "tasks"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -753,7 +753,7 @@ class Annotation(Base):
     )
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String,
         ForeignKey("tasks.id", ondelete="CASCADE"),
@@ -842,7 +842,7 @@ class SkippedTask(Base):
     __tablename__ = "skipped_tasks"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String,
         ForeignKey("tasks.id", ondelete="CASCADE"),
@@ -879,7 +879,7 @@ class ProjectOrganization(Base):
 
     __tablename__ = "project_organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -953,7 +953,7 @@ class TaskAssignment(Base):
 
     __tablename__ = "task_assignments"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     assigned_by = Column(String, ForeignKey("users.id"), nullable=False)
@@ -1035,7 +1035,7 @@ class TimerSession(Base):
 
     __tablename__ = "timer_sessions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(
         String,
@@ -1085,6 +1085,15 @@ class TimerSession(Base):
         # expression-index is created in SQL (not declared here) so a NULL
         # target_id still de-dups against the literal 'task' rows.
         sa.Index("ix_timer_session_project_user", "project_id", "user_id"),
+        # The open sessions: the timer status and start lookups and the
+        # overlay's sweep of expired strict timers (migration 205).
+        sa.Index(
+            "ix_timer_sessions_open",
+            "project_id",
+            "task_id",
+            "user_id",
+            postgresql_where=sa.text("completed_at IS NULL"),
+        ),
     )
 
 
@@ -1103,7 +1112,7 @@ class TaskDraft(Base):
 
     __tablename__ = "task_drafts"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -1123,7 +1132,7 @@ class ExamToolNote(Base):
 
     __tablename__ = "exam_tool_notes"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
@@ -1149,7 +1158,7 @@ class TaskWorkPresence(Base):
 
     __tablename__ = "task_work_presence"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -1180,7 +1189,7 @@ class KorrekturReservation(Base):
 
     __tablename__ = "korrektur_reservations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -1214,7 +1223,7 @@ class TaskDraftCheckpoint(Base):
 
     __tablename__ = "task_draft_checkpoints"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -1408,7 +1417,7 @@ class KorrekturComment(Base):
     __tablename__ = "korrektur_comments"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -1487,7 +1496,7 @@ class FlashcardSrsState(Base):
 
     __tablename__ = "flashcard_srs_state"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
@@ -1542,7 +1551,7 @@ class FlashcardReview(Base):
 
     __tablename__ = "flashcard_reviews"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
@@ -1595,7 +1604,7 @@ class FlashcardSrsSettings(Base):
 
     __tablename__ = "flashcard_srs_settings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1614,11 +1623,10 @@ class FlashcardSrsSettings(Base):
     project = relationship("Project")
 
     __table_args__ = (
+        # The constraint's index serves the (user_id, project_id) lookups
+        # (migration 204 dropped the duplicate plain index).
         sa.UniqueConstraint(
             "user_id", "project_id", name="uq_flashcard_srs_settings_user_project"
-        ),
-        sa.Index(
-            "ix_flashcard_srs_settings_user_project", "user_id", "project_id"
         ),
     )
 
@@ -1639,8 +1647,8 @@ class ProjectShareLink(Base):
 
     __tablename__ = "project_share_links"
 
-    id = Column(String, primary_key=True, index=True)
-    token = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(String, primary_key=True)
+    token = Column(String(64), nullable=False, unique=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
@@ -1702,7 +1710,7 @@ class ProjectShareMember(Base):
 
     __tablename__ = "project_share_members"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     share_link_id = Column(
         String, ForeignKey("project_share_links.id", ondelete="CASCADE"), nullable=False
     )
@@ -1746,7 +1754,7 @@ class MarketplaceListing(Base):
 
     __tablename__ = "marketplace_listings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
@@ -1810,7 +1818,7 @@ class MarketplaceEntitlement(Base):
 
     __tablename__ = "marketplace_entitlements"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1865,7 +1873,7 @@ class MarketplaceGradingCredit(Base):
 
     __tablename__ = "marketplace_grading_credits"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1916,7 +1924,7 @@ class MarketplaceGradingRequest(Base):
 
     __tablename__ = "marketplace_grading_requests"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -2005,7 +2013,7 @@ class TaskRubric(Base):
 
     __tablename__ = "task_rubrics"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2574,7 +2582,7 @@ class GradingFeedback(Base):
 
     __tablename__ = "grading_feedback"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
