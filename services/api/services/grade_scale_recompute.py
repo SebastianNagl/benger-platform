@@ -269,6 +269,7 @@ def _plan_row(
     changed = False
     in_scope = False
     graded_keys: List[str] = []
+    replayed_keys: List[str] = []
     passed_by_key: Dict[str, bool] = {}
 
     for key, blob in updated.items():
@@ -278,7 +279,10 @@ def _plan_row(
         if not isinstance(details, dict):
             continue
         stored_grade = details.get("grade_points")
-        if not _is_number(stored_grade) or details.get("grade_scale_replayed") is True:
+        if not _is_number(stored_grade):
+            continue
+        if details.get("grade_scale_replayed") is True:
+            replayed_keys.append(key)
             continue
         # From here on the blob IS a grade: it counts toward `graded` even
         # when it cannot be recomputed.
@@ -344,8 +348,9 @@ def _plan_row(
         return False, None, None, sources
 
     new_row_passed = None
-    if graded_keys:
-        new_row_passed = passed_by_key[_row_grade_key(graded_keys)]
+    headline = _row_grade_key(graded_keys + replayed_keys) if graded_keys else None
+    if headline in passed_by_key:
+        new_row_passed = passed_by_key[headline]
         if bool(row_passed) != new_row_passed:
             changed = True
 

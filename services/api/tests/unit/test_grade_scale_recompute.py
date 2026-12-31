@@ -180,6 +180,24 @@ class TestRubricLane:
         )
         assert "grade_scale_used" not in plain["llm_judge_rubric"]["details"]
 
+    def test_a_failed_replay_headline_keeps_the_row_failed(self):
+        """The row's grade is its llm_judge_rubric blob (the documented
+        precedence over korrektur_custom). That blob is a replay that failed
+        with its recorded key; the korrektur_custom blob moves from 10 to 12
+        and passes under today's key, which must not flip the row to passed."""
+        metrics = _rubric_lane(grade_points=1, passed=False, grade_scale_replayed=True)
+        other = copy.deepcopy(_rubric_lane(grade_points=10)["llm_judge_rubric"])
+        other["method"] = "korrektur_custom"
+        metrics["korrektur_custom"] = other
+        replay_before = copy.deepcopy(metrics["llm_judge_rubric"])
+        in_scope, updated, row_passed, _ = _plan_row(
+            metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()}
+        )
+        assert in_scope is True
+        assert updated["korrektur_custom"]["details"]["grade_points"] == 12
+        assert updated["llm_judge_rubric"] == replay_before
+        assert row_passed is False
+
     def test_a_correct_grade_is_not_stale(self):
         metrics = _rubric_lane(grade_points=12)
         in_scope, updated, row_passed, _ = _plan_row(
