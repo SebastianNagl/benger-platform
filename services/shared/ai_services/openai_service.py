@@ -220,6 +220,15 @@ class OpenAIService(BaseAIService):
         """Check if OpenAI service is available (API key set)"""
         return self.client != None
 
+    def _in_batch_scope(self) -> bool:
+        """Inside a cell or trial of a run in execution_mode "batch"
+        (provider_batches) and calling OpenAI's own API with a key."""
+        import provider_batches
+
+        return provider_batches.active_scope() is not None and bool(
+            getattr(self, "api_key", None)
+        )
+
     @staticmethod
     def _is_responses_api_only_model(model_name: str) -> bool:
         """OpenAI's `*-pro` reasoning tiers (gpt-5-pro, gpt-5.5-pro,
@@ -331,6 +340,20 @@ class OpenAIService(BaseAIService):
         The call is streamed (``chat_stream``), with usage from the final
         chunk (``stream_options.include_usage``). A model the API refuses to
         stream is asked again without streaming."""
+        if self._in_batch_scope():
+            # A run in execution_mode "batch": the answer comes from the
+            # Batch API (provider_batches), as the same completion body.
+            import provider_batches
+
+            record_request("OpenAI", "chat.completions", api_params, capture="sdk_kwargs")
+            body = provider_batches.batch_call(
+                "openai",
+                provider_batches.OPENAI_CHAT,
+                provider_batches.openai_body(api_params),
+                self.api_key,
+            )
+            read = {"streamed": False, **provider_batches.take_read_metadata()}
+            return body, self._chat_usage(body.get("usage") or {}), read
         create = self.client.chat.completions.create
         params = {**api_params, "stream": True, "stream_options": {"include_usage": True}}
         stream = ChatCompletionStream("OpenAI")
@@ -356,6 +379,18 @@ class OpenAIService(BaseAIService):
         the non-streamed call returns (``response.completed``, or
         ``response.incomplete`` when the answer was cut short); a model the
         API refuses to stream is asked again without streaming."""
+        if self._in_batch_scope():
+            import provider_batches
+            from openai.types.responses import Response
+
+            record_request("OpenAI", "openai.responses", api_params, capture="sdk_kwargs")
+            body = provider_batches.batch_call(
+                "openai",
+                provider_batches.OPENAI_RESPONSES,
+                provider_batches.openai_body(api_params),
+                self.api_key,
+            )
+            return Response.model_validate(body), False
         params = {**api_params, "stream": True}
         final: Dict[str, Any] = {}
 
@@ -721,6 +756,9 @@ class OpenAIService(BaseAIService):
         unsupported_dropped = ["top_p", "frequency_penalty", "presence_penalty", "seed"]
 
         response, streamed = self._response(api_params)
+        import provider_batches
+
+        read = provider_batches.take_read_metadata()
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -816,6 +854,7 @@ class OpenAIService(BaseAIService):
                 ),
                 "api_endpoint": "responses",
                 "streamed": streamed,
+                **read,
                 "retry_attempts": _get_retry_history_snapshot(),
                 "retry_count": len(_get_retry_history_snapshot()),
                 "provider_route": getattr(self, "_key_resolution_route", None),

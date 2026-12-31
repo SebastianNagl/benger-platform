@@ -8,7 +8,7 @@ import logging
 import uuid
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -160,6 +160,10 @@ class GenerationRequest(BaseModel):
     # The org whose keys pay for this run ("billed to"); must be one of the
     # caller's billing options for the project. None = the default rule.
     billing_organization_id: Optional[str] = None
+    # "batch": the OpenAI and Anthropic calls go through the providers'
+    # Batch APIs at half the price and answer within 24 hours
+    # (shared/provider_batches.py); other providers answer in real time.
+    execution_mode: Literal["realtime", "batch"] = "realtime"
 
 
 class GenerationResponse(BaseModel):
@@ -1137,6 +1141,11 @@ async def start_generation(
             runs_requested=runs_per_task,
             runs_completed=0,
             runs_failed=0,
+            **(
+                {"generation_metadata": {"execution_mode": "batch"}}
+                if request.execution_mode == "batch"
+                else {}
+            ),
             created_by=current_user.id,
             organization_id=org_id,  # Issue #1180: Track org context
             created_at=datetime.now(),
@@ -1176,6 +1185,7 @@ async def start_generation(
             organization_id=o_id,
             run_index=run_idx,
             epoch=0,
+            execution_mode=request.execution_mode,
         )
 
     # Estimate completion time (rough estimate for parallel processing)

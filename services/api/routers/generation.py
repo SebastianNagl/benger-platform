@@ -31,6 +31,7 @@ from database import get_async_db, get_db
 from models import Generation as DBLLMResponse
 from models import ResponseGeneration as DBResponseGeneration
 from project_models import Project, Task
+from provider_batches import execution_mode_of
 from redis_cache import get_redis_client
 from services.usage_limits import check_active_runs
 from routers.generation_revoke import (
@@ -431,6 +432,9 @@ def _dispatch_generation_trials(generation, run_indices: list) -> None:
             organization_id=generation.organization_id,
             run_index=run_index,
             epoch=epoch,
+            # A batch job stays one: its trials read the answers the
+            # provider batch jobs returned meanwhile.
+            execution_mode=execution_mode_of(generation.generation_metadata),
         )
 
 

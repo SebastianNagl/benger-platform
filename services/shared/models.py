@@ -5247,3 +5247,100 @@ class BugReport(Base):
 
     def __repr__(self):
         return f"<BugReport(id={self.id}, status={self.status})>"
+
+
+class ProviderBatch(Base):
+    """One job on a provider's Batch API (OpenAI ``/v1/batches``, Anthropic
+    Message Batches) holding the requests of runs in ``execution_mode``
+    ``batch`` (migration 203, ``provider_batches.py``).
+
+    ``id`` is the provider's batch id. ``credential`` is the API key the job
+    was submitted with, encrypted like stored keys and cleared once the job
+    has ended and its results are read.
+    """
+
+    __tablename__ = "provider_batches"
+
+    id = Column(String, primary_key=True)
+    provider = Column(String(32), nullable=False)
+    endpoint = Column(String(64), nullable=False)
+    model = Column(String, nullable=True)
+    status = Column(String(32), nullable=False, default="submitted", server_default="submitted")
+    provider_status = Column(String(32), nullable=True)
+    credential = Column(Text, nullable=True)
+    credential_fingerprint = Column(String(64), nullable=False)
+    request_count = Column(Integer, nullable=False, default=0, server_default="0")
+    input_file_id = Column(String, nullable=True)
+    error = Column(Text, nullable=True)
+    submitted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    checked_at = Column(DateTime(timezone=True), nullable=True)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('submitted', 'ended')", name="ck_provider_batches_status"
+        ),
+        Index("ix_provider_batches_status", "status"),
+    )
+
+
+class ProviderBatchRequest(Base):
+    """One provider call of a run in ``execution_mode`` ``batch``.
+
+    The call's request body waits as ``pending`` until the beat sweep
+    submits it to the provider's Batch API (``submitted``), and holds the
+    answer (``succeeded``) or why there is none (``errored``, ``expired``,
+    ``canceled``) once the job ended. The cell or trial that made the call
+    is then sent again (``redispatch``) and reads the answer instead of
+    calling the provider. ``call_key`` identifies the call within its run:
+    the cell or trial (``scope_key``), the judge it belongs to (``label``),
+    the request and how often the cell sent the same request before.
+    """
+
+    __tablename__ = "provider_batch_requests"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    call_key = Column(String(64), nullable=False)
+    run_kind = Column(String(16), nullable=False)
+    run_id = Column(String, nullable=False)
+    scope_key = Column(String, nullable=False)
+    label = Column(String, nullable=False, default="", server_default="")
+    provider = Column(String(32), nullable=False)
+    endpoint = Column(String(64), nullable=False)
+    model = Column(String, nullable=False)
+    body = Column(JSONB, nullable=True)
+    credential = Column(Text, nullable=True)
+    credential_fingerprint = Column(String(64), nullable=False)
+    redispatch = Column(JSONB, nullable=False)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    batch_id = Column(
+        String, ForeignKey("provider_batches.id", ondelete="SET NULL"), nullable=True
+    )
+    result = Column(JSONB, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    # The cell or trial read the stored answer (or its error) itself.
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    # A failure that was raised once; a later call with the same key asks
+    # the provider again.
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    redispatched_at = Column(DateTime(timezone=True), nullable=True)
+    replay_group = Column(String, nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'submitted', 'succeeded', 'errored', 'expired', 'canceled')",
+            name="ck_provider_batch_requests_status",
+        ),
+        CheckConstraint(
+            "run_kind IN ('evaluation', 'generation')",
+            name="ck_provider_batch_requests_run_kind",
+        ),
+        Index("ix_provider_batch_requests_call_key", "call_key"),
+        Index("ix_provider_batch_requests_run", "run_kind", "run_id"),
+        Index("ix_provider_batch_requests_status", "status"),
+        Index("ix_provider_batch_requests_batch", "batch_id"),
+    )

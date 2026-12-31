@@ -15,7 +15,7 @@ import json as _stdjson
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, model_validator
@@ -92,11 +92,20 @@ class EvaluationRunRequest(BaseModel):
     # The org whose keys pay for the judge calls ("billed to"); must be one
     # of the caller's billing options for the project. None = the default rule.
     billing_organization_id: Optional[str] = None
+    # "batch": the OpenAI and Anthropic judge calls of the model-generation
+    # cells go through the providers' Batch APIs at half the price and
+    # answer within 24 hours (shared/provider_batches.py). Gradings of
+    # submitted answers always run in real time.
+    execution_mode: Literal["realtime", "batch"] = "realtime"
 
     @model_validator(mode="after")
     def _outdated_only_excludes_force_rerun(self) -> "EvaluationRunRequest":
         if self.outdated_only and self.force_rerun:
             raise ValueError("outdated_only and force_rerun exclude each other")
+        if self.outdated_only and self.execution_mode == "batch":
+            # A re-grade writes drafts of submitted answers a teacher
+            # releases: it is never left waiting for a batch job.
+            raise ValueError("outdated_only runs in real time; execution_mode batch excludes it")
         return self
 
 

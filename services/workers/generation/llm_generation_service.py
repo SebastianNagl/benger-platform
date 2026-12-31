@@ -2138,6 +2138,11 @@ def generate_llm_responses_impl(
             # Add structure_key to metadata if provided (Issue #762)
             if structure_key:
                 metadata["structure_key"] = structure_key
+            # A job in execution_mode "batch" stays one for its resume/retry.
+            from provider_batches import BATCH, execution_mode_of
+
+            if execution_mode_of(generation.generation_metadata) == BATCH:
+                metadata["execution_mode"] = BATCH
             generation.generation_metadata = json.dumps(metadata)
 
             # Store prompt provenance and parameters

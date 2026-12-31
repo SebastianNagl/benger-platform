@@ -386,7 +386,7 @@ class TestBatchGradingNotification:
 
 
 class TestFinalizeWiresTheBatchTrigger:
-    def _finalize(self, any_child_completed):
+    def _finalize(self, any_child_completed, batch_calls_open=False):
         evaluation = types.SimpleNamespace(
             id="run1",
             project_id="p1",
@@ -414,9 +414,17 @@ class TestFinalizeWiresTheBatchTrigger:
             "sqlalchemy.orm.attributes.flag_modified"
         ), patch.dict(
             sys.modules, {"report_service": fake_report_service}
+        ), patch(
+            "provider_batches.has_open_requests", return_value=batch_calls_open
         ):
             out = finalize_evaluation_run(None, "run1")
         return out, batch_trigger, db, evaluation
+
+    def test_a_run_waiting_for_a_provider_batch_job_stays_running(self):
+        out, batch_trigger, _, evaluation = self._finalize(True, batch_calls_open=True)
+        assert out["reason"] == "batch_pending"
+        assert evaluation.status == "running"
+        batch_trigger.assert_not_called()
 
     def test_completed_run_notifies_annotators(self):
         out, batch_trigger, db, evaluation = self._finalize(True)

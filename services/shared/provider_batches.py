@@ -1,0 +1,706 @@
+"""Batch execution mode: runs whose OpenAI and Anthropic calls go through the
+providers' Batch APIs at half the price.
+
+An evaluation run or a generation run started with ``execution_mode``
+``batch`` (opt-in; never a grading on submit, an exam grading or any other
+grading a person waits for) sends its OpenAI and Anthropic calls through the
+providers' Batch APIs instead of calling them one by one:
+
+1. A cell (one graded answer) or a trial (one generated answer) runs as
+   always, inside :func:`batch_scope`. When it reaches a provider call, the
+   provider service hands the request to :func:`batch_call` instead of
+   sending it. The first time, that records the request body as a
+   ``pending`` :class:`models.ProviderBatchRequest` and raises
+   :class:`BatchPending`; the cell skips the judge whose call is pending and
+   finishes the rest (a trial ends there).
+2. The beat sweep (:func:`sweep`, every two minutes) submits the pending
+   requests of a provider, key and model as one batch job, polls the jobs and
+   stores every answer (``succeeded``) or why there is none (``errored``,
+   ``expired``, ``canceled``) on its request.
+3. Once every call of a cell or trial has ended, the sweep sends it again.
+   It runs the same code, and each provider call now finds its answer
+   (:func:`batch_call` returns the stored response body, which the service
+   reads like a live answer) or fails like a failed live call. A call the
+   cell makes only now (a retry after an unparsable answer, a second turn) is
+   the next round.
+
+A call is identified within its run by the cell or trial (``scope_key``),
+the judge it belongs to (``label``, :func:`call_label`), its request body,
+and how often the same cell sent that body before in the same execution, so
+repeated judges and retries with the same prompt stay separate calls.
+
+Other providers keep calling in real time inside a batch run; each answer
+records ``execution_mode`` (``batch`` or absent) in its metadata, and its
+cost is priced at the Batch API discount (``provider_capabilities``).
+
+``BatchPending`` derives from ``BaseException`` so the services' and the
+judges' ``except Exception`` error handling (retries, error rows) lets it
+pass to the cell, which is the one place that handles it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import hashlib
+import io
+import json
+import logging
+import uuid
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+REALTIME = "realtime"
+BATCH = "batch"
+EXECUTION_MODES = (REALTIME, BATCH)
+
+#: Providers whose Batch API the platform uses.
+BATCH_PROVIDERS = ("openai", "anthropic")
+
+OPENAI_CHAT = "/v1/chat/completions"
+OPENAI_RESPONSES = "/v1/responses"
+ANTHROPIC_MESSAGES = "/v1/messages"
+
+OPEN_STATUSES = ("pending", "submitted")
+ENDED_STATUSES = ("succeeded", "errored", "expired", "canceled")
+
+#: Requests one batch job may hold. Both APIs allow more (OpenAI 50,000 and
+#: 200 MB, Anthropic 100,000 and 256 MB); a smaller job keeps one upload or
+#: one results file small and ends sooner.
+MAX_REQUESTS_PER_JOB = 2000
+MAX_JOB_BYTES = 100 * 1024 * 1024
+
+#: Ended runs keep their request rows this long (a resumed run reads them).
+RETENTION = timedelta(days=7)
+
+
+class BatchPending(BaseException):
+    """The provider call waits for its batch job; the cell defers it."""
+
+
+class BatchItemFailed(Exception):
+    """The batch job ended without an answer for this call (an error the
+    provider returned, the job expired or was canceled). Not transient: the
+    call fails like a failed live call."""
+
+
+@dataclass
+class BatchScope:
+    """The cell or trial whose provider calls go to the Batch API."""
+
+    run_kind: str
+    run_id: str
+    scope_key: str
+    #: How the sweep sends the cell or trial again:
+    #: ``{"task": <celery task name>, "kwargs": {...}}``.
+    redispatch: Dict[str, Any]
+    occurrences: Counter = field(default_factory=Counter)
+    #: Labels whose call is pending in this execution.
+    deferred: List[str] = field(default_factory=list)
+
+
+_scope: contextvars.ContextVar[Optional[BatchScope]] = contextvars.ContextVar(
+    "provider_batch_scope", default=None
+)
+_label: contextvars.ContextVar[str] = contextvars.ContextVar("provider_batch_label", default="")
+_last_read: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar(
+    "provider_batch_last_read", default=None
+)
+
+
+@contextlib.contextmanager
+def batch_scope(run_kind: str, run_id: str, scope_key: str, redispatch: Dict[str, Any]):
+    """Run the body with its OpenAI and Anthropic calls on the Batch API."""
+    scope = BatchScope(run_kind, str(run_id), scope_key, redispatch)
+    token = _scope.set(scope)
+    try:
+        yield scope
+    finally:
+        _scope.reset(token)
+
+
+@contextlib.contextmanager
+def call_label(label: str):
+    """Name the judge (or other unit) the calls of the body belong to, so a
+    later execution can run only the deferred ones (the cell's
+    ``retry_pairs``)."""
+    token = _label.set(label)
+    try:
+        yield
+    finally:
+        _label.reset(token)
+
+
+def active_scope() -> Optional[BatchScope]:
+    return _scope.get()
+
+
+def take_read_metadata() -> Dict[str, Any]:
+    """Metadata of the last :func:`batch_call` that returned an answer in
+    this context (``execution_mode``, ``provider_batch_id``), once; empty
+    after a live call."""
+    meta = _last_read.get()
+    _last_read.set(None)
+    return dict(meta) if meta else {}
+
+
+def is_batch_mode(value: Any) -> bool:
+    return value == BATCH
+
+
+def execution_mode_of(metadata: Any) -> str:
+    """The ``execution_mode`` a run's metadata records (a dict, or the JSON
+    string the generation worker stores), ``realtime`` without one."""
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except ValueError:
+            return REALTIME
+    mode = metadata.get("execution_mode") if isinstance(metadata, dict) else None
+    return BATCH if mode == BATCH else REALTIME
+
+
+def _digest(*parts: Any) -> str:
+    raw = json.dumps(parts, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def credential_fingerprint(api_key: str) -> str:
+    return hashlib.sha256((api_key or "").encode("utf-8")).hexdigest()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _session_factory():
+    from database import SessionLocal
+
+    return SessionLocal
+
+
+# ---------------------------------------------------------------------------
+# The call side
+# ---------------------------------------------------------------------------
+
+
+def batch_call(
+    provider: str,
+    endpoint: str,
+    body: Dict[str, Any],
+    api_key: str,
+    session_factory: Optional[Callable[[], Any]] = None,
+) -> Dict[str, Any]:
+    """The provider's response body for ``body`` from the Batch API.
+
+    Returns the stored answer (and notes ``execution_mode``/the job id for
+    :func:`take_read_metadata`), raises :class:`BatchItemFailed` for a call
+    that ended without one, and records the call and raises
+    :class:`BatchPending` when there is no answer yet.
+    """
+    scope = active_scope()
+    if scope is None:
+        raise RuntimeError("batch_call outside a batch scope")
+    from models import ProviderBatchRequest
+
+    label = _label.get()
+    request_hash = _digest(provider, endpoint, body)
+    occurrence = scope.occurrences[(label, request_hash)]
+    scope.occurrences[(label, request_hash)] += 1
+    key = _digest(scope.run_kind, scope.run_id, scope.scope_key, label, request_hash, occurrence)
+
+    db = (session_factory or _session_factory())()
+    try:
+        row = (
+            db.query(ProviderBatchRequest)
+            .filter(
+                ProviderBatchRequest.call_key == key,
+                ProviderBatchRequest.consumed_at.is_(None),
+            )
+            .order_by(ProviderBatchRequest.created_at.desc())
+            .first()
+        )
+        if row is not None and row.status == "succeeded":
+            if row.read_at is None and row.redispatched_at is None:
+                row.read_at = _now()
+                db.commit()
+            _last_read.set({"execution_mode": BATCH, "provider_batch_id": row.batch_id})
+            return row.result or {}
+        if row is not None and row.status in ENDED_STATUSES:
+            message = row.error or f"the batch job ended without an answer ({row.status})"
+            row.consumed_at = _now()
+            if row.read_at is None and row.redispatched_at is None:
+                row.read_at = row.consumed_at
+            db.commit()
+            raise BatchItemFailed(f"{provider} batch: {message}")
+        if row is None:
+            from encryption_service import encryption_service
+
+            db.add(
+                ProviderBatchRequest(
+                    call_key=key,
+                    run_kind=scope.run_kind,
+                    run_id=scope.run_id,
+                    scope_key=scope.scope_key,
+                    label=label,
+                    provider=provider,
+                    endpoint=endpoint,
+                    model=str(body.get("model") or ""),
+                    body=body,
+                    credential=encryption_service.encrypt_api_key(api_key),
+                    credential_fingerprint=credential_fingerprint(api_key),
+                    redispatch=scope.redispatch,
+                    status="pending",
+                )
+            )
+            db.commit()
+        scope.deferred.append(label)
+        raise BatchPending(label)
+    finally:
+        db.close()
+
+
+def anthropic_body(api_params: Dict[str, Any]) -> Dict[str, Any]:
+    """The Message Batches ``params`` of a Messages call: the request with
+    the fields the SDK sends through ``extra_body`` at the top level."""
+    body = {k: v for k, v in api_params.items() if k != "extra_body"}
+    body.update(api_params.get("extra_body") or {})
+    return body
+
+
+def openai_body(api_params: Dict[str, Any]) -> Dict[str, Any]:
+    """The JSONL ``body`` of a Chat Completions or Responses call."""
+    body = {k: v for k, v in api_params.items() if k not in ("stream", "stream_options", "extra_body")}
+    body.update(api_params.get("extra_body") or {})
+    return body
+
+
+def has_open_requests(db, run_kind: str, run_id: str) -> bool:
+    """Whether a call of the run still waits for its job, its replay, or the
+    end of its replay (see :func:`settle_replay_group`)."""
+    from models import ProviderBatchRequest as R
+    from sqlalchemy import and_, or_
+
+    return (
+        db.query(R.id)
+        .filter(
+            R.run_kind == run_kind,
+            R.run_id == str(run_id),
+            R.settled_at.is_(None),
+            or_(
+                R.status.in_(OPEN_STATUSES),
+                and_(R.read_at.is_(None), R.redispatched_at.is_(None)),
+                R.redispatched_at.isnot(None),
+            ),
+        )
+        .first()
+        is not None
+    )
+
+
+def settle_replay_group(db, run_id: str, group: Optional[str]) -> int:
+    """Mark the requests a replay chord read as done (its finalize runs after
+    every replay cell). The answers stay: a cell that deferred another call
+    reads them again in its next round; :func:`purge` drops them."""
+    if not group:
+        return 0
+    from models import ProviderBatchRequest as R
+
+    now = _now()
+    count = (
+        db.query(R)
+        .filter(R.run_id == str(run_id), R.replay_group == group, R.settled_at.is_(None))
+        .update(
+            {R.settled_at: now, R.credential: None},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    return count
+
+
+def run_summary(db, run_kind: str, run_id: str) -> Dict[str, int]:
+    """Count of the run's batch calls per status."""
+    from models import ProviderBatchRequest as R
+    from sqlalchemy import func
+
+    rows = (
+        db.query(R.status, func.count(R.id))
+        .filter(R.run_kind == run_kind, R.run_id == str(run_id))
+        .group_by(R.status)
+        .all()
+    )
+    return {status: count for status, count in rows}
+
+
+# ---------------------------------------------------------------------------
+# The sweep
+# ---------------------------------------------------------------------------
+
+
+def _client(provider: str, api_key: str):
+    if provider == "anthropic":
+        from ai_services.anthropic_service import anthropic_client
+
+        return anthropic_client(api_key)
+    from ai_services.openai_service import openai_client
+
+    return openai_client(api_key)
+
+
+def _decrypt(value: Optional[str]) -> Optional[str]:
+    if not value:
+        return None
+    from encryption_service import encryption_service
+
+    return encryption_service.decrypt_api_key(value)
+
+
+def _run_accepts_work(db, run_kind: str, run_id: str) -> Optional[str]:
+    """The run's status (None when it is gone)."""
+    if run_kind == "evaluation":
+        from models import EvaluationRun
+
+        return db.query(EvaluationRun.status).filter(EvaluationRun.id == run_id).scalar()
+    from models import ResponseGeneration
+
+    return db.query(ResponseGeneration.status).filter(ResponseGeneration.id == run_id).scalar()
+
+
+RUNNING = {"evaluation": ("pending", "running"), "generation": ("pending", "running")}
+WAITING = {"evaluation": ("paused",), "generation": ("paused",)}
+
+
+def _jobs(rows: List[Any]) -> Iterable[List[Any]]:
+    """``rows`` cut into jobs below the request and size limits."""
+    job: List[Any] = []
+    size = 0
+    for row in rows:
+        row_size = len(json.dumps(row.body or {}, ensure_ascii=False).encode("utf-8"))
+        if job and (len(job) >= MAX_REQUESTS_PER_JOB or size + row_size > MAX_JOB_BYTES):
+            yield job
+            job, size = [], 0
+        job.append(row)
+        size += row_size
+    if job:
+        yield job
+
+
+def _submit_job(provider: str, endpoint: str, api_key: str, rows: List[Any]) -> Tuple[str, Optional[str]]:
+    """Submit ``rows`` as one job; ``(batch id, input file id)``."""
+    client = _client(provider, api_key)
+    if provider == "anthropic":
+        job = client.messages.batches.create(
+            requests=[{"custom_id": row.id, "params": row.body} for row in rows]
+        )
+        return job.id, None
+    lines = "\n".join(
+        json.dumps(
+            {"custom_id": row.id, "method": "POST", "url": endpoint, "body": row.body},
+            ensure_ascii=False,
+        )
+        for row in rows
+    )
+    upload = client.files.create(
+        file=("benger-batch.jsonl", io.BytesIO(lines.encode("utf-8"))), purpose="batch"
+    )
+    job = client.batches.create(
+        input_file_id=upload.id, endpoint=endpoint, completion_window="24h"
+    )
+    return job.id, upload.id
+
+
+def submit_pending(db) -> int:
+    """Submit the pending requests of running runs, one job per provider,
+    endpoint, key and model. Requests of ended runs are canceled; those of
+    paused runs wait."""
+    from models import ProviderBatch, ProviderBatchRequest as R
+
+    pending = db.query(R).filter(R.status == "pending").order_by(R.created_at).all()
+    groups: Dict[Tuple[str, str, str, str], List[Any]] = defaultdict(list)
+    statuses: Dict[Tuple[str, str], Optional[str]] = {}
+    now = _now()
+    for row in pending:
+        run = (row.run_kind, row.run_id)
+        if run not in statuses:
+            statuses[run] = _run_accepts_work(db, *run)
+        status = statuses[run]
+        if status in WAITING[row.run_kind]:
+            continue
+        if status not in RUNNING[row.run_kind]:
+            row.status = "canceled"
+            row.error = f"the run ended ({status}) before the request was submitted"
+            row.completed_at = now
+            row.credential = None
+            continue
+        groups[(row.provider, row.endpoint, row.credential_fingerprint, row.model)].append(row)
+    db.commit()
+
+    submitted = 0
+    for (provider, endpoint, fingerprint, model), rows in groups.items():
+        api_key = _decrypt(rows[0].credential)
+        for job_rows in _jobs(rows):
+            try:
+                batch_id, input_file_id = _submit_job(provider, endpoint, api_key, job_rows)
+            except Exception as exc:  # noqa: BLE001 - one job must not stop the sweep
+                logger.warning("%s batch submission failed: %s", provider, exc)
+                continue
+            db.add(
+                ProviderBatch(
+                    id=batch_id,
+                    provider=provider,
+                    endpoint=endpoint,
+                    model=model,
+                    status="submitted",
+                    credential=job_rows[0].credential,
+                    credential_fingerprint=fingerprint,
+                    request_count=len(job_rows),
+                    input_file_id=input_file_id,
+                    submitted_at=_now(),
+                )
+            )
+            for row in job_rows:
+                row.status = "submitted"
+                row.batch_id = batch_id
+                row.submitted_at = _now()
+                row.credential = None
+            db.commit()
+            submitted += len(job_rows)
+            logger.info("Submitted %d %s requests as batch %s", len(job_rows), provider, batch_id)
+    return submitted
+
+
+def _error_text(error: Any) -> str:
+    if isinstance(error, dict):
+        inner = error.get("error") if isinstance(error.get("error"), dict) else error
+        return str(inner.get("message") or inner.get("type") or inner.get("code") or error)
+    return str(error)
+
+
+def _anthropic_results(client, batch) -> Tuple[bool, str, Dict[str, Tuple[str, Any, Optional[str]]]]:
+    job = client.messages.batches.retrieve(batch.id)
+    status = getattr(job, "processing_status", None) or ""
+    if status != "ended":
+        return False, status, {}
+    results: Dict[str, Tuple[str, Any, Optional[str]]] = {}
+    for entry in client.messages.batches.results(batch.id):
+        outcome = entry.result
+        kind = getattr(outcome, "type", None)
+        if kind == "succeeded":
+            results[entry.custom_id] = ("succeeded", outcome.message.model_dump(mode="json"), None)
+        elif kind == "errored":
+            error = getattr(outcome, "error", None)
+            dumped = error.model_dump(mode="json") if hasattr(error, "model_dump") else error
+            results[entry.custom_id] = ("errored", None, _error_text(dumped))
+        else:
+            results[entry.custom_id] = (
+                "expired" if kind == "expired" else "canceled",
+                None,
+                f"the batch request was {kind}",
+            )
+    return True, status, results
+
+
+def _file_lines(client, file_id: Optional[str]) -> List[Dict[str, Any]]:
+    if not file_id:
+        return []
+    content = client.files.content(file_id)
+    text = content.text if hasattr(content, "text") else content.read().decode("utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _openai_results(client, batch) -> Tuple[bool, str, Dict[str, Tuple[str, Any, Optional[str]]]]:
+    job = client.batches.retrieve(batch.id)
+    status = getattr(job, "status", None) or ""
+    if status not in ("completed", "expired", "cancelled", "failed"):
+        return False, status, {}
+    results: Dict[str, Tuple[str, Any, Optional[str]]] = {}
+    for line in _file_lines(client, getattr(job, "output_file_id", None)) + _file_lines(
+        client, getattr(job, "error_file_id", None)
+    ):
+        custom_id = line.get("custom_id")
+        response = line.get("response") or {}
+        if response.get("status_code") == 200 and isinstance(response.get("body"), dict):
+            results[custom_id] = ("succeeded", response["body"], None)
+            continue
+        error = line.get("error") or (response.get("body") or {}).get("error") or response
+        kind = "expired" if (isinstance(error, dict) and error.get("code") == "batch_expired") else "errored"
+        results[custom_id] = (kind, None, _error_text(error))
+    if status == "failed":
+        errors = getattr(job, "errors", None)
+        data = getattr(errors, "data", None) or []
+        reason = "; ".join(str(getattr(e, "message", e)) for e in data) or "the batch job failed"
+        results.setdefault("__job__", ("errored", None, reason))
+    return True, status, results
+
+
+def poll_submitted(db) -> int:
+    """Read the answers of the jobs that have ended; returns how many
+    requests got one."""
+    from models import ProviderBatch, ProviderBatchRequest as R
+
+    ended = 0
+    for batch in db.query(ProviderBatch).filter(ProviderBatch.status == "submitted").all():
+        api_key = _decrypt(batch.credential)
+        try:
+            client = _client(batch.provider, api_key)
+            reader = _anthropic_results if batch.provider == "anthropic" else _openai_results
+            done, provider_status, results = reader(client, batch)
+        except Exception as exc:  # noqa: BLE001 - retried on the next sweep
+            logger.warning("%s batch %s could not be read: %s", batch.provider, batch.id, exc)
+            continue
+        batch.provider_status = provider_status
+        batch.checked_at = _now()
+        if not done:
+            db.commit()
+            continue
+        now = _now()
+        job_error = results.pop("__job__", None)
+        for row in db.query(R).filter(R.batch_id == batch.id, R.status == "submitted").all():
+            status, result, error = results.get(row.id) or job_error or (
+                "canceled" if provider_status in ("cancelled", "canceled") else "expired",
+                None,
+                f"the batch job ended ({provider_status}) without an answer for the request",
+            )
+            row.status = status
+            row.result = result
+            row.error = error
+            row.completed_at = now
+            row.body = None
+            ended += 1
+        batch.status = "ended"
+        batch.ended_at = now
+        batch.credential = None
+        db.commit()
+        logger.info("%s batch %s ended (%s)", batch.provider, batch.id, provider_status)
+    return ended
+
+
+def _retry_pairs(labels: Iterable[str]) -> List[List[str]]:
+    pairs = []
+    for label in sorted(set(labels)):
+        if "|" in label:
+            judge_run_id, field_key = label.split("|", 1)
+            pairs.append([judge_run_id, field_key])
+    return pairs
+
+
+def redispatch_ended(db, send_task: Callable[..., Any]) -> int:
+    """Send again every cell or trial whose calls have all ended, so it reads
+    its answers. Returns how many were sent.
+
+    ``send_task(kind, run_id, items, group)`` sends them: for an evaluation
+    run the replay cells as one chord with the finalize callback, for a
+    generation one trial each. A run that ended is settled without a replay;
+    a paused one waits (its resume reads the answers).
+    """
+    from models import ProviderBatchRequest as R
+
+    ended = (
+        db.query(R)
+        .filter(
+            R.status.in_(ENDED_STATUSES),
+            R.redispatched_at.is_(None),
+            R.read_at.is_(None),
+            R.settled_at.is_(None),
+        )
+        .all()
+    )
+    by_scope: Dict[Tuple[str, str, str], List[Any]] = defaultdict(list)
+    for row in ended:
+        by_scope[(row.run_kind, row.run_id, row.scope_key)].append(row)
+
+    sent = 0
+    by_run: Dict[Tuple[str, str], List[Tuple[Dict[str, Any], List[Any]]]] = defaultdict(list)
+    now = _now()
+    for (run_kind, run_id, scope_key), rows in by_scope.items():
+        still_open = (
+            db.query(R.id)
+            .filter(
+                R.run_kind == run_kind,
+                R.run_id == run_id,
+                R.scope_key == scope_key,
+                R.status.in_(OPEN_STATUSES),
+            )
+            .first()
+        )
+        if still_open is not None:
+            continue
+        status = _run_accepts_work(db, run_kind, run_id)
+        if status in WAITING[run_kind]:
+            continue
+        if status not in RUNNING[run_kind]:
+            for row in rows:
+                row.redispatched_at = now
+                row.settled_at = now
+                row.body = row.result = row.credential = None
+            continue
+        redispatch = dict(rows[-1].redispatch or {})
+        kwargs = dict(redispatch.get("kwargs") or {})
+        if run_kind == "evaluation":
+            kwargs["retry_pairs"] = _retry_pairs(r.label for r in rows) or kwargs.get("retry_pairs")
+            kwargs["batch_round"] = int(kwargs.get("batch_round") or 0) + 1
+        redispatch["kwargs"] = kwargs
+        by_run[(run_kind, run_id)].append((redispatch, rows))
+    db.commit()
+
+    for (run_kind, run_id), items in by_run.items():
+        group = uuid.uuid4().hex
+        # Marked before the send: a replay cell may read its answers (and the
+        # replay's finalize settle them) before this sweep would commit.
+        now = _now()
+        for _, rows in items:
+            for row in rows:
+                row.redispatched_at = now
+                row.replay_group = group
+                if run_kind == "generation":
+                    # A trial has no finalize: it is done once sent again.
+                    row.settled_at = now
+        db.commit()
+        try:
+            send_task(run_kind, run_id, [redispatch for redispatch, _ in items], group)
+        except Exception as exc:  # noqa: BLE001 - retried on the next sweep
+            logger.warning("replay of %s %s could not be sent: %s", run_kind, run_id, exc)
+            for _, rows in items:
+                for row in rows:
+                    row.redispatched_at = row.replay_group = row.settled_at = None
+            db.commit()
+            continue
+        sent += len(items)
+    return sent
+
+
+def purge(db, now: Optional[datetime] = None) -> int:
+    """Delete the request rows and ended jobs older than :data:`RETENTION`."""
+    from models import ProviderBatch, ProviderBatchRequest as R
+    from sqlalchemy import or_
+
+    cutoff = (now or _now()) - RETENTION
+    count = (
+        db.query(R)
+        .filter(
+            R.created_at < cutoff,
+            or_(R.settled_at.isnot(None), R.status.in_(ENDED_STATUSES)),
+        )
+        .delete(synchronize_session=False)
+    )
+    db.query(ProviderBatch).filter(
+        ProviderBatch.status == "ended", ProviderBatch.ended_at < cutoff
+    ).delete(synchronize_session=False)
+    db.commit()
+    return count
+
+
+def sweep(db, send_task: Callable[..., Any]) -> Dict[str, int]:
+    """One beat tick: read ended jobs, send their cells again, submit what
+    is pending, drop old rows."""
+    return {
+        "ended": poll_submitted(db),
+        "redispatched": redispatch_ended(db, send_task),
+        "submitted": submit_pending(db),
+        "purged": purge(db),
+    }

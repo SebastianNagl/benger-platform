@@ -115,6 +115,15 @@ app.conf.beat_schedule = {
         "kwargs": {},
     },
     # Problem reports whose delivery was never queued (broker down at submit).
+    # Batch execution mode (provider_batches): submit the waiting OpenAI and
+    # Anthropic calls of batch runs, read the jobs that ended and send their
+    # cells again. Light when nothing waits (three indexed queries).
+    "sweep-provider-batches": {
+        "task": "tasks.sweep_provider_batches",
+        "schedule": crontab(minute="*/2"),
+        "args": (),
+        "kwargs": {},
+    },
     "sweep-pending-bug-reports": {
         "task": "tasks.sweep_pending_bug_reports",
         "schedule": crontab(minute=40),

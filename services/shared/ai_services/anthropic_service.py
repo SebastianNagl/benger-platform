@@ -79,6 +79,14 @@ def _extract_text(content_blocks) -> str:
     )
 
 
+def _batch_read() -> Dict[str, Any]:
+    """``execution_mode``/``provider_batch_id`` of an answer read from the
+    Batch API (``provider_batches``), empty for a live call."""
+    import provider_batches
+
+    return provider_batches.take_read_metadata()
+
+
 def _usage(response: Any) -> Dict[str, int]:
     """The normalized usage of a Messages API answer: ``prompt_tokens`` is
     the whole input (Anthropic's ``input_tokens`` leaves out the tokens read
@@ -132,6 +140,11 @@ class AnthropicService(BaseAIService):
         """Check if Anthropic service is available (API key set)"""
         return self.client != None
 
+    def _in_batch_scope(self) -> bool:
+        import provider_batches
+
+        return provider_batches.active_scope() is not None and bool(self.api_key)
+
     def _message(self, api_params: Dict[str, Any]) -> Any:
         """A Messages API call: the final ``Message``, the same object the
         non-streamed call returns.
@@ -146,6 +159,18 @@ class AnthropicService(BaseAIService):
         raises a retryable error, since its answer is incomplete.
         """
         record_request("Anthropic", "anthropic.messages", api_params, capture="sdk_kwargs")
+        if self._in_batch_scope():
+            # A run in execution_mode "batch": the answer comes from the
+            # Message Batches API (provider_batches), as the same Message.
+            import provider_batches
+
+            result = provider_batches.batch_call(
+                "anthropic",
+                provider_batches.ANTHROPIC_MESSAGES,
+                provider_batches.anthropic_body(api_params),
+                self.api_key,
+            )
+            return anthropic.types.Message.model_validate(result)
         stopped = []
 
         def _open(silence_s: float, total_s: float) -> Any:
@@ -297,6 +322,7 @@ class AnthropicService(BaseAIService):
             logger.info(f"🧠 Using thinking_budget={thinking_budget} for {model_name}")
 
         response = self._message(api_params)
+        read = _batch_read()
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -323,7 +349,7 @@ class AnthropicService(BaseAIService):
         # Cost from llm_models.yaml (single source of truth), cache reads
         # and writes at their own prices. 0.0 if the model isn't in the
         # catalog.
-        cost_usd = usage_cost("anthropic", model_name, usage) or 0.0
+        cost_usd = usage_cost("anthropic", model_name, usage, batch=bool(read)) or 0.0
 
         logger.info(f"🤖 Claude Generation: {model_name}")
         logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
@@ -352,7 +378,8 @@ class AnthropicService(BaseAIService):
                 # Anthropic API does not accept a seed parameter.
                 "seed": None,
                 "created_at": end_time.isoformat(),
-                "streamed": True,
+                "streamed": not read,
+                **read,
                 **self.get_invocation_provenance(),
                 **(tool_request.metadata() if tool_request else {}),
             },
@@ -489,6 +516,7 @@ class AnthropicService(BaseAIService):
             ],
         }
         response = self._message(api_params)
+        read = _batch_read()
 
         end_time = datetime.now()
         response_time_ms = int((end_time - start_time).total_seconds() * 1000)
@@ -503,7 +531,7 @@ class AnthropicService(BaseAIService):
         total_tokens = usage["total_tokens"]
         # Priced from the catalog like generate(); this path used to bill
         # every model at Claude 3.5 Sonnet's $3 / $15.
-        cost_usd = usage_cost("anthropic", model_name, usage) or 0.0
+        cost_usd = usage_cost("anthropic", model_name, usage, batch=bool(read)) or 0.0
 
         logger.info(f"🤖 Claude Structured Generation: {model_name}")
         logger.info(f"📊 Tokens: {input_tokens} input + {output_tokens} output = {total_tokens}")
@@ -530,7 +558,8 @@ class AnthropicService(BaseAIService):
                 "seed": None,
                 "structured_output": True,
                 "created_at": end_time.isoformat(),
-                "streamed": True,
+                "streamed": not read,
+                **read,
                 **self.get_invocation_provenance(),
             },
             success=True,
