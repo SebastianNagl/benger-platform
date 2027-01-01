@@ -100,9 +100,11 @@ calls like a failed live call; a rate limit, a server error or a lost
 connection is tried again on the next sweep. A job's creation that got no
 answer (a timeout, a lost connection) is looked up at the provider after 15
 minutes instead: a job found there is read like any other, so no call is
-paid for twice, and calls with no job go back to waiting. Calls whose
-Anthropic job the lookup cannot tell apart from another job with the same
-request count fail after 24 hours. A job holds at most 2,000
+paid for twice, and calls with no job go back to waiting. A lookup the
+provider refuses for good (as above) fails the calls at once; calls whose
+lookup keeps failing for another reason, or whose Anthropic job it cannot
+tell apart from another job with the same request count, fail after 24
+hours. A job holds at most 2,000
 requests, 100 MB and an estimated 2,000,000 tokens (body bytes / 3 plus the
 output limit). A job OpenAI fails over the organization's enqueued-token
 limit (`token_limit_exceeded`) puts its calls back to waiting; they are
