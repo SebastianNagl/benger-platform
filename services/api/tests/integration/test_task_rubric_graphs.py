@@ -442,8 +442,16 @@ class TestServiceWrites:
         assert rekeyed.graph_revision_id == GRAPH_REVISION_ID
         # Another key is refused while a live sheet carries the revision; an
         # archived one no longer counts (its gradings keep their key).
-        with pytest.raises(RubricValidationError, match="anderen Notenschlüssel"):
+        with pytest.raises(RubricValidationError, match="anderen Notenschlüssel") as caught:
             await edit_task_rubric(db, plain, task, grade_scale=SCALE_72, actor_id=owner.id)
+        [message] = caught.value.errors
+        live = sorted([sheet.id, twin.id])[0]
+        assert message == (
+            f"Bogen {live} trägt die Graph-Revision {GRAPH_REVISION_ID} schon mit einem "
+            f"anderen Notenschlüssel als Bogen {plain.id}, und die nicht archivierten "
+            "Bögen einer Aufgabe bewerten eine Revision mit demselben Notenschlüssel. "
+            f"Zuerst Bogen {live} archivieren oder seinen Notenschlüssel angleichen."
+        )
         await archive_task_rubric(db, sheet, task, actor_id=owner.id)
         await archive_task_rubric(db, twin, task, actor_id=owner.id)
         rekeyed = await edit_task_rubric(db, plain, task, grade_scale=SCALE_72, actor_id=owner.id)
@@ -564,7 +572,13 @@ class TestKeyChange:
             with pytest.raises(RubricValidationError, match="anderen Notenschlüssel") as caught:
                 await activate_task_rubric(db, old, task, actor_id=owner.id, slot=slot)
             [message] = caught.value.errors
-            assert old.id in message and clone.id in message
+            # Why (the live clone carries the revision under another key, by
+            # name) and what resolves it, never the new revision a key
+            # change no longer needs.
+            assert message.startswith(f"Bogen {old.id} lässt sich nicht wieder aktivieren: ")
+            assert f"Bogen {clone.id} trägt die Graph-Revision {GRAPH_REVISION_ID}" in message
+            assert f"Zuerst Bogen {clone.id} archivieren oder seinen Notenschlüssel" in message
+            assert "neue Graph-Revision" not in message
         assert (await _reload_rubric(db, old.id)).status == "archived"
         assert (await _reload_rubric(db, clone.id)).status == "active"
         # Once no live sheet carries the revision under another key, it may.
@@ -971,6 +985,27 @@ class TestRoutesWithTheFlag:
             assert (await async_test_client.get(f"{base}/{plain.id}/graphs")).json() == []
             row = (await async_test_client.get(f"{base}/{sheet.id}")).json()
             assert row["graph_revision_id"] == body[1]["revision_id"]
+
+    @pytest.mark.asyncio
+    async def test_activate_refuses_a_replaced_sheet_under_its_old_key(
+        self, async_test_client, async_test_db
+    ):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        sheet = await _graph_sheet(db, project, task, owner, status="active")
+        await _seed_grading(db, project, task, sheet, owner)
+        clone = await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
+        await db.commit()
+        with _as_user(owner):
+            resp = await async_test_client.post(
+                f"/api/projects/{project.id}/task-rubrics/{sheet.id}/activate"
+            )
+        assert resp.status_code == 422, resp.text
+        detail = resp.json()["detail"]
+        assert f"Bogen {sheet.id} lässt sich nicht wieder aktivieren" in detail
+        assert f"Zuerst Bogen {clone.id} archivieren" in detail
+        assert "neue Graph-Revision" not in detail
+        assert (await _reload_rubric(db, clone.id)).status == "active"
 
     @pytest.mark.asyncio
     async def test_graph_reads_need_the_task_content(self, async_test_client, async_test_db):

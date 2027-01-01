@@ -96,7 +96,8 @@ from task_rubric_graphs import (
     GraphDocumentError,
     change_errors,
     check_graph_base,
-    check_revision_key,
+    revision_key_conflict,
+    revision_key_conflict_message,
     current_graph,
     record_graph_revision,
     validate_graph_document,
@@ -754,6 +755,15 @@ async def _record_graph(
         raise RubricValidationError(exc.errors) from exc
 
 
+def reactivation_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why the archived sheet ``rubric_id`` cannot be made live again while
+    the live sheet ``other_id`` carries its revision under another key (the
+    key of a graded sheet is fixed, so the other sheet has to give way)."""
+    return f"Bogen {rubric_id} lässt sich nicht wieder aktivieren: " + (
+        revision_key_conflict_message(rubric_id, other_id, revision_id)
+    )
+
+
 async def activate_task_rubric(
     db: AsyncSession,
     rubric: TaskRubric,
@@ -774,7 +784,9 @@ async def activate_task_rubric(
 
     An archived sheet that carries a graph is made live again only when no
     live sheet of the task carries its revision under another key: else
-    ``RubricValidationError`` naming both sheets, raised before any write.
+    ``RubricValidationError`` (:func:`reactivation_key_conflict_message`:
+    which live sheet carries the revision, and that archiving it or
+    matching its key resolves it), raised before any write.
     """
     if slot not in ACTIVE_SLOT_STATUS:
         raise ValueError(f"slot must be one of {sorted(ACTIVE_SLOT_STATUS)}, not {slot!r}")
@@ -783,12 +795,14 @@ async def activate_task_rubric(
         db, rubric_id=rubric.id, project_id=rubric.project_id, review_state=rubric.review_state
     )
     if rubric.status == "archived" and rubric.graph_revision_id is not None:
-        try:
-            await check_revision_key(
-                db, rubric, rubric.graph_revision_id, rubric.grade_scale
+        other_id = await revision_key_conflict(
+            db, rubric, rubric.graph_revision_id, rubric.grade_scale
+        )
+        if other_id is not None:
+            message = reactivation_key_conflict_message(
+                rubric.id, other_id, rubric.graph_revision_id
             )
-        except GraphDocumentError as exc:
-            raise RubricValidationError(exc.errors) from exc
+            raise RubricValidationError([message])
     await set_rubric_actor(db, actor_id)
     was_mirrored = rubric.status == STATUS_ACTIVE
     others = await db.execute(

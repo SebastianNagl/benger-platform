@@ -373,30 +373,53 @@ async def _line_base(
     return base if base is not None and base.task_id == rubric.task_id else None
 
 
-async def check_revision_key(
+async def revision_key_conflict(
     db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
-) -> None:
-    """Raise :class:`GraphDocumentError` when another sheet of the task that
-    is not archived carries ``revision_id`` under another key than
-    ``grade_scale`` (the key ``rubric`` has with it); writes nothing."""
+) -> Optional[str]:
+    """The id of another sheet of the task that is not archived and carries
+    ``revision_id`` as its current graph under another key than
+    ``grade_scale`` (the key ``rubric`` has with it), else None; writes
+    nothing."""
     others = await db.execute(
-        select(TaskRubric.id, TaskRubric.grade_scale).where(
+        select(TaskRubric.id, TaskRubric.grade_scale)
+        .where(
             TaskRubric.task_id == rubric.task_id,
             TaskRubric.graph_revision_id == revision_id,
             TaskRubric.id != rubric.id,
             TaskRubric.status != "archived",
         )
+        .order_by(TaskRubric.id)
     )
     for other_id, other_scale in others.all():
         if other_scale != grade_scale:
-            raise GraphDocumentError(
-                [
-                    f"Revision {revision_id} gilt für diese Aufgabe schon mit einem "
-                    f"anderen Notenschlüssel (Bogen {other_id}) als auf Bogen "
-                    f"{rubric.id}; ein anderer Notenschlüssel braucht eine neue "
-                    "Graph-Revision."
-                ]
-            )
+            return other_id
+    return None
+
+
+def revision_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why sheet ``rubric_id`` may not carry ``revision_id`` under its key
+    while the live sheet ``other_id`` carries it under another, and what
+    resolves it."""
+    return (
+        f"Bogen {other_id} trägt die Graph-Revision {revision_id} schon mit einem "
+        f"anderen Notenschlüssel als Bogen {rubric_id}, und die nicht archivierten "
+        "Bögen einer Aufgabe bewerten eine Revision mit demselben Notenschlüssel. "
+        f"Zuerst Bogen {other_id} archivieren oder seinen Notenschlüssel angleichen."
+    )
+
+
+async def check_revision_key(
+    db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
+) -> None:
+    """Raise :class:`GraphDocumentError` when another sheet of the task that
+    is not archived carries ``revision_id`` under another key than
+    ``grade_scale`` (:func:`revision_key_conflict`), naming both sheets and
+    what resolves it; writes nothing."""
+    other_id = await revision_key_conflict(db, rubric, revision_id, grade_scale)
+    if other_id is not None:
+        raise GraphDocumentError(
+            [revision_key_conflict_message(rubric.id, other_id, revision_id)]
+        )
 
 
 def change_errors(document: Any, change: str) -> List[str]:
@@ -549,6 +572,8 @@ __all__ = [
     "change_errors",
     "check_graph_base",
     "check_revision_key",
+    "revision_key_conflict",
+    "revision_key_conflict_message",
     "current_graph",
     "current_graph_sync",
     "graph_history",

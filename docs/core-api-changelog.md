@@ -3889,10 +3889,14 @@ event loop.
   outside the graph); `task_rubric_graphs.CHANGE_REIMPORTED`,
   `CHANGE_REKEYED` and `WRITER_CHANGES` name them. A
   revision now names one key among the task's sheets that are not
-  archived (before: all of them; `task_rubric_graphs.check_revision_key`),
-  and `activate_task_rubric` refuses to make an archived sheet live again
-  when a live sheet carries its revision under another key
-  (`RubricValidationError` naming both sheets, 422 on the activate route).
+  archived (before: all of them; `task_rubric_graphs.check_revision_key`,
+  `revision_key_conflict`, `revision_key_conflict_message`), and
+  `activate_task_rubric` refuses to make an archived sheet live again when
+  a live sheet carries its revision under another key
+  (`RubricValidationError` with
+  `task_rubric_service.reactivation_key_conflict_message`: it names the
+  live sheet and says to archive it or match its key; 422 on the activate
+  route).
   And the projection is enforced: a new
   revision through `edit_task_rubric` needs `structure` and `penalties`
   (`None` for none) in the same call, else `RubricValidationError` with

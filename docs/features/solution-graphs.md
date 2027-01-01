@@ -89,9 +89,12 @@ the clone carries the same revision with the new one (its first row is
 `rekeyed` against the sheet it was cloned from). Among a task's sheets that
 are not archived a revision names one key: a sheet takes a revision that
 another such sheet carries as its current graph only with the same
-`grade_scale`, else the write is refused with a validation error.
-Activating an archived sheet again is refused the same way, naming both
-sheets, when a live sheet carries its revision under another key. A
+`grade_scale`, else the write is refused with a validation error that
+names the live sheet and says to archive it or match its key first.
+Activating an archived sheet again is refused the same way when a live
+sheet carries its revision under another key: the archived sheet's key is
+the one its gradings used, so the message names the live sheet and says to
+archive it or match its key, not to make a new revision. A
 document with the current revision id changes only its `revision` record
 (approvals, header defaults) or the key and is recorded as a new row with
 the same revision id; an identical document under the same key records
