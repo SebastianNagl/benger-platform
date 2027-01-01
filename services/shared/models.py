@@ -11,7 +11,7 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import BigInteger, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy import event as sa_event
 from sqlalchemy import text
-from sqlalchemy.orm import column_property, deferred, relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 
 import compliance_records
@@ -2406,9 +2406,10 @@ class Generation(Base):
     # Prompt functionality now in generation_structure field
     # Input case data: the task fields the prompt was built from, stored once
     # in content_blobs (migration 209) and referenced here; ``case_data`` reads
-    # and sets it (content_blobs.content_attribute). The inline column only
-    # holds values of rows the backfill (migration 210) has not reached yet
-    # and goes with the cleanup migration.
+    # and sets it (content_blobs.content_attribute). A query loads the text
+    # only when it asks for it (content_blobs.undefer_texts). The inline
+    # column only holds values of rows the backfill (migration 210) has not
+    # reached yet and goes with the cleanup migration.
     case_data_sha256 = Column(
         String(64),
         ForeignKey(
@@ -2418,9 +2419,7 @@ class Generation(Base):
         index=True,
     )
     _case_data_inline = Column("case_data", Text, nullable=True)
-    _case_data_text = column_property(
-        content_blobs.text_expression(_case_data_inline, case_data_sha256)
-    )
+    _case_data_text = content_blobs.text_property(_case_data_inline, case_data_sha256)
     case_data = content_blobs.content_attribute(content_blobs.GENERATION_FIELDS[0])
     response_content = Column(Text, nullable=False)  # Generated response
     # Reasoning text the provider returned beside the answer (thinking
@@ -2668,9 +2667,10 @@ class TaskEvaluation(Base):
     # Ground truth and prediction: JSON values, each stored once in
     # content_blobs (migration 209) as its JSON text and referenced here;
     # ``ground_truth`` and ``prediction`` read and set them
-    # (content_blobs.content_attribute). The inline columns only hold values
-    # of rows the backfill (migration 210) has not reached yet and go with
-    # the cleanup migration.
+    # (content_blobs.content_attribute). A query loads the texts only when it
+    # asks for them (content_blobs.undefer_texts). The inline columns only
+    # hold values of rows the backfill (migration 210) has not reached yet
+    # and go with the cleanup migration.
     ground_truth_sha256 = Column(
         String(64),
         ForeignKey(
@@ -2691,12 +2691,8 @@ class TaskEvaluation(Base):
     # null, which the move trigger would store as the row's text.
     _ground_truth_inline = Column("ground_truth", JSON(none_as_null=True), nullable=True)
     _prediction_inline = Column("prediction", JSON(none_as_null=True), nullable=True)
-    _ground_truth_text = column_property(
-        content_blobs.text_expression(_ground_truth_inline, ground_truth_sha256)
-    )
-    _prediction_text = column_property(
-        content_blobs.text_expression(_prediction_inline, prediction_sha256)
-    )
+    _ground_truth_text = content_blobs.text_property(_ground_truth_inline, ground_truth_sha256)
+    _prediction_text = content_blobs.text_property(_prediction_inline, prediction_sha256)
     ground_truth = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[0])
     prediction = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[1])
 

@@ -19,11 +19,18 @@ For the code the move is invisible. ``TaskEvaluation.ground_truth``,
 ``TaskEvaluation.prediction`` and ``Generation.case_data`` stay attributes
 of the same name and type (:func:`content_attribute`):
 
-* Reading an entity loads the referenced body in the same SELECT (a
-  correlated primary-key lookup), so no lazy load happens later (async
-  sessions included) and a score-only query that selects columns never
-  reads a blob. In a query the attribute is that expression, so
-  ``select(TaskEvaluation.prediction)`` still returns the value.
+* The text is read by a correlated primary-key lookup of the blob, a
+  deferred column of the entity (:func:`text_property`): loading entities
+  does not read the bodies, so a score-only path that loads whole rows
+  reads no blob. A path that reads the text loads it with the entity, in
+  the same SELECT, by the option :func:`undefer_texts`
+  (``select(TaskEvaluation).options(*undefer_texts(TaskEvaluation))``).
+  Reading the text of an entity loaded without it is a lazy load: one
+  more query per row on a sync session, an error on an async one. The
+  attribute reports every such load (:data:`lazy_text_load_handler`: a
+  warning, an error in the tests). In a query the attribute is the lookup
+  expression, so ``select(TaskEvaluation.prediction)`` still returns the
+  value.
 * Setting the attribute (constructor keyword, assignment) hashes the value
   and sets the reference; the blob is written right before the row, by the
   ``before_flush`` hook of :func:`_store_pending_blobs`.
@@ -62,13 +69,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import sys
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from sqlalchemy import JSON, Text, cast, column, event, func, select, table
+from sqlalchemy import JSON, Text, cast, column, event, func, inspect, select, table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, column_property, undefer
 
 logger = logging.getLogger(__name__)
 
@@ -363,13 +372,89 @@ def text_expression(inline_column, sha_column):
     return func.coalesce(body, cast(inline_column, Text))
 
 
+def text_property(inline_column, sha_column):
+    """The model's ``_<name>_text`` column: :func:`text_expression`,
+    deferred, so an entity load reads no blob unless the query asks for
+    the text (:func:`undefer_texts`)."""
+    return column_property(text_expression(inline_column, sha_column), deferred=True)
+
+
+#: The content fields of each mapped table.
+FIELDS_BY_TABLE: Dict[str, Tuple[ContentField, ...]] = {
+    "task_evaluations": TASK_EVALUATION_FIELDS,
+    "generations": GENERATION_FIELDS,
+}
+
+
+def undefer_texts(model, *names: str) -> List[Any]:
+    """Loader options that read the texts of ``model``'s entities (all its
+    content fields, or the ones named) in the query that loads them, for a
+    path that reads them: ``query.options(*undefer_texts(TaskEvaluation))``.
+    ``model`` may be the mapped class or an alias of it."""
+    fields = FIELDS_BY_TABLE[inspect(model).mapper.local_table.name]
+    unknown = set(names) - {f.name for f in fields}
+    if unknown:
+        raise ValueError(f"not a content field of {model}: {sorted(unknown)}")
+    return [undefer(getattr(model, f.text_attr)) for f in fields if not names or f.name in names]
+
+
+class LazyTextLoad(RuntimeError):
+    """A text read from an entity loaded without it (see :func:`undefer_texts`)."""
+
+
+#: Code locations already warned about: a loop over many rows logs once.
+_warned_sites: set = set()
+
+
+def _warn_once_per_site(message: str, site: Tuple[str, int]) -> None:
+    if site not in _warned_sites:
+        _warned_sites.add(site)
+        logger.warning("%s (first time at %s:%d)", message, *site, stack_info=True)
+
+#: What reading a text the entity was loaded without does, called with the
+#: message and the code location ``(file, line)`` that read it. The default
+#: logs a warning once per location and the value is still read (one more
+#: query on a sync session; an async session raises on the load itself).
+#: The test suites raise :class:`LazyTextLoad` for a read from product code,
+#: so a path that needs :func:`undefer_texts` fails there.
+lazy_text_load_handler: Callable[[str, Tuple[str, int]], None] = _warn_once_per_site
+
+
+def _check_text_loaded(instance, field: ContentField) -> None:
+    """Report a read of ``field`` that would lazy-load its text: a stored
+    row whose columns are loaded but not this text. A whole expired row
+    (after a commit) is refreshed as before and not reported."""
+    state = instance.__dict__
+    if field.text_attr in state or field.sha_attr not in state or not _is_persisted(instance):
+        return
+    name = type(instance).__name__
+    lazy_text_load_handler(
+        f"content blobs: {name}.{field.name} read from a row loaded without its text "
+        f"(a lazy load per row, an error on an async session); load it with "
+        f"content_blobs.undefer_texts({name})",
+        _caller_site(),
+    )
+
+
+def _caller_site() -> Tuple[str, int]:
+    """The first frame outside this module and SQLAlchemy: the code that read the text."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if name != __file__ and f"{os.sep}sqlalchemy{os.sep}" not in name:
+            return name, frame.f_lineno
+        frame = frame.f_back
+    return "?", 0
+
+
 def _values(instance) -> Dict[str, Tuple[Any, Any, Any]]:
     return instance.__dict__.setdefault(_VALUES, {})
 
 
 def content_attribute(field: ContentField) -> hybrid_property:
-    """The model attribute ``field.name``: reads the field's text (loaded
-    with the entity, see :func:`text_expression`) and returns the value;
+    """The model attribute ``field.name``: reads the field's text (a
+    deferred column, see :func:`text_property` and :func:`undefer_texts`)
+    and returns the value;
     setting it hashes the value, sets the reference and queues the blob for
     the next flush."""
 
@@ -381,6 +466,7 @@ def content_attribute(field: ContentField) -> hybrid_property:
         if cached is not None and cached[0] == sha and field.sha_attr in state:
             if cached[1] is _SET or sha is not None or (loaded is not None and cached[1] is loaded):
                 return cached[2]
+        _check_text_loaded(instance, field)
         text = getattr(instance, field.text_attr)
         sha = getattr(instance, field.sha_attr)
         if text is None and sha is None and _is_persisted(instance):
@@ -416,8 +502,6 @@ def _report_missing(instance, field: ContentField) -> None:
     """Log (error, once per instance and field) a stored row that holds
     neither an inline value nor a reference for ``field``: its text is lost
     (see :func:`report_missing_texts`); it reads as None."""
-    from sqlalchemy import inspect
-
     reported = instance.__dict__.setdefault(_MISSING, set())
     if field.name in reported:
         return
@@ -432,8 +516,6 @@ def _report_missing(instance, field: ContentField) -> None:
 
 
 def _is_persisted(instance) -> bool:
-    from sqlalchemy import inspect
-
     state = inspect(instance)
     return state.persistent or state.detached
 

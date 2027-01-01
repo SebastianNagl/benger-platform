@@ -1,6 +1,8 @@
 """
 Metric distribution and confusion-matrix endpoints.
 """
+import content_blobs
+
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
 
 
@@ -132,6 +134,15 @@ async def get_metric_distribution(
         )
 
 
+def _class_label(value):
+    """The class a stored reference or answer names: the value itself (the
+    workers store the text), or the ``value`` of a ``{"value": ...}``
+    object; None for an empty value or an object without one."""
+    if isinstance(value, dict):
+        value = value.get("value")
+    return value if value not in (None, "") else None
+
+
 @router.get("/{evaluation_id}/confusion-matrix")
 async def get_confusion_matrix(
     evaluation_id: str,
@@ -165,11 +176,13 @@ async def get_confusion_matrix(
                 detail="Access denied",
             )
 
-        # Get all samples for this field
+        # Get all samples for this field, with their texts
         samples = (
             (
                 await db.execute(
-                    select(TaskEvaluation).where(
+                    select(TaskEvaluation)
+                    .options(*content_blobs.undefer_texts(TaskEvaluation))
+                    .where(
                         TaskEvaluation.evaluation_id == evaluation_id,
                         TaskEvaluation.field_name == field_name,
                     )
@@ -190,8 +203,8 @@ async def get_confusion_matrix(
         predictions_data = []
 
         for sample in samples:
-            gt = sample.ground_truth.get("value") if sample.ground_truth else None
-            pred = sample.prediction.get("value") if sample.prediction else None
+            gt = _class_label(sample.ground_truth)
+            pred = _class_label(sample.prediction)
 
             if gt is not None and pred is not None:
                 gt_str = str(gt).strip().lower()
