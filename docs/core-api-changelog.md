@@ -3890,11 +3890,12 @@ event loop.
   `CHANGE_REKEYED` and `WRITER_CHANGES` name them. A
   revision now names one key among the task's sheets that are not
   archived (before: all of them; `task_rubric_graphs.check_revision_key`,
-  `revision_key_conflict`, `revision_key_conflict_message`), and
+  `revision_key_conflict`, `revision_key_conflict_message`,
+  `reactivation_key_conflict_message`), and
   `activate_task_rubric` refuses to make an archived sheet live again when
   a live sheet carries its revision under another key
   (`RubricValidationError` with
-  `task_rubric_service.reactivation_key_conflict_message`: it names the
+  `reactivation_key_conflict_message`: it names the
   live sheet and says to archive it or match its key; 422 on the activate
   route); a write refused by the key rule says to archive the live sheet
   or record a new revision (`revision_key_conflict_message`). A key
