@@ -116,7 +116,9 @@ from project_models import (
     ProjectOrganization,
     Task,
     TaskAssignment,
+    TASK_RUBRIC_GRAPH_CHANGES,
     TaskRubric,
+    TaskRubricGraph,
     TaskRubricReviewEvent,
 )
 import seb
@@ -151,6 +153,12 @@ from stream_io.batch_utils import flush_every, stream_array_rows
 from rubric_penalties import normalize_penalties, validate_penalties
 from project_window import import_task_schedule
 from task_labels import import_task_title
+from task_rubric_graphs import (
+    CHANGE_RECORDED,
+    is_revision_id,
+    sha256_of,
+    validate_graph_document,
+)
 from task_rubric_service import REVIEW_STATE_CONFIRMED
 from user_display import masked_name
 import variant_designs as _vd
@@ -1853,6 +1861,9 @@ class _FullImportContext:
         "active_rubric_tasks",
         "second_active_rubric_tasks",
         "imported_rubric_ids",
+        "rubric_graph_sheets",
+        "rubric_flush_pending",
+        "rubric_graphs",
         "rubric_review_required",
         "rubric_review_events",
         "grading_review_events",
@@ -1919,6 +1930,15 @@ class _FullImportContext:
         self.second_active_rubric_tasks: Set[str] = set()
         # The sheets this import inserted (_remap_imported_rubric_links).
         self.imported_rubric_ids: List[str] = []
+        # Per sheet this import inserted (new id): its task, the current
+        # graph revision its export names and what the import has stored of
+        # its graph so far (_insert_task_rubric_graph).
+        self.rubric_graph_sheets: Dict[str, dict] = {}
+        # Sheets added since the last flush: a graph row needs its sheet in
+        # the database (the trigger that sets graph_revision_id updates it).
+        self.rubric_flush_pending = False
+        # Imported task_rubric_graphs rows.
+        self.rubric_graphs = 0
         # The target project requires a confirmed check before a sheet is
         # active (set by the imports into an existing project).
         self.rubric_review_required = False
@@ -2490,6 +2510,15 @@ def _insert_task_rubric(ctx: _FullImportContext, rubric_data: dict) -> None:
         )
     )
     ctx.imported_rubric_ids.append(new_id)
+    exported_head = rubric_data.get("graph_revision_id")
+    ctx.rubric_graph_sheets[new_id] = {
+        "old_id": old_id,
+        "task_id": task_id,
+        "exported_head": exported_head if is_revision_id(exported_head) else None,
+        "version": 0,
+        "head": None,
+    }
+    ctx.rubric_flush_pending = True
 
 
 def _imported_penalties(rubric_data: dict, where: str) -> Optional[dict]:
@@ -2624,6 +2653,103 @@ def _insert_task_rubric_review_event(ctx: _FullImportContext, data: dict) -> Non
     if review_event is not None:
         ctx.db.add(review_event)
         ctx.rubric_review_events += 1
+
+
+def _imported_graph_values(data: dict, last_version: int) -> Tuple[Optional[dict], Optional[str]]:
+    """The columns of an exported ``task_rubric_graphs`` row as the import
+    stores it, else ``(None, why not)``.
+
+    The document must be a valid envelope (``validate_graph_document``: its
+    revision id is recomputed, so a hand-edited graph is not stored under
+    the id of another content) and the row must follow the sheet's last
+    imported row (``version`` greater than ``last_version``): the rows are
+    inserted in file order and the database takes the last one as the
+    sheet's current graph. The envelope columns and ``document_sha256`` are
+    taken from the document again, never from the exported columns.
+    """
+    document = data.get("document")
+    errors = validate_graph_document(document)
+    if errors:
+        return None, "; ".join(errors)
+    version = data.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) or version <= last_version:
+        return None, f"version {version!r} does not follow version {last_version}"
+    change = data.get("change") or CHANGE_RECORDED
+    if change not in TASK_RUBRIC_GRAPH_CHANGES:
+        return None, f"unknown change {change!r}"
+    grade_scale = data.get("grade_scale")
+    revision = document["revision"]
+    return {
+        "version": version,
+        "change": change,
+        "contract": document["contract"],
+        "scoring_version": document["scoring_version"],
+        "revision_id": revision["revision_id"],
+        "parent_revision": revision.get("parent_revision"),
+        "document_sha256": sha256_of(document),
+        "document": document,
+        "grade_scale": grade_scale if isinstance(grade_scale, dict) else None,
+    }, None
+
+
+def _insert_task_rubric_graph(ctx: _FullImportContext, data: dict) -> None:
+    """Import one solution graph revision of a sheet (comprehensive or
+    NDJSON format; after the sheets, whose id mapping it reads).
+
+    Only the rows of a sheet this import inserted are stored: a row whose
+    sheet did not come along (a deleted candidate) is left out, and so is a
+    row of a sheet a merge matched to one the project already has, which
+    keeps its own history. The rows keep their number, how they came to be,
+    their key and when they were written; the person follows
+    ``matched_user_ids``, else NULL. A row that is not a valid envelope or
+    does not follow the sheet's previous row is left out with a warning.
+    """
+    if not isinstance(data, dict):
+        return
+    rubric_id = ctx.id_mappings["task_rubrics"].get(data.get("rubric_id"))
+    sheet = ctx.rubric_graph_sheets.get(rubric_id) if rubric_id else None
+    if sheet is None:
+        return
+    values, problem = _imported_graph_values(data, sheet["version"])
+    if values is None:
+        logger.warning(
+            f"[import {ctx.new_project_id}] sheet {sheet['old_id']!r}: dropping its "
+            f"graph revision {data.get('version')!r}: {problem}"
+        )
+        return
+    if ctx.rubric_flush_pending:
+        ctx.db.flush()
+        ctx.rubric_flush_pending = False
+    row = TaskRubricGraph(
+        rubric_id=rubric_id,
+        task_id=sheet["task_id"],
+        project_id=ctx.new_project_id,
+        actor_id=ctx.matched_user_ids.get(data.get("actor_id")),
+        **values,
+        **_timestamps(data, "created_at"),
+    )
+    ctx.db.add(row)
+    # One row per INSERT, in file order: the trigger that keeps the sheet's
+    # graph_revision_id takes the last inserted row as its current graph.
+    ctx.db.flush()
+    ctx.db.expunge(row)
+    sheet["version"] = values["version"]
+    sheet["head"] = values["revision_id"]
+    ctx.rubric_graphs += 1
+
+
+def _warn_missing_graph_heads(ctx: _FullImportContext) -> None:
+    """Log each imported sheet whose stored current graph is not the one its
+    export names (``graph_revision_id``): its revisions were left out, or
+    the export predates them. The sheet keeps the outline it was exported
+    with."""
+    for sheet in ctx.rubric_graph_sheets.values():
+        if sheet["exported_head"] and sheet["head"] != sheet["exported_head"]:
+            logger.warning(
+                f"[import {ctx.new_project_id}] sheet {sheet['old_id']!r} is graded on "
+                f"graph revision {sheet['exported_head']}, but the import stored "
+                f"{sheet['head'] or 'no graph'} as its current revision"
+            )
 
 
 def _insert_grading_review_event(ctx: _FullImportContext, data: dict) -> None:
@@ -4118,6 +4244,7 @@ def _build_full_import_stats(
             "grading_feedback": len(ctx.grading_feedback_seen),
             "task_rubrics": len(ctx.id_mappings["task_rubrics"]),
             "task_rubric_review_events": ctx.rubric_review_events,
+            "task_rubric_graphs": ctx.rubric_graphs,
             "grading_review_events": ctx.grading_review_events,
         },
         # Rows the payload carried that could NOT be stored. The job still
@@ -4162,6 +4289,7 @@ _NDJSON_INSERT_DISPATCH = {
     "task": _insert_task,
     "task_rubric": _insert_task_rubric,
     "task_rubric_review_event": _insert_task_rubric_review_event,
+    "task_rubric_graph": _insert_task_rubric_graph,
     "annotation": _insert_annotation,
     "response_generation": _insert_response_generation,
     "generation": _insert_generation,
@@ -4484,6 +4612,7 @@ def run_ndjson_import(
     _remap_imported_rubric_links(
         db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
     )
+    _warn_missing_graph_heads(ctx)
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
     # Results of earlier metric implementations in an older export get their
@@ -4619,6 +4748,10 @@ def run_full_project_import(
     # Their edit and check log, after them (rubric_id goes through the map).
     for review_data in _stream_rows(db, fileobj, "task_rubric_review_events.item"):
         _insert_task_rubric_review_event(ctx, review_data)
+    # Their solution graph revisions, after them (rubric_id goes through the
+    # map). Absent from exports before format 1.1.0.
+    for graph_data in _stream_rows(db, fileobj, "task_rubric_graphs.item"):
+        _insert_task_rubric_graph(ctx, graph_data)
 
     for annotation_data in _stream_rows(db, fileobj, "annotations.item"):
         _insert_annotation(ctx, annotation_data)
@@ -4702,6 +4835,7 @@ def run_full_project_import(
     _remap_imported_rubric_links(
         db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
     )
+    _warn_missing_graph_heads(ctx)
     ctx.variant_designs.finalize()
     _default_imported_grade_scale(ctx)
     # Results of earlier metric implementations in an older export get their
@@ -4778,6 +4912,7 @@ _MERGE_STREAMS = (
     ("user", "users"),
     ("task", "tasks"),
     ("task_rubric", "task_rubrics"),
+    ("task_rubric_graph", "task_rubric_graphs"),
     ("response_generation", "response_generations"),
     ("generation", "generations"),
     ("evaluation", "evaluations"),
@@ -4936,6 +5071,7 @@ class _MergeState:
         self.file_models: Dict[str, Dict[str, int]] = {}
         self.added = {
             "task_rubrics": 0,
+            "task_rubric_graphs": 0,
             "response_generations": 0,
             "generations": 0,
             "evaluations": 0,
@@ -4990,6 +5126,30 @@ def _rubric_digest(row: dict) -> str:
     )
 
 
+def _merge_revision_key_conflict(db, task_id: str, rec: dict) -> Optional[str]:
+    """The id of a sheet of the target task that is not archived and carries
+    the graph revision the exported sheet ``rec`` is graded on under another
+    key, else None. Among a task's sheets that are not archived a revision
+    names one key (``task_rubric_graphs``), so such a sheet is added
+    archived."""
+    revision = rec.get("graph_revision_id")
+    if not is_revision_id(revision) or rec.get("status") == "archived":
+        return None
+    scale = rec.get("grade_scale") if isinstance(rec.get("grade_scale"), dict) else None
+    for other_id, other_scale in (
+        db.query(TaskRubric.id, TaskRubric.grade_scale)
+        .filter(
+            TaskRubric.task_id == task_id,
+            TaskRubric.graph_revision_id == revision,
+            TaskRubric.status != "archived",
+        )
+        .order_by(TaskRubric.id)
+    ):
+        if other_scale != scale:
+            return other_id
+    return None
+
+
 def _merge_task_rubric(ctx, state: "_MergeState", rec: dict) -> None:
     task_id = ctx.id_mappings["tasks"].get(rec.get("task_id"))
     old_id = rec.get("id")
@@ -5000,11 +5160,28 @@ def _merge_task_rubric(ctx, state: "_MergeState", rec: dict) -> None:
     if existing:
         ctx.id_mappings["task_rubrics"][old_id] = existing
         return
+    other_id = _merge_revision_key_conflict(ctx.db, task_id, rec)
+    if other_id is not None:
+        logger.warning(
+            f"[merge {ctx.new_project_id}] sheet {old_id!r} is graded on graph revision "
+            f"{rec.get('graph_revision_id')}, which sheet {other_id} of the task carries "
+            "under another key; adding it archived"
+        )
+        rec = {**rec, "status": "archived"}
     _insert_task_rubric(ctx, rec)
     new_id = ctx.id_mappings["task_rubrics"].get(old_id)
     if new_id:
         state.rubrics[key] = new_id
         state.added["task_rubrics"] += 1
+
+
+def _merge_task_rubric_graph(ctx, state: "_MergeState", rec: dict) -> None:
+    """A graph revision of a sheet the merge added (the rows of a sheet it
+    matched to one of the project's are left out, see
+    ``_insert_task_rubric_graph``)."""
+    before = ctx.rubric_graphs
+    _insert_task_rubric_graph(ctx, rec)
+    state.added["task_rubric_graphs"] += ctx.rubric_graphs - before
 
 
 def _human_run_metric(model_id, eval_metadata) -> Optional[str]:
@@ -5350,6 +5527,7 @@ def _note_model(state: _MergeState, model_id) -> None:
 
 
 _MERGE_DISPATCH = {
+    "task_rubric_graph": _merge_task_rubric_graph,
     "response_generation": _merge_response_generation,
     "generation": _merge_generation,
     "evaluation": _merge_evaluation,
@@ -5546,6 +5724,7 @@ def run_merge_import(
     _remap_imported_rubric_links(
         db, ctx.imported_rubric_ids, ctx.id_mappings["task_rubrics"]
     )
+    _warn_missing_graph_heads(ctx)
     model_report = _merge_model_report(ctx, state)
     if not dry_run:
         _merge_check_models(model_report)

@@ -272,8 +272,18 @@ several times per answer:
   counted line, an `up_to` line included, stays a proposal that deducts
   nothing until a person confirms it, as every AI decision does.
 
+## Export and import
+
+The full project exports (comprehensive JSON and NDJSON, `format_version`
+`1.1.0`) carry every row of the project's `task_rubric_graphs` in the order
+they were written, and each sheet names its current revision
+(`graph_revision_id`), so a reader of an export gets the graph a sheet
+grades with, not only its projection. An import stores the rows under the
+imported sheets in that order, so each sheet's current graph is the one it
+was exported with; it checks every document's envelope and recomputes the
+envelope columns from it. The format and the rules of the import are in
+[project-migration.md](../project-migration.md#export-format-structure).
+
 ## Not yet here
 
-The student view of a graph grading follows separately. The export and
-import of graph revisions follow too: until then an exported sheet imports
-without its graph (see [project-migration.md](../project-migration.md)).
+The student view of a graph grading follows separately.
