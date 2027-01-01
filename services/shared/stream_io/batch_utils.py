@@ -10,9 +10,62 @@ move/extract — the flush/expunge cadence and ordering are unchanged.
 """
 from typing import Any, Iterator
 
+from sqlalchemy import and_, false, or_
+from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import UnaryExpression
+
 import content_blobs
 from models import Generation, TaskEvaluation
 from project_models import Annotation, QuestionnaireResponse
+
+
+def _keyset_order(query):
+    """The ``(attribute key, column, descending)`` terms that order ``query``
+    without ties: its own ORDER BY, then the primary key. Only plain ascending
+    or descending columns of the queried entity can be continued after a row;
+    any other ORDER BY raises ``ValueError``."""
+    mapper = query.column_descriptions[0]["entity"].__mapper__
+    (pk,) = mapper.primary_key
+    terms = []
+    for clause in query._order_by_clauses:
+        descending = False
+        if isinstance(clause, UnaryExpression):
+            if clause.modifier is operators.desc_op:
+                descending = True
+            elif clause.modifier is not operators.asc_op:
+                raise ValueError(f"cannot page by ORDER BY {clause}")
+            clause = clause.element
+        try:
+            prop = mapper.get_property_by_column(clause)
+        except Exception:
+            raise ValueError(f"cannot page by ORDER BY {clause}") from None
+        (column,) = prop.columns
+        terms.append((prop.key, column, descending))
+        if column is pk:
+            return terms
+    terms.append((mapper.get_property_by_column(pk).key, pk, False))
+    return terms
+
+
+def _after(terms, last):
+    """The rows strictly after the values ``last`` in the order ``terms``,
+    with PostgreSQL's NULL placement: last when ascending, first when
+    descending."""
+    branches = []
+    equal = []
+    for (_, column, descending), value in zip(terms, last):
+        if value is None:
+            later = column.isnot(None) if descending else None
+            same = column.is_(None)
+        else:
+            later = column < value if descending else or_(
+                column > value, column.is_(None)
+            )
+            same = column == value
+        if later is not None:
+            branches.append(and_(*equal, later))
+        equal.append(same)
+    return or_(*branches) if branches else false()
 
 
 def iter_query_pages(query, page_size: int) -> Iterator[Any]:
@@ -24,26 +77,30 @@ def iter_query_pages(query, page_size: int) -> Iterator[Any]:
     The project export uploads a part to object storage between rows, and no
     worker may wait on storage inside a transaction (``session_transactions``;
     the workers end a transaction idle for ``WORKER_IDLE_IN_TX_TIMEOUT_MS``).
-    So the primary keys are read first, in the query's own order (one short
-    statement, whatever the ORDER BY, NULLs included), then each page of rows
-    by its keys (one short statement each), put back in that order. Between
-    two pages the caller may end the transaction. A row deleted meanwhile is
-    left out. ``query`` selects one mapped entity with a single-column primary
-    key.
+    So each page is one short statement (keyset pagination): the query's own
+    ORDER BY with the primary key as the last tie-breaker and NULLs placed as
+    PostgreSQL places them by default, the rows strictly after the last row of
+    the previous page, ``LIMIT page_size``. Only one page is held at a time,
+    and between two pages the caller may end the transaction. ``query``
+    selects one mapped entity with a single-column primary key and orders by
+    plain columns of it.
     """
-    entity = query.column_descriptions[0]["entity"]
-    (key,) = entity.__mapper__.primary_key
-    keys = [row[0] for row in query.with_entities(key)]
-    for start in range(0, len(keys), page_size):
-        page = keys[start:start + page_size]
-        found = {
-            getattr(row, key.key): row
-            for row in query.filter(key.in_(set(page))).order_by(None).all()
-        }
-        for k in page:
-            row = found.get(k)
-            if row is not None:
-                yield row
+    terms = _keyset_order(query)
+    order = [
+        column.desc().nulls_first() if descending else column.asc().nulls_last()
+        for _, column, descending in terms
+    ]
+    paged = query.order_by(None).order_by(*order)
+    last = None
+    while True:
+        page_q = paged if last is None else paged.filter(_after(terms, last))
+        rows = page_q.limit(page_size).all()
+        if not rows:
+            return
+        last = tuple(getattr(rows[-1], key) for key, _, _ in terms)
+        yield from rows
+        if len(rows) < page_size:
+            return
 
 
 def drain_expunge(db, query, batch_size: int) -> Iterator[Any]:

@@ -13,8 +13,9 @@ The generators below stream the same JSON tree out chunk-by-chunk. Peak
 memory is bounded by one task batch regardless of project size, and
 `iter_bounded_batches` caps a batch by tasks, evaluations and payload bytes so
 one batch stays small however heavy the tasks are. Within that, rows are
-read a page at a time (`stream_io.batch_utils.iter_query_pages`: the ids in
-order, then each page by id, with no server-side cursor held between pages,
+read a page at a time (`stream_io.batch_utils.iter_query_pages`: keyset
+pages continuing after the previous page's last row, so only one page of
+rows is held and no server-side cursor stays open between pages,
 so the worker's export can end its transaction before every storage call),
 and an explicit
 `Session.expunge` of each batch's ORM rows keeps the Session identity map
