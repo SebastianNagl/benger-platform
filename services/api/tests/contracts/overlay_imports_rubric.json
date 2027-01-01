@@ -1,5 +1,5 @@
 {
-  "generated_from": "6c9679fa22b2559d25f7f01caeb0e893e4ccabd5",
+  "generated_from": "e26da83d2a39b6028e294dd8f8f5587ea027e5bb",
   "api_shared": [
     {
       "module": "ai_services.provider_capabilities",
@@ -38,6 +38,7 @@
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py",
         "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_readiness.py",
         "benger_rubric/api/routers/rubric_review.py"
@@ -92,6 +93,7 @@
       "name": "SessionLocal",
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/rubric_key_check.py"
       ]
@@ -109,6 +111,7 @@
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py",
         "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/api/routers/rubric_readiness.py",
         "benger_rubric/api/routers/rubric_review.py"
       ]
@@ -178,6 +181,20 @@
       ]
     },
     {
+      "module": "feature_flags",
+      "name": "service",
+      "importers": [
+        "benger_rubric/api/routers/rubric_graph.py"
+      ]
+    },
+    {
+      "module": "feature_flags.deps",
+      "name": "feature_disabled_error",
+      "importers": [
+        "benger_rubric/api/routers/rubric_graph.py"
+      ]
+    },
+    {
       "module": "feature_flags.deps",
       "name": "require_feature_flag",
       "importers": [
@@ -217,6 +234,7 @@
       "module": "feature_flags.worker",
       "name": "feature_disabled_result",
       "importers": [
+        "benger_rubric/routes/generator.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     },
@@ -225,6 +243,7 @@
       "name": "flag_enabled_sync",
       "importers": [
         "benger_rubric/rework.py",
+        "benger_rubric/routes/generator.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     },
@@ -260,6 +279,7 @@
       "module": "judge_output",
       "name": "scrub_control_chars",
       "importers": [
+        "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_delta.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
@@ -304,6 +324,7 @@
       "module": "model_defaults",
       "name": "RUBRIC_JUDGE_MAX_TOKENS",
       "importers": [
+        "benger_rubric/routes/generator.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     },
@@ -312,6 +333,7 @@
       "name": "LLMModel",
       "importers": [
         "benger_rubric/api/routers/rubric_print.py",
+        "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/rubric_judge_name.py",
         "benger_rubric/rubric_key_check.py",
@@ -322,6 +344,7 @@
       "module": "models",
       "name": "User",
       "importers": [
+        "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/ports.py"
       ]
     },
@@ -340,6 +363,9 @@
         "benger_rubric/api/routers/rubric_delta.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/routes/generator.py",
+        "benger_rubric/rubric_jobs.py",
+        "benger_rubric/workers/__init__.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     },
@@ -359,6 +385,7 @@
         "benger_rubric/api/routers/bewertungsbogen.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
@@ -369,8 +396,10 @@
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py",
         "benger_rubric/api/routers/rubric_delta.py",
+        "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/workers/__init__.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
@@ -460,6 +489,20 @@
     },
     {
       "module": "rubric_structure",
+      "name": "effective_grade_scale",
+      "importers": [
+        "benger_rubric/routes/apportion.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
+      "name": "grade_from_points",
+      "importers": [
+        "benger_rubric/routes/apportion.py"
+      ]
+    },
+    {
+      "module": "rubric_structure",
       "name": "grade_scale_applies",
       "importers": [
         "benger_rubric/api/routers/rubric_print.py",
@@ -485,6 +528,7 @@
       "module": "rubric_structure",
       "name": "resolve_grade_scale",
       "importers": [
+        "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/rubric_print.py",
         "benger_rubric/sheet_penalties.py"
@@ -501,7 +545,8 @@
       "module": "rubric_structure",
       "name": "structure_from_flat_criteria",
       "importers": [
-        "benger_rubric/api/routers/bewertungsbogen.py"
+        "benger_rubric/api/routers/bewertungsbogen.py",
+        "benger_rubric/routes/importer.py"
       ]
     },
     {
@@ -531,6 +576,13 @@
       "name": "check_user_can_edit_task_data_async",
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py"
+      ]
+    },
+    {
+      "module": "services.project_access",
+      "name": "user_administers_project_async",
+      "importers": [
+        "benger_rubric/api/routers/rubric_graph.py"
       ]
     },
     {
@@ -708,6 +760,7 @@
       "module": "tasks",
       "name": null,
       "importers": [
+        "benger_rubric/routes/generator.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     },
@@ -729,6 +782,7 @@
       "module": "tasks",
       "name": "clamp_temperature_to_constraint",
       "importers": [
+        "benger_rubric/routes/generator.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
       ]
     }
