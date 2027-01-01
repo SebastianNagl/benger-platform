@@ -1,5 +1,5 @@
 {
-  "generated_from": "5c93f3be34b92a020f396cc1122a168f778aee9a",
+  "generated_from": "2fba8485fdfb5a5e750a38e7d926d5c4d884ab81",
   "api_shared": [
     {
       "module": "account_activation",
@@ -349,7 +349,9 @@
       "name": null,
       "importers": [
         "benger_extended/api/routers/feedback_review.py",
-        "benger_extended/api/routers/korrektur.py"
+        "benger_extended/api/routers/korrektur.py",
+        "benger_extended/grading_import.py",
+        "benger_extended/korrektur_grading.py"
       ]
     },
     {
@@ -357,7 +359,9 @@
       "name": "undefer_texts",
       "importers": [
         "benger_extended/api/routers/feedback_review.py",
-        "benger_extended/api/routers/korrektur.py"
+        "benger_extended/api/routers/korrektur.py",
+        "benger_extended/grading_import.py",
+        "benger_extended/korrektur_grading.py"
       ]
     },
     {

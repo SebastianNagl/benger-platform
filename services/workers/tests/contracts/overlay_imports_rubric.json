@@ -1,5 +1,5 @@
 {
-  "generated_from": "1baf7735d57b587e17c9dced5b259dbad0e359d6",
+  "generated_from": "e7a38f11bc252a94ada56e34e37a603769439d17",
   "api_shared": [
     {
       "module": "ai_services.provider_capabilities",
@@ -86,6 +86,20 @@
       "name": "invokable_org_custom_model_ids_async",
       "importers": [
         "benger_rubric/api/routers/rubric_review.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": null,
+      "importers": [
+        "benger_rubric/maintenance/move_graph_review.py"
+      ]
+    },
+    {
+      "module": "database",
+      "name": "AsyncSessionLocal",
+      "importers": [
+        "benger_rubric/maintenance/move_graph_review.py"
       ]
     },
     {
@@ -359,6 +373,7 @@
       "name": "User",
       "importers": [
         "benger_rubric/api/routers/rubric_graph.py",
+        "benger_rubric/graph_revisions.py",
         "benger_rubric/ports.py"
       ]
     },
@@ -377,6 +392,7 @@
         "benger_rubric/api/routers/rubric_delta.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/graph_revisions.py",
         "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/workers/__init__.py",
@@ -399,6 +415,7 @@
         "benger_rubric/api/routers/bewertungsbogen.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/maintenance/move_graph_review.py",
         "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/workers/bewertungsbogen_tasks.py"
@@ -413,6 +430,7 @@
         "benger_rubric/api/routers/rubric_graph.py",
         "benger_rubric/api/routers/rubric_print.py",
         "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/maintenance/move_graph_review.py",
         "benger_rubric/routes/generator.py",
         "benger_rubric/rubric_jobs.py",
         "benger_rubric/workers/__init__.py",
@@ -644,9 +662,38 @@
     },
     {
       "module": "task_rubric_graphs",
+      "name": "GraphDocumentError",
+      "importers": [
+        "benger_rubric/maintenance/move_graph_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_graphs",
+      "name": "GraphRevisionConflict",
+      "importers": [
+        "benger_rubric/api/routers/rubric_graph.py",
+        "benger_rubric/maintenance/move_graph_review.py"
+      ]
+    },
+    {
+      "module": "task_rubric_graphs",
       "name": "current_graph_sync",
       "importers": [
         "benger_rubric/workers/graph_judge.py"
+      ]
+    },
+    {
+      "module": "task_rubric_graphs",
+      "name": "graph_history",
+      "importers": [
+        "benger_rubric/graph_revisions.py"
+      ]
+    },
+    {
+      "module": "task_rubric_graphs",
+      "name": "record_graph_revision",
+      "importers": [
+        "benger_rubric/graph_revisions.py"
       ]
     },
     {
@@ -682,14 +729,16 @@
       "module": "task_rubric_service",
       "name": "RubricReviewRequired",
       "importers": [
-        "benger_rubric/api/routers/rubric_review.py"
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/maintenance/move_graph_review.py"
       ]
     },
     {
       "module": "task_rubric_service",
       "name": "RubricValidationError",
       "importers": [
-        "benger_rubric/api/routers/_rubric_errors.py"
+        "benger_rubric/api/routers/_rubric_errors.py",
+        "benger_rubric/maintenance/move_graph_review.py"
       ]
     },
     {
@@ -721,7 +770,8 @@
       "name": "edit_task_rubric",
       "importers": [
         "benger_rubric/api/routers/bewertungsbogen.py",
-        "benger_rubric/api/routers/rubric_review.py"
+        "benger_rubric/api/routers/rubric_review.py",
+        "benger_rubric/graph_revisions.py"
       ]
     },
     {
