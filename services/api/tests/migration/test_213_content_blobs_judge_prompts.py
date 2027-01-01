@@ -153,10 +153,85 @@ def test_revision_chains_after_212():
     assert script.get_revision(REVISIONS[213]).down_revision == "212_task_rubric_graphs"
 
 
-def test_the_read_function_is_the_one_the_models_install():
+#: The tables as ``create_all`` builds them from the models (the columns
+#: the read functions and triggers of content_blobs.DDL name).
+MODELS_TABLES_SQL = """
+CREATE TABLE content_blobs (
+    sha256 varchar(64) PRIMARY KEY,
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE task_evaluations (
+    id text PRIMARY KEY,
+    ground_truth json,
+    prediction json,
+    ground_truth_sha256 varchar(64) REFERENCES content_blobs (sha256),
+    prediction_sha256 varchar(64) REFERENCES content_blobs (sha256),
+    judge_prompts_used_inline json,
+    judge_prompts_used_sha256 varchar(64) REFERENCES content_blobs (sha256)
+);
+CREATE TABLE generations (
+    id text PRIMARY KEY,
+    case_data text,
+    case_data_sha256 varchar(64) REFERENCES content_blobs (sha256)
+);
+"""
+
+#: id -> (blob body referenced, inline value), each state a row can be in
+#: once migration 213 ran, and the value the row holds (its blob, else its
+#: inline value; a JSON null reads as the JSON null it is).
+READ_CASES = {
+    "blob": ((PROMPTS, None), PROMPTS),
+    "blob_and_inline": ((PROMPTS, OTHER), PROMPTS),
+    "inline": ((None, OTHER), OTHER),
+    "json_null": ((None, "null"), "null"),
+    "sql_null": ((None, None), None),
+}
+
+
+def _read_cases(conn):
     import content_blobs
 
-    assert migration(213).READ_FUNCTION == content_blobs.JUDGE_PROMPTS_READ_FUNCTION
+    for id_, ((body, inline), _) in READ_CASES.items():
+        sha = None
+        if body is not None:
+            sha = content_blobs.digest(body)
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content_blobs (sha256, body) VALUES (:s, :b) "
+                    "ON CONFLICT (sha256) DO NOTHING"
+                ),
+                {"s": sha, "b": body},
+            )
+        conn.execute(
+            sa.text(
+                "INSERT INTO task_evaluations (id, judge_prompts_used_inline, judge_prompts_used_sha256) "
+                "VALUES (:id, CAST(:inline AS json), :sha)"
+            ),
+            {"id": id_, "inline": inline, "sha": sha},
+        )
+    return dict(_read(conn))
+
+
+def test_the_models_and_the_migration_install_the_same_read_function(empty_database_url):
+    import content_blobs
+
+    expected = {id_: value for id_, (_, value) in READ_CASES.items()}
+    engine = _engine(empty_database_url)
+    try:
+        with engine.connect() as conn:
+            conn.execute(sa.text(MODELS_TABLES_SQL))
+            for statement in content_blobs.DDL:
+                conn.execute(sa.DDL(statement))
+            from_models = _read_cases(conn)
+            conn.execute(sa.text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+            _at_211(conn)
+            _upgrade(conn)
+            from_migration = _read_cases(conn)
+    finally:
+        engine.dispose()
+    assert from_models == expected
+    assert from_migration == expected
 
 
 def test_the_rubric_overlays_raw_sql_reads_the_same_before_and_after_the_move(engine):
