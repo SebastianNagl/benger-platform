@@ -7,14 +7,32 @@ platform stores the graph and its history and knows only its envelope; what
 the nodes mean, how the graph is validated, apportioned, scored and
 projected to ``criteria``, ``structure`` and ``penalties`` is the overlay's.
 
-Storage (``task_rubric_graphs``, migration 212, :class:`TaskRubricGraph`):
-one append-only row per revision of a sheet's graph, numbered per sheet
-(``version``); the newest is the sheet's current graph, whose revision id
-the database copies to ``task_rubrics.graph_revision_id``. A sheet's
+Storage (``task_rubric_graphs``, migrations 212 and 214,
+:class:`TaskRubricGraph`): one append-only row per revision of a sheet's
+graph, numbered per sheet (``version``); the newest is the sheet's current
+graph, whose revision id the database copies to
+``task_rubrics.graph_revision_id``. Each row also records the sheet's own
+Notenschlüssel with it (``grade_scale``, NULL for none). A sheet's
 ``criteria``, ``structure`` and ``penalties`` are that graph's projection,
 written by the same writer in the same transaction
 (``task_rubric_service.create_task_rubric`` / ``edit_task_rubric`` with
-``graph=``).
+``graph=``; an edit refuses a new revision without its projection).
+
+How a row came to be (``change``,
+``project_models.TASK_RUBRIC_GRAPH_CHANGES``):
+
+- ``recorded``: a writer stored a revision (the default);
+- ``reimported``: a writer stored a new base, a document that names no
+  parent, after the sheet's outline changed outside the graph (the
+  overlay imports the outline again). It is the one way to record a null
+  parent after a sheet's first revision, so the history keeps the earlier
+  revisions and says that the line starts again;
+- ``rekeyed``: the same revision under another sheet key. The platform
+  sets it when the revision equals the previous one of the sheet's line
+  (its current revision, or for a sheet without one the current revision
+  of the sheet it was cloned from, ``generation_metadata.cloned_from``)
+  and the key differs, so a key change of a sheet that carries a graph
+  needs no new revision and stays visible in the graph's history.
 
 The envelope (:func:`validate_graph_document`):
 
@@ -33,21 +51,32 @@ Writing a revision (:func:`record_graph_revision`) checks the base: a
 sheet's first graph names no parent, or a revision already recorded for
 the same task (a revised copy of another sheet's graph); every later one
 names the sheet's current revision as its parent (a stale base, for
-example a concurrent save, raises :class:`GraphRevisionConflict`). The
-check locks the sheet row first, so concurrent writers of one sheet take
-turns, and a sheet an edit of a graded sheet replaced (archived,
-``superseded_by``) takes no new revision: the conflict names the sheet at
-the end of its ``superseded_by`` chain and that sheet's current revision.
-A revision names one Notenschlüssel per task: a sheet takes a revision
-that another sheet of the task carries as its current graph only with the
-same ``grade_scale`` (another key needs a new revision), so a sheet and
-revision name one sheet key. The key a grading applies can still be the
-exam's own; the grading records the table it used
-(``details.grade_scale_used``), which a pinned replay grades with
-(``task_rubric_resolution``). A
-document whose revision id equals the current one changes only its
-``revision`` record (approvals, header defaults): it is recorded as a new
-row with the same revision id, and an identical document records nothing.
+example a concurrent save, raises :class:`GraphRevisionConflict`), unless
+it is a re-import, which names none. The check locks the sheet row first,
+so concurrent writers of one sheet take turns, and a sheet an edit of a
+graded sheet replaced (archived, ``superseded_by``) takes no new revision:
+the conflict names the sheet at the end of its ``superseded_by`` chain and
+that sheet's current revision.
+
+The key: a sheet that graded answers never changes in place (an edit
+clones it, ``task_rubric_service``), so the pair of sheet and revision a
+grading records (``details.rubric_id``, ``details.graph_revision_id``)
+names one sheet key for good, also after a key change made the clone carry
+the same revision under another key. Among the task's sheets that are not
+archived a revision names one key: a sheet takes a revision that another
+such sheet carries as its current graph only with the same ``grade_scale``
+(another key needs a new revision, or that sheet archived first), and
+an archived sheet is made live again only under the same condition
+(``task_rubric_service.activate_task_rubric``), so the task's live sheets
+never disagree on what a revision grades with. The
+key a grading applies can still be the exam's own; the grading records the
+table it used (``details.grade_scale_used``), which a pinned replay grades
+with (``task_rubric_resolution``).
+
+A document whose revision id equals the current one changes only its
+``revision`` record (approvals, header defaults) or the key: it is recorded
+as a new row with the same revision id, and an identical document under
+the same key records nothing.
 
 ``document_sha256`` hashes the whole document, ``revision`` record
 included, so two rows of the same revision id are told apart where their
@@ -76,8 +105,12 @@ GRAPH_CONTRACTS = ("routes-v1",)
 #: overlay's pilot limits (160 nodes besides requirements) stays far below.
 MAX_DOCUMENT_BYTES = 2_000_000
 
-#: ``task_rubric_graphs.change`` value of a stored revision.
+#: ``task_rubric_graphs.change``: how a row came to be (module doc).
 CHANGE_RECORDED = "recorded"
+CHANGE_REIMPORTED = "reimported"
+CHANGE_REKEYED = "rekeyed"
+#: The changes a writer asks for; ``rekeyed`` is the platform's to set.
+WRITER_CHANGES = (CHANGE_RECORDED, CHANGE_REIMPORTED)
 
 _SHEET_SCALE: Any = object()
 
@@ -209,6 +242,7 @@ def graph_summary(row: Optional[TaskRubricGraph]) -> Optional[Dict[str, Any]]:
         "revision_id": row.revision_id,
         "parent_revision": row.parent_revision,
         "document_sha256": row.document_sha256,
+        "grade_scale": row.grade_scale,
         "actor_id": row.actor_id,
         "created_at": row.created_at,
     }
@@ -269,6 +303,7 @@ def _row(
     version: int,
     change: str,
     actor_id: Optional[str],
+    grade_scale: Any,
 ) -> TaskRubricGraph:
     revision = document["revision"]
     return TaskRubricGraph(
@@ -283,6 +318,7 @@ def _row(
         parent_revision=revision.get("parent_revision"),
         document_sha256=sha256_of(document),
         document=document,
+        grade_scale=grade_scale,
         actor_id=actor_id,
     )
 
@@ -322,25 +358,111 @@ async def _last_successor(db: AsyncSession, rubric: TaskRubric) -> Optional[str]
     return last
 
 
-async def _check_key(
+async def _line_base(
+    db: AsyncSession, rubric: TaskRubric, current: Optional[TaskRubricGraph]
+) -> Optional[TaskRubricGraph]:
+    """The previous revision of the sheet's line: its current one, else
+    (a sheet without a graph yet) the current one of the sheet of the same
+    task it was cloned from (``generation_metadata.cloned_from``)."""
+    if current is not None:
+        return current
+    origin = (rubric.generation_metadata or {}).get("cloned_from")
+    if not isinstance(origin, str) or not origin:
+        return None
+    base = await current_graph(db, origin)
+    return base if base is not None and base.task_id == rubric.task_id else None
+
+
+async def revision_key_conflict(
     db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
-) -> None:
+) -> Optional[str]:
+    """The id of another sheet of the task that is not archived and carries
+    ``revision_id`` as its current graph under another key than
+    ``grade_scale`` (the key ``rubric`` has with it), else None; writes
+    nothing."""
     others = await db.execute(
-        select(TaskRubric.id, TaskRubric.grade_scale).where(
+        select(TaskRubric.id, TaskRubric.grade_scale)
+        .where(
             TaskRubric.task_id == rubric.task_id,
             TaskRubric.graph_revision_id == revision_id,
             TaskRubric.id != rubric.id,
+            TaskRubric.status != "archived",
         )
+        .order_by(TaskRubric.id)
     )
     for other_id, other_scale in others.all():
         if other_scale != grade_scale:
-            raise GraphDocumentError(
-                [
-                    f"Revision {revision_id} gilt für diese Aufgabe schon mit einem "
-                    f"anderen Notenschlüssel (Bogen {other_id}); ein anderer "
-                    "Notenschlüssel braucht eine neue Graph-Revision."
-                ]
-            )
+            return other_id
+    return None
+
+
+def _revision_key_conflict_reason(rubric_id: str, other_id: str, revision_id: str) -> str:
+    return (
+        f"Bogen {other_id} trägt die Graph-Revision {revision_id} schon mit einem "
+        f"anderen Notenschlüssel als Bogen {rubric_id}, und die nicht archivierten "
+        "Bögen einer Aufgabe bewerten eine Revision mit demselben Notenschlüssel. "
+    )
+
+
+def revision_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why sheet ``rubric_id`` may not carry ``revision_id`` under its key
+    while the live sheet ``other_id`` carries it under another, and what
+    resolves it: archiving the other sheet, or a new graph revision for
+    ``rubric_id`` (a key change of the other sheet is refused the same way
+    while ``rubric_id`` is live)."""
+    return _revision_key_conflict_reason(rubric_id, other_id, revision_id) + (
+        f"Zuerst Bogen {other_id} archivieren oder für Bogen {rubric_id} "
+        "eine neue Graph-Revision aufzeichnen."
+    )
+
+
+def reactivation_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why the archived sheet ``rubric_id`` cannot be made live again while
+    the live sheet ``other_id`` carries its revision under another key (the
+    key of a graded sheet is fixed, so the other sheet has to give way:
+    archived, or under the key of ``rubric_id``, which the archived sheet
+    does not block)."""
+    return (
+        f"Bogen {rubric_id} lässt sich nicht wieder aktivieren: "
+        + _revision_key_conflict_reason(rubric_id, other_id, revision_id)
+        + f"Zuerst Bogen {other_id} archivieren oder seinen Notenschlüssel angleichen."
+    )
+
+
+async def check_revision_key(
+    db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
+) -> None:
+    """Raise :class:`GraphDocumentError` when another sheet of the task that
+    is not archived carries ``revision_id`` under another key than
+    ``grade_scale`` (:func:`revision_key_conflict`), naming both sheets and
+    what resolves it; writes nothing."""
+    other_id = await revision_key_conflict(db, rubric, revision_id, grade_scale)
+    if other_id is not None:
+        raise GraphDocumentError(
+            [revision_key_conflict_message(rubric.id, other_id, revision_id)]
+        )
+
+
+def change_errors(document: Any, change: str) -> List[str]:
+    """Why a writer may not record the envelope ``document`` as ``change``
+    (one of :data:`WRITER_CHANGES`; empty: it may): a re-import names no
+    parent."""
+    revision = document.get("revision") if isinstance(document, dict) else None
+    parent = revision.get("parent_revision") if isinstance(revision, dict) else None
+    if change == CHANGE_REIMPORTED and parent is not None:
+        return [
+            "Ein erneuter Import beginnt eine neue Linie: "
+            "revision.parent_revision muss null sein."
+        ]
+    return []
+
+
+def _check_change(document: Mapping[str, Any], change: str) -> None:
+    if change not in WRITER_CHANGES:
+        raise ValueError(f"change must be one of {WRITER_CHANGES}, not {change!r}")
+    errors = change_errors(document, change)
+    if errors:
+        raise GraphDocumentError(errors)
 
 
 async def check_graph_base(
@@ -349,18 +471,23 @@ async def check_graph_base(
     document: Mapping[str, Any],
     *,
     grade_scale: Any,
+    change: str = CHANGE_RECORDED,
 ) -> Optional[TaskRubricGraph]:
     """Check that the valid envelope ``document`` may become the sheet's
     next graph revision (the base rule of the module doc) and return the
     sheet's current revision (None: it has none). ``grade_scale`` is the
-    key the sheet will have with it; another sheet of the task that
-    carries the revision under another key refuses it
-    (:class:`GraphDocumentError`). Locks the sheet until commit and writes
-    nothing, so a caller runs it before its first write. A sheet an edit
-    replaced (archived, ``superseded_by``) takes no new revision: the edit
-    goes to the last sheet of the chain, so a stale editor gets a
+    key the sheet will have with it; another sheet of the task that is not
+    archived and carries the revision under another key refuses it
+    (:class:`GraphDocumentError`). ``change`` is what the writer records:
+    ``recorded``, or ``reimported`` for a new base that names no parent
+    (allowed after the first revision too; a re-import that names a parent
+    is refused). Locks the sheet until commit and writes nothing, so a
+    caller runs it before its first write. A sheet an edit replaced
+    (archived, ``superseded_by``) takes no new revision: the edit goes to
+    the last sheet of the chain, so a stale editor gets a
     :class:`GraphRevisionConflict` naming that sheet and its current
     revision."""
+    _check_change(document, change)
     await _lock_sheet(db, rubric)
     parent = document["revision"].get("parent_revision")
     successor = await _last_successor(db, rubric)
@@ -371,7 +498,9 @@ async def check_graph_base(
         )
     current = await current_graph(db, rubric.id)
     revision_id = document["revision"]["revision_id"]
-    await _check_key(db, rubric, revision_id, grade_scale)
+    await check_revision_key(db, rubric, revision_id, grade_scale)
+    if change == CHANGE_REIMPORTED:
+        return current
     if current is None:
         if parent is not None and not await _revision_known_for_task(db, rubric.task_id, parent):
             raise GraphDocumentError(
@@ -392,32 +521,51 @@ async def record_graph_revision(
     *,
     actor_id: Optional[str],
     grade_scale: Any = _SHEET_SCALE,
+    change: str = CHANGE_RECORDED,
 ) -> TaskRubricGraph:
-    """Record ``document`` as the sheet's new current graph revision and
-    return its row (the current row when the document is already the
-    current one). Raises :class:`GraphDocumentError` on an invalid envelope
-    or an unknown parent, or when another sheet of the task carries the
-    revision under another key than ``grade_scale`` (the key the sheet
-    has with it; default: its stored ``grade_scale``);
-    :class:`GraphRevisionConflict` on a stale base.
-    The caller writes the sheet's projection in the same transaction and
+    """Record ``document`` as the sheet's new current graph revision under
+    the key ``grade_scale`` (the key the sheet has with it; default: its
+    stored ``grade_scale``) and return its row (the current row when the
+    document is already the current one under the same key). ``change`` is
+    ``recorded`` or ``reimported`` (:func:`check_graph_base`); the row is
+    ``rekeyed`` instead when the revision is the previous one of the
+    sheet's line under another key (module doc).
+
+    Raises :class:`GraphDocumentError` on an invalid envelope, an unknown
+    parent, a re-import that names a parent, or when another sheet of the
+    task that is not archived carries the revision under another key;
+    :class:`GraphRevisionConflict` on a stale base. The caller writes the
+    sheet's projection (and a changed key) in the same transaction and
     owns the commit; this function flushes."""
     document = _checked(document)
     if grade_scale is _SHEET_SCALE:
         grade_scale = rubric.grade_scale
-    current = await check_graph_base(db, rubric, document, grade_scale=grade_scale)
+    current = await check_graph_base(
+        db, rubric, document, grade_scale=grade_scale, change=change
+    )
+    revision_id = document["revision"]["revision_id"]
     if (
         current is not None
-        and document["revision"]["revision_id"] == current.revision_id
+        and revision_id == current.revision_id
         and sha256_of(document) == current.document_sha256
+        and current.grade_scale == grade_scale
     ):
         return current
+    base = await _line_base(db, rubric, current)
+    if (
+        change == CHANGE_RECORDED
+        and base is not None
+        and base.revision_id == revision_id
+        and base.grade_scale != grade_scale
+    ):
+        change = CHANGE_REKEYED
     row = _row(
         rubric,
         document,
         version=1 if current is None else current.version + 1,
-        change=CHANGE_RECORDED,
+        change=change,
         actor_id=actor_id,
+        grade_scale=grade_scale,
     )
     await _add(db, rubric, row)
     return row
@@ -434,12 +582,20 @@ async def _add(db: AsyncSession, rubric: TaskRubric, row: TaskRubricGraph) -> No
 
 __all__ = [
     "CHANGE_RECORDED",
+    "CHANGE_REIMPORTED",
+    "CHANGE_REKEYED",
     "GRAPH_CONTRACTS",
     "GraphDocumentError",
     "GraphRevisionConflict",
     "MAX_DOCUMENT_BYTES",
+    "WRITER_CHANGES",
     "canonical_json",
+    "change_errors",
     "check_graph_base",
+    "check_revision_key",
+    "revision_key_conflict",
+    "revision_key_conflict_message",
+    "reactivation_key_conflict_message",
     "current_graph",
     "current_graph_sync",
     "graph_history",

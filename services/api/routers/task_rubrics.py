@@ -74,7 +74,7 @@ from rubric_structure import (
     structure_without_guidance,
 )
 from services.rubric_import import MAX_RUBRIC_FILE_BYTES, RubricImportError, parse_rubric_file
-from task_rubric_graphs import graph_history, graph_summary
+from task_rubric_graphs import GraphRevisionConflict, graph_history, graph_summary
 from task_rubric_service import (
     ACTIVE_STATUSES,
     UNSET,
@@ -192,6 +192,8 @@ class GraphRevisionSummary(BaseModel):
     revision_id: str
     parent_revision: Optional[str] = None
     document_sha256: str
+    # The sheet's own Notenschlüssel with this revision row, null = none.
+    grade_scale: Optional[Dict[str, Any]] = None
     actor_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
@@ -328,6 +330,24 @@ def _review_required_error(exc: RubricReviewRequired) -> HTTPException:
             "message": (
                 "This project requires a confirmed check of the grading sheet "
                 "before it becomes active."
+            ),
+        },
+    )
+
+
+def _graph_conflict_error(exc: GraphRevisionConflict) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": exc.code,
+            "rubric_id": exc.rubric_id,
+            "successor_id": exc.successor_id,
+            "current_revision": exc.current_revision,
+            "message": (
+                f"Grading sheet {exc.successor_id} has replaced this one; "
+                "make the change there."
+                if exc.successor_id
+                else "The grading sheet has a newer graph revision in the meantime."
             ),
         },
     )
@@ -543,6 +563,8 @@ async def update_task_rubric_endpoint(
         raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
+    except GraphRevisionConflict as exc:
+        raise _graph_conflict_error(exc)
     await db.commit()
     await db.refresh(result)
     payload = TaskRubricResponse.model_validate(result).model_dump()
@@ -575,6 +597,8 @@ async def activate_task_rubric_endpoint(
         await activate_task_rubric(
             db, rubric, task, actor_id=str(current_user.id), slot=slot
         )
+    except RubricValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
     await db.commit()
