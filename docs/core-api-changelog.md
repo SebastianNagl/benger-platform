@@ -3883,15 +3883,18 @@ event loop.
   revision again under the new key, on the clone when the sheet has graded
   answers, so every grading keeps the sheet and key it was graded with.
   `reimported`: `record_graph_revision(..., change="reimported")`,
-  `check_graph_base(..., change=...)` and `create_task_rubric` /
+  `check_graph_base(..., change=...)` and
   `edit_task_rubric(..., graph_change="reimported")` record a new base
   that names no parent after the first revision (the outline changed
   outside the graph); `task_rubric_graphs.CHANGE_REIMPORTED`,
-  `CHANGE_REKEYED`, `GRAPH_CHANGES` and `WRITER_CHANGES` name them. A
+  `CHANGE_REKEYED` and `WRITER_CHANGES` name them. A
   revision now names one key among the task's sheets that are not
-  archived (before: all of them). And the projection is enforced: a new
+  archived (before: all of them; `task_rubric_graphs.check_revision_key`),
+  and `activate_task_rubric` refuses to make an archived sheet live again
+  when a live sheet carries its revision under another key
+  (`RubricValidationError` naming both sheets, 422 on the activate route).
+  And the projection is enforced: a new
   revision through `edit_task_rubric` needs `structure` and `penalties`
-  (`None` for none) in the same call, and `create_task_rubric(graph=...)`
-  needs `penalties`, else `RubricValidationError` with
+  (`None` for none) in the same call, else `RubricValidationError` with
   `task_rubric_service.GRAPH_PROJECTION_MISSING`. The graph summaries of
   the platform routes carry `grade_scale`.

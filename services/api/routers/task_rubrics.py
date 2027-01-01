@@ -577,6 +577,8 @@ async def activate_task_rubric_endpoint(
         await activate_task_rubric(
             db, rubric, task, actor_id=str(current_user.id), slot=slot
         )
+    except RubricValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
     await db.commit()

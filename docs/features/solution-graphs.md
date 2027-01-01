@@ -89,7 +89,9 @@ the clone carries the same revision with the new one (its first row is
 `rekeyed` against the sheet it was cloned from). Among a task's sheets that
 are not archived a revision names one key: a sheet takes a revision that
 another such sheet carries as its current graph only with the same
-`grade_scale`, else the write is refused with a validation error. A
+`grade_scale`, else the write is refused with a validation error.
+Activating an archived sheet again is refused the same way, naming both
+sheets, when a live sheet carries its revision under another key. A
 document with the current revision id changes only its `revision` record
 (approvals, header defaults) or the key and is recorded as a new row with
 the same revision id; an identical document under the same key records
@@ -98,8 +100,8 @@ nothing.
 ## Writing a graph
 
 `task_rubric_service.create_task_rubric(..., graph=document)` records the
-graph as the new sheet's first revision and needs `penalties` too.
-`edit_task_rubric(..., graph=document)` takes the new graph with its
+graph as the new sheet's first revision; an omitted `penalties` stores
+none, which is a valid projection. `edit_task_rubric(..., graph=document)` takes the new graph with its
 projection (`structure` and `penalties`, both required for a new revision,
 else the validation error `GRAPH_PROJECTION_MISSING`): a graph whose
 revision id differs from the current one is a content change, so a sheet

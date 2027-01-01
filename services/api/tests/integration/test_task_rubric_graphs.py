@@ -8,7 +8,8 @@ sheet, the projection a new revision must come with, the refusal of an
 outline or penalty edit without a new revision, the refusal of a graph
 edit of a replaced sheet); a key change of a sheet that carries a graph
 (the ``rekeyed`` row in place and on the clone, the replay of a grading
-made before it); the second active sheet (activation,
+made before it, the refused activation of the replaced sheet under its
+old key); the second active sheet (activation,
 demotion, the mirror, the unique index, clones, the check); the selector by
 slot and by immutable revision against the database; and the platform
 routes (``activate?slot=2`` and the graph reads behind ``solution_graphs``).
@@ -551,6 +552,27 @@ class TestKeyChange:
         assert caught.value.successor_id == clone.id
 
     @pytest.mark.asyncio
+    async def test_the_replaced_sheet_is_not_made_live_under_its_old_key(self, async_test_db):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        sheet = await _graph_sheet(db, project, task, owner, status="active")
+        await _seed_grading(db, project, task, sheet, owner)
+        clone = await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
+        old = await _reload_rubric(db, sheet.id)
+        assert old.status == "archived" and old.graph_revision_id == GRAPH_REVISION_ID
+        for slot in (1, 2):
+            with pytest.raises(RubricValidationError, match="anderen Notenschlüssel") as caught:
+                await activate_task_rubric(db, old, task, actor_id=owner.id, slot=slot)
+            [message] = caught.value.errors
+            assert old.id in message and clone.id in message
+        assert (await _reload_rubric(db, old.id)).status == "archived"
+        assert (await _reload_rubric(db, clone.id)).status == "active"
+        # Once no live sheet carries the revision under another key, it may.
+        await archive_task_rubric(db, clone, task, actor_id=owner.id)
+        await activate_task_rubric(db, old, task, actor_id=owner.id)
+        assert (await _reload_rubric(db, old.id)).status == "active"
+
+    @pytest.mark.asyncio
     async def test_an_old_grading_replays_with_its_key_after_a_key_change(self, async_test_db):
         db = async_test_db
         owner, project, task = await _world(db)
@@ -703,12 +725,14 @@ class TestProjection:
     async def test_a_first_graph_comes_with_its_projection(self, async_test_db):
         db = async_test_db
         owner, project, task = await _world(db)
-        with pytest.raises(RubricValidationError) as caught:
-            await create_task_rubric(
-                db, task=task, project_id=project.id, actor_id=owner.id,
-                structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
-            )
-        assert caught.value.errors == [GRAPH_PROJECTION_MISSING]
+        # A create takes the outline anyway; omitted penalties store none,
+        # which is a valid projection.
+        created = await create_task_rubric(
+            db, task=task, project_id=project.id, actor_id=owner.id,
+            structure=_structure(), grade_scale=None, title="Graph", graph=graph_document(),
+        )
+        assert created.penalties is None
+        assert created.graph_revision_id == GRAPH_REVISION_ID
         plain = await create_task_rubric(
             db, task=task, project_id=project.id, actor_id=owner.id,
             structure=_structure(), grade_scale=None, title="Ohne Graph",

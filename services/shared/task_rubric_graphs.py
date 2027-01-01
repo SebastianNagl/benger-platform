@@ -16,9 +16,10 @@ Notenschlüssel with it (``grade_scale``, NULL for none). A sheet's
 ``criteria``, ``structure`` and ``penalties`` are that graph's projection,
 written by the same writer in the same transaction
 (``task_rubric_service.create_task_rubric`` / ``edit_task_rubric`` with
-``graph=``, which refuse a new revision without its projection).
+``graph=``; an edit refuses a new revision without its projection).
 
-How a row came to be (``change``, :data:`GRAPH_CHANGES`):
+How a row came to be (``change``,
+``project_models.TASK_RUBRIC_GRAPH_CHANGES``):
 
 - ``recorded``: a writer stored a revision (the default);
 - ``reimported``: a writer stored a new base, a document that names no
@@ -64,8 +65,10 @@ names one sheet key for good, also after a key change made the clone carry
 the same revision under another key. Among the task's sheets that are not
 archived a revision names one key: a sheet takes a revision that another
 such sheet carries as its current graph only with the same ``grade_scale``
-(another key needs a new revision or a key change of that sheet too), so
-the task's live sheets never disagree on what a revision grades with. The
+(another key needs a new revision or a key change of that sheet too), and
+an archived sheet is made live again only under the same condition
+(``task_rubric_service.activate_task_rubric``), so the task's live sheets
+never disagree on what a revision grades with. The
 key a grading applies can still be the exam's own; the grading records the
 table it used (``details.grade_scale_used``), which a pinned replay grades
 with (``task_rubric_resolution``).
@@ -90,7 +93,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import set_committed_value
 
-from project_models import TASK_RUBRIC_GRAPH_CHANGES, TaskRubric, TaskRubricGraph
+from project_models import TaskRubric, TaskRubricGraph
 
 if TYPE_CHECKING:  # the workers read through sync sessions only
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -106,7 +109,6 @@ MAX_DOCUMENT_BYTES = 2_000_000
 CHANGE_RECORDED = "recorded"
 CHANGE_REIMPORTED = "reimported"
 CHANGE_REKEYED = "rekeyed"
-GRAPH_CHANGES = TASK_RUBRIC_GRAPH_CHANGES
 #: The changes a writer asks for; ``rekeyed`` is the platform's to set.
 WRITER_CHANGES = (CHANGE_RECORDED, CHANGE_REIMPORTED)
 
@@ -371,9 +373,12 @@ async def _line_base(
     return base if base is not None and base.task_id == rubric.task_id else None
 
 
-async def _check_key(
+async def check_revision_key(
     db: AsyncSession, rubric: TaskRubric, revision_id: str, grade_scale: Any
 ) -> None:
+    """Raise :class:`GraphDocumentError` when another sheet of the task that
+    is not archived carries ``revision_id`` under another key than
+    ``grade_scale`` (the key ``rubric`` has with it); writes nothing."""
     others = await db.execute(
         select(TaskRubric.id, TaskRubric.grade_scale).where(
             TaskRubric.task_id == rubric.task_id,
@@ -387,8 +392,9 @@ async def _check_key(
             raise GraphDocumentError(
                 [
                     f"Revision {revision_id} gilt für diese Aufgabe schon mit einem "
-                    f"anderen Notenschlüssel (Bogen {other_id}); ein anderer "
-                    "Notenschlüssel braucht eine neue Graph-Revision."
+                    f"anderen Notenschlüssel (Bogen {other_id}) als auf Bogen "
+                    f"{rubric.id}; ein anderer Notenschlüssel braucht eine neue "
+                    "Graph-Revision."
                 ]
             )
 
@@ -448,7 +454,7 @@ async def check_graph_base(
         )
     current = await current_graph(db, rubric.id)
     revision_id = document["revision"]["revision_id"]
-    await _check_key(db, rubric, revision_id, grade_scale)
+    await check_revision_key(db, rubric, revision_id, grade_scale)
     if change == CHANGE_REIMPORTED:
         return current
     if current is None:
@@ -534,7 +540,6 @@ __all__ = [
     "CHANGE_RECORDED",
     "CHANGE_REIMPORTED",
     "CHANGE_REKEYED",
-    "GRAPH_CHANGES",
     "GRAPH_CONTRACTS",
     "GraphDocumentError",
     "GraphRevisionConflict",
@@ -543,6 +548,7 @@ __all__ = [
     "canonical_json",
     "change_errors",
     "check_graph_base",
+    "check_revision_key",
     "current_graph",
     "current_graph_sync",
     "graph_history",
