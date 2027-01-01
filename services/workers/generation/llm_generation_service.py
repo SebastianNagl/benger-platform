@@ -39,6 +39,7 @@ from generation_fidelity import (
     schema_instruction,
 )
 from response_parser import find_prompt_structure, prompt_structure_keys
+from session_transactions import end_transaction
 from system_profile import parameters_sent, system_record
 
 
@@ -1679,6 +1680,10 @@ def generate_llm_responses_impl(
                                     ],
                                 }
                                 tasks.logger.info(f"🔁 Format retry for task {task_data['id']}")
+                                # The parse-attempt count above opened a
+                                # transaction: not open across the second
+                                # provider call (session_transactions).
+                                end_transaction(db)
                                 retry_data, retry_captured = _call_provider(
                                     ai_service, use_structured_output, retry_kwargs, experiments
                                 )

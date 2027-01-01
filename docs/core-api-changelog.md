@@ -3911,3 +3911,15 @@ event loop.
   (`None` for none) in the same call, else `RubricValidationError` with
   `task_rubric_service.GRAPH_PROJECTION_MISSING`. The graph summaries of
   the platform routes carry `grade_scale`.
+- 2.145: the ready judge of a grading on submit. An overlay judge hook that
+  names an `ai_service` parameter (the Falllösung compute hook from
+  `get_falloesung_compute_fn`, and an inline judge's `evaluate_single`;
+  `evaluation/inline_judges.py`, "Ready judge") receives the judge's AI
+  service with the caller's key resolved by the platform
+  (`evaluation.orchestration.ready_judge_service`, the resolution of the
+  platform's own judges), and the session with no transaction open. No key
+  is the platform's `auth` error row, and the hook is not called. A hook
+  that takes only `**kwargs`, or no `ai_service`, is called as before and
+  resolves its key itself. New shared module `session_transactions`
+  (`end_transaction`): commit a session's read transaction and keep the
+  loaded rows readable, before a call outside the database.

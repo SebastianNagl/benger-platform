@@ -43,9 +43,10 @@ def _env_int(name: str, default: int) -> int:
 #   indefinitely (the 2026-10-15 "ALTER users never gets its lock" incident).
 #   Worker tasks therefore end their transaction before any slow call (LLM
 #   and OCR provider calls, HTTP, object storage, long CPU work such as the
-#   analysis fits) and write the result in a short transaction afterwards. A
-#   session idle longer than this loses its connection and fails at its next
-#   statement. Override with WORKER_IDLE_IN_TX_TIMEOUT_MS (0 disables it).
+#   analysis fits) with session_transactions.end_transaction
+#   (services/shared) and write the result in a short transaction afterwards.
+#   A session idle longer than this loses its connection and fails at its
+#   next statement. Override with WORKER_IDLE_IN_TX_TIMEOUT_MS (0 disables it).
 # lock_timeout (30 s): a worker statement waiting for a lock fails instead of
 #   queueing indefinitely (and queueing everybody behind it).
 # statement_timeout is deliberately not set: bulk exports, project deletes and

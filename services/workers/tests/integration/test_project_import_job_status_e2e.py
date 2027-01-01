@@ -553,3 +553,57 @@ def test_driver_error_after_the_commit_keeps_the_created_project_completed(
     created = [p for p in _projects_titled(db_conn, title) if p.id != source.id]
     assert [p.id for p in created] == [job.project_id]
     assert _task_count(db_conn, job.project_id) == ROWS
+
+
+@pytest.mark.parametrize(
+    "fmt", ["json", "csv", "label_studio", "comprehensive", "ndjson", "ndjson_gz"]
+)
+def test_export_with_slow_storage_runs_no_transaction_across_a_storage_call(
+    db_conn, cleanup, make_user, storage, jobs, short_idle_timeout, monkeypatch, fmt,
+):
+    """The generators read over a server-side cursor held in the session's
+    transaction, and each part went to storage between two fetches: a part
+    upload slower than the workers' idle timeout ended the session and the
+    export failed. The rows are now read a page at a time and the
+    transaction ends before every storage call, while the parts still
+    stream: a multi-page export completes, in order, under a one-second
+    timeout with a storage call of 1.5 s."""
+    import time
+
+    from project import export_import_service
+
+    # Several parts and several pages, so uploads happen mid-stream (the
+    # smaller formats need smaller parts for that).
+    part_size = 8 * 1024 if fmt in ("csv", "label_studio") else 64 * 1024
+    monkeypatch.setattr(export_import_service, "_EXPORT_PART_SIZE", part_size)
+    user = make_user()
+    source = _project_with_tasks(db_conn, cleanup, user, f"Slow {fmt} {_uid()[:8]}")
+    idle_during = []
+    for name in ("create_multipart_upload", "upload_part", "complete_multipart_upload"):
+        real = getattr(storage, name)
+
+        def _slow(*args, _real=real, **kwargs):
+            time.sleep(0.75)
+            idle_during.append(short_idle_timeout.idle_in_transaction())
+            time.sleep(0.75)
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(storage, name, _slow)
+
+    body = _export(db_conn, storage, jobs, source, user, fmt)
+
+    # create, at least two parts, complete; the gzip member of these
+    # repetitive tasks is emitted almost whole at the final flush, one part.
+    assert len(idle_during) >= (3 if fmt == "ndjson_gz" else 4)
+    assert set(idle_during) == {0}
+    if fmt == "ndjson_gz":
+        import gzip
+
+        body = gzip.decompress(body)
+    text = body.decode("utf-8")
+    positions = [text.find(f"task {i}\"") for i in range(ROWS)]
+    if fmt == "csv":
+        positions = [text.find(f"task {i},") if p < 0 else p for i, p in enumerate(positions)]
+    assert all(p >= 0 for p in positions), fmt
+    # Tasks stream in their export order (inner_id), across pages.
+    assert positions == sorted(positions)

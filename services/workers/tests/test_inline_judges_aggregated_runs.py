@@ -27,6 +27,11 @@ from evaluation.inline_judges import (
 LABEL = contextvars.ContextVar("label", default=None)
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 class _RunJudge:
     """compute records its run; aggregate counts the usable runs and takes
     the median score (a stand-in for the overlay's coherent-trace rule)."""
@@ -608,8 +613,10 @@ class TestSheetSurvivesThePreRunCommit:
                 organization_id=None,
                 task_rubric=sheet,
             )
-        # Every commit, the one before the runs included, keeps loaded rows.
-        assert states and all(value is False for value in states)
+        # The commit that ends the read transaction before the runs keeps
+        # the loaded rows (session_transactions.end_transaction); the job's
+        # own session keeps them on every commit (the test below).
+        assert states[0] is False
         assert reads == ["a" * 64] * 3
 
     def test_the_immediate_job_session_does_not_expire_on_commit(self):

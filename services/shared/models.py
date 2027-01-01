@@ -3193,6 +3193,8 @@ class GradingReviewEvent(Base):
     __table_args__ = (
         Index("ix_grading_review_events_project_created", "project_id", "created_at"),
         Index("ix_grading_review_events_evaluation_created", "task_evaluation_id", "created_at"),
+        # The export's keyset pages, migration 216.
+        Index("ix_grading_review_events_project_created_id", "project_id", "created_at", "id"),
     )
 
 
@@ -5452,6 +5454,12 @@ class ProviderBatchRequest(Base):
     # back to pending, and when it may be submitted again.
     capacity_retries = Column(Integer, nullable=False, default=0, server_default="0")
     submit_after = Column(DateTime(timezone=True), nullable=True)
+    # The claim of the job submission that took the request (migration
+    # 215): set, with ``status`` submitted and no ``batch_id``, before the
+    # provider is called, so no sweep submits the request twice while the
+    # job is created, and kept once the job is recorded
+    # (provider_batches.reconcile_claimed finds the job of a lost record).
+    submission_key = Column(String(64), nullable=True)
 
     __table_args__ = (
         CheckConstraint(

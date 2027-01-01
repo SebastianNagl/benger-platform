@@ -287,6 +287,58 @@ def test_format_retry_asks_again_in_the_same_conversation(
     assert _metadata(gen)["system"]["model_id"] == gen.model_id
 
 
+def test_a_slow_format_retry_runs_with_no_transaction_open(
+    db_conn,
+    make_user,
+    make_llm_model,
+    make_project,
+    make_task,
+    deepinfra_against,
+    short_idle_timeout,
+):
+    """The count of earlier parse attempts, read between the two calls,
+    opened a transaction the retry's provider call waited in; a retry
+    slower than the idle timeout lost the connection, and the paid answer
+    with it (the generation was marked failed)."""
+    import time
+
+    first = "Ich halte den Anspruch für überwiegend begründet."
+    final = '{"anteil_mieter": 20, "begruendung": "Frist nicht eingehalten."}'
+    structure = _structure(**OFF, format_retry={"message": RETRY_MESSAGE})
+    idle_during_retry = []
+    with mock_chat_server() as server:
+        server.reply(first, prompt_tokens=100, completion_tokens=12)
+        server.reply(final, prompt_tokens=130, completion_tokens=20)
+        service = deepinfra_against(server)
+        real_generate = service.generate
+        calls = []
+
+        def _slow_retry(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                time.sleep(1.5)
+                idle_during_retry.append(short_idle_timeout.idle_in_transaction())
+                time.sleep(1.5)
+            return real_generate(*args, **kwargs)
+
+        service.generate = _slow_retry
+        result, [gen] = _generate(
+            db_conn,
+            make_user,
+            make_llm_model,
+            make_project,
+            make_task,
+            structure,
+            TASKS[0],
+        )
+    assert len(calls) == 2
+    assert idle_during_retry == [0]
+    assert gen.status == "completed", result
+    assert gen.retried is True
+    assert gen.response_content == final
+    assert gen.parse_status == "success"
+
+
 def test_format_retry_asks_only_once_and_skips_a_parsed_answer(
     db_conn,
     make_user,

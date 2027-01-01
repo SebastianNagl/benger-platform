@@ -559,9 +559,12 @@ def _end_read_transaction(db) -> None:
     (only plain columns are used; no lazy relationship is touched). Any later
     read opens a fresh short transaction, and the call sites release it
     again right after. Commit (not rollback) so a write made while loading
-    the inputs, if any helper ever does one, is kept.
+    the inputs, if any helper ever does one, is kept. The rule and its
+    helper live in ``session_transactions``.
     """
-    db.commit()
+    from session_transactions import end_transaction
+
+    end_transaction(db)
 
 
 def evaluate_generation_cell_impl(

@@ -19,6 +19,11 @@ from evaluation_planning import _row_has_score
 from task_rubric_resolution import register_sheet_judge_metric, unregister_sheet_judge_metric
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 class _Judge:
     def __init__(self, result):
         self.result = result

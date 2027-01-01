@@ -256,18 +256,28 @@ class _NotifFakeQuery:
 
 class _NotifFakeSession:
     """Serves the User query by call order so each notification in the batch
-    can resolve a different user."""
+    can resolve a different user. Tracks an open transaction the way a real
+    session does: a query begins one, commit/rollback ends it."""
 
     def __init__(self, users):
         self._users = list(users)
         self._i = 0
         self.closed = False
+        self.in_tx = False
+        self.expire_on_commit = True
 
     def query(self, model):
         # Only User is queried in this task.
+        self.in_tx = True
         user = self._users[self._i] if self._i < len(self._users) else None
         self._i += 1
         return _NotifFakeQuery(first=user)
+
+    def commit(self):
+        self.in_tx = False
+
+    def rollback(self):
+        self.in_tx = False
 
     def close(self):
         self.closed = True
@@ -338,6 +348,8 @@ class TestSendNotificationBatch:
         sent_to = []
 
         async def _fake_send(**kwargs):
+            # No transaction stays open while the mail provider works.
+            assert session.in_tx is False
             sent_to.append(kwargs["user_email"])
             return results[kwargs["user_email"]]
 

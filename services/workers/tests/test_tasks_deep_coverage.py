@@ -43,6 +43,11 @@ from tasks import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 def _mock_db():
     """Create a mock DB session with chainable query/filter/first."""
     db = MagicMock()
@@ -1433,7 +1438,9 @@ class TestEvaluateLLMJudgeSingle:
         assert result["score"] == 0.75
         assert result["metric"] == "llm_judge_correctness"
         db.add.assert_called_once()
-        db.commit.assert_called_once()
+        # One commit ends the read transaction before the judge call, one
+        # writes the row.
+        assert db.commit.call_count == 2
 
     def test_no_ai_service_raises(self):
         db = _mock_db()

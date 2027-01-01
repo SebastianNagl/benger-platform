@@ -46,7 +46,7 @@ smoke tests, not by a version.
 
 import os
 
-CORE_API_VERSION = "2.144"
+CORE_API_VERSION = "2.145"
 
 
 def extended_required() -> bool:
