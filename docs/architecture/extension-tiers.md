@@ -42,10 +42,32 @@ exam form), and the frontend's shared components and helpers.
   `/api/ext/<id>`. Routes it took over from another overlay keep their paths
   only when it declares them in `LEGACY_ROUTES` and the platform lists them
   for it in `shared/legacy_overlay_routes.json`, route by route.
-- **Imports.** Each overlay's platform imports are pinned in a pair of
-  contract files of its own (`tests/contracts/overlay_imports*.json`), so a
-  platform change that breaks one fails platform CI. The rubric overlay may
-  pin no `routers.*` or private name at all.
+- **Imports.** The stable extension API is the `benger_shared` package
+  (`shared/benger_shared/`): the schema, database sessions, authentication
+  and access checks, task dispatch, storage, flags and the other primitives
+  every overlay needs, under one name each, whatever module holds them
+  inside the platform. Of the schema modules it exports the mapped classes
+  and enums; their other functions and constants are internal unless it
+  names them explicitly. Its names are recorded in
+  `shared/benger_shared/surface.json`, which the api and workers suites
+  check: removing or renaming one needs a `CORE_API_VERSION` bump, an
+  addition only a rewritten record. Each overlay's imports of
+  other platform modules are pinned in a pair of contract files of its own
+  (`tests/contracts/overlay_imports*.json`), so a platform change that
+  breaks one fails platform CI, and the platform PR check
+  `.github/workflows/overlay-check.yml` asks the release repository to run
+  the overlays' smoke tests against the PR head. That check becomes the gate
+  once the release repository's handler for it and the required "Overlay
+  Smoke" status on dev are in place, which first needs every PR into dev to
+  receive that status (success from the handler or a neutral status for PRs
+  out of the check's paths, and for fork and Dependabot PRs, which get no
+  secrets; a separate delivery); until then a platform symbol an overlay
+  imports that is added, renamed or removed, also outside `benger_shared`,
+  still needs a bump logged in the core API changelog. Once it is the gate,
+  `CORE_API_VERSION` versions only the `benger_shared` surface, the hook
+  keys and the registry attributes, and any other import is an internal of
+  the platform. The rubric overlay may pin no `routers.*` or private name at
+  all.
 - **End-to-end tests.** Overlay specs carry their overlay's tag (`@rubric`,
   `@extended`, `@compliance`) and run against a stack built with that
   overlay (`E2E_OVERLAYS`, `services/frontend/e2e/overlayTags.js`).

@@ -11,9 +11,14 @@
 #     TEST_REDIS_PORT override them; set but empty, Docker picks a free port,
 #     which the Makefile does for a custom COMPOSE_PROJECT_NAME so several
 #     test stacks run side by side.
-#   API: 8002
-#   Frontend: 8090 (via Traefik)
-#   Traefik Dashboard: 8091
+#   API: 8002, Frontend: 8090 (via Traefik), Traefik Dashboard: 8091,
+#     MinIO: 9100. TEST_API_PORT, TEST_TRAEFIK_PORT,
+#     TEST_TRAEFIK_DASHBOARD_PORT and TEST_MINIO_PORT override them. Unlike
+#     the two above they cannot be left to Docker: the API signs presigned
+#     URLs for the MinIO host port and builds links from the frontend port,
+#     so both must be known before the containers start. For a custom
+#     COMPOSE_PROJECT_NAME the Makefile derives a fixed set from the project
+#     name (TEST_PORT_BASE), so several stacks run side by side.
 #
 # Everything this file creates is disposable: every container, image build and
 # network carries the label managed-by=firstmate, so a host janitor can find
@@ -109,9 +114,9 @@ services:
   # MinIO Object Storage (Ephemeral) — prod-parity backend so the async
   # import/export flow (#158, the ONLY import/export transport) is exercised
   # E2E instead of being mocked. Same digest-pinned image as the Helm chart.
-  # Presigned URLs are signed against benger-test.localhost:9100 (the host
-  # port mapping) so the host browser can replay them; containers talk to
-  # http://test-minio:9000 directly.
+  # Presigned URLs are signed against benger-test.localhost:<TEST_MINIO_PORT>
+  # (the host port mapping, 9100 by default) so the host browser can replay
+  # them; containers talk to http://test-minio:9000 directly.
   test-minio:
     # pgsty/minio: maintained community build of MinIO. Upstream stopped
     # publishing images (Docker Hub and quay.io both 401 since 2026-09-24).
@@ -122,7 +127,7 @@ services:
     labels: *test-container-labels
     restart: unless-stopped
     ports:
-      - "9100:9000"
+      - "${TEST_MINIO_PORT:-9100}:9000"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
@@ -160,8 +165,8 @@ services:
     hostname: test-traefik
     restart: unless-stopped
     ports:
-      - "8090:80"      # HTTP
-      - "8091:8080"    # Dashboard
+      - "${TEST_TRAEFIK_PORT:-8090}:80"              # HTTP
+      - "${TEST_TRAEFIK_DASHBOARD_PORT:-8091}:8080"  # Dashboard
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik/config:/etc/traefik:ro
@@ -212,7 +217,7 @@ services:
     hostname: test-api
     restart: unless-stopped
     ports:
-      - "8002:8000"
+      - "${TEST_API_PORT:-8002}:8000"
     command: [
       "uvicorn", "main:app",
       "--host", "0.0.0.0",
@@ -262,7 +267,7 @@ services:
       # Object storage (prod-parity MinIO; presign host = host port mapping)
       STORAGE_TYPE: minio
       S3_ENDPOINT_URL: http://test-minio:9000
-      STORAGE_BASE_URL: http://benger-test.localhost:9100
+      STORAGE_BASE_URL: http://benger-test.localhost:${TEST_MINIO_PORT:-9100}
       S3_BUCKET_NAME: benger-test
       S3_ACCESS_KEY: minioadmin
       S3_SECRET_KEY: minioadmin
@@ -275,7 +280,7 @@ services:
       E2E_TEST_MODE: "true"
       DEBUG: "false"
       DEBUG_DISABLE_RATE_LIMITING: "true"
-      FRONTEND_URL: http://benger-test.localhost:8090
+      FRONTEND_URL: http://benger-test.localhost:${TEST_TRAEFIK_PORT:-8090}
       ROOT_PATH: ""
       SCHEMA_VALIDATION_MODE: lenient
       ACCESS_TOKEN_EXPIRE_MINUTES: 60
@@ -369,7 +374,7 @@ services:
       # and streams exports through the internal endpoint)
       STORAGE_TYPE: minio
       S3_ENDPOINT_URL: http://test-minio:9000
-      STORAGE_BASE_URL: http://benger-test.localhost:9100
+      STORAGE_BASE_URL: http://benger-test.localhost:${TEST_MINIO_PORT:-9100}
       S3_BUCKET_NAME: benger-test
       S3_ACCESS_KEY: minioadmin
       S3_SECRET_KEY: minioadmin

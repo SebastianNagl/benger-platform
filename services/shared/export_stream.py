@@ -42,6 +42,7 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional
 from sqlalchemy import JSON, String, select
 from sqlalchemy.orm import Session, undefer
 
+import content_blobs
 import current_scores
 import evaluation_methods
 from grading_basis import ORIGIN_BATCH
@@ -71,6 +72,7 @@ from project_models import (
     Task,
     TaskAssignment,
     TaskRubric,
+    TaskRubricGraph,
     TaskRubricReviewEvent,
 )
 from label_config_repeater import control_targets, expand_repeaters, repeater_blocks
@@ -78,6 +80,7 @@ from label_config_repeater import control_targets, expand_repeaters, repeater_bl
 # serializers relocated to /shared alongside this module (issue #158) so the
 # worker can import it; /shared is first on sys.path in both containers.
 from serializers import (
+    CALL_TELEMETRY_FIELDS,
     build_evaluation_indexes,
     build_judge_model_lookup,
     serialize_annotation,
@@ -90,6 +93,7 @@ from serializers import (
     serialize_task,
     serialize_task_evaluation,
     serialize_task_rubric,
+    serialize_task_rubric_graph,
     serialize_task_rubric_review_event,
 )
 from sqlalchemy import func as sa_func
@@ -125,6 +129,17 @@ from stream_io.serialization import (
 
 BATCH_SIZE = 50
 
+#: ``format_version`` of the full project exports (comprehensive JSON and
+#: NDJSON). 1.1.0 added the sheets' solution graph revisions
+#: (``task_rubric_graphs``) and each sheet's ``graph_revision_id``; a 1.0.0
+#: export carries neither. The importers read every 1.x version.
+EXPORT_FORMAT_VERSION = "1.1.0"
+
+#: Rows per cursor batch of ``task_rubric_graphs``: a graph document may be
+#: up to ``task_rubric_graphs.MAX_DOCUMENT_BYTES`` (2 MB), so a smaller batch
+#: than ``BATCH_SIZE`` keeps one batch's documents small.
+GRAPH_BATCH_SIZE = 10
+
 # Cap a batch by how many task_evaluations it pulls, not just how many tasks.
 # `build_batch_objs` loads a batch's entire task_evaluation set as ORM rows AND
 # materializes their serialized dicts at the same time, so peak RAM scales with
@@ -159,10 +174,19 @@ def _payload_size(model):
     over a project's generations costs milliseconds even when they hold GBs.
     The stored size of a compressed JSON value understates its in-memory
     size; ``MAX_BATCH_TASK_EVALS`` still caps the JSON-heavy evaluation rows.
-    Derived from the model's columns so a new column is counted as well.
+    Derived from the model's columns so a new column is counted as well. A
+    reference to a stored text (content_blobs) counts the text's length, as
+    the export serializes it once per row.
     """
     terms = []
     for column in model.__table__.columns:
+        if any(fk.column.table.name == content_blobs.TABLE for fk in column.foreign_keys):
+            body = (
+                select(sa_func.octet_length(content_blobs.blobs.c.body))
+                .where(content_blobs.blobs.c.sha256 == column)
+                .scalar_subquery()
+            )
+            terms.append(sa_func.coalesce(body, 0))
         if isinstance(column.type, String):
             terms.append(sa_func.coalesce(sa_func.octet_length(column), 0))
         elif isinstance(column.type, JSON):
@@ -331,6 +355,20 @@ def _review_events_query(db: Session, project_id: str):
         db.query(TaskRubricReviewEvent)
         .filter(TaskRubricReviewEvent.project_id == project_id)
         .order_by(TaskRubricReviewEvent.created_at, TaskRubricReviewEvent.id)
+    )
+
+
+def _rubric_graphs_query(db: Session, project_id: str):
+    """The project's ``task_rubric_graphs`` rows in the order they were
+    written, so each sheet's revisions come in version order (the importer
+    inserts them in file order and the database takes the last one as the
+    sheet's current graph). The rows of every sheet travel, the sheets an
+    edit of a graded sheet replaced included: a sheet's history is the
+    history of its lineage (``generation_metadata.cloned_from``)."""
+    return (
+        db.query(TaskRubricGraph)
+        .filter(TaskRubricGraph.project_id == project_id)
+        .order_by(TaskRubricGraph.id)
     )
 
 
@@ -976,6 +1014,8 @@ def stream_export_label_studio(
                         "metrics": te.metrics,
                         "passed": te.passed,
                         "confidence_score": te.confidence_score,
+                        "raw_output": te.raw_output,
+                        **{f: getattr(te, f) for f in CALL_TELEMETRY_FIELDS},
                         "created_at": (
                             te.created_at.isoformat() if te.created_at else None
                         ),
@@ -1101,7 +1141,7 @@ def stream_comprehensive_project_data_json(
     def _drain(query, batch_size: int = BATCH_SIZE):
         return drain_expunge(db, query, batch_size)
 
-    yield '{"format_version": "1.0.0",'
+    yield '{"format_version": ' + json.dumps(EXPORT_FORMAT_VERSION) + ','
     yield '"exported_at": ' + json.dumps(datetime.utcnow().isoformat()) + ','
     yield '"exported_by": ' + json.dumps(project.created_by) + ','
     yield '"project": ' + json.dumps(project_data, ensure_ascii=False) + ','
@@ -1173,6 +1213,21 @@ def stream_comprehensive_project_data_json(
             )
         yield "],"
 
+    # --- task_rubric_graphs (medium: a graph document per row) ---
+    # The solution graph revisions of the sheets above, after them (the
+    # importer remaps rubric_id through their mapping).
+    yield '"task_rubric_graphs": ['
+    first = True
+    for graph_row in _drain(_rubric_graphs_query(db, project_id), GRAPH_BATCH_SIZE):
+        if graph_row.actor_id:
+            user_ids.add(graph_row.actor_id)
+        yield ("" if first else ",") + json.dumps(
+            serialize_task_rubric_graph(graph_row), ensure_ascii=False
+        )
+        first = False
+        stats["total_task_rubric_graphs"] = stats.get("total_task_rubric_graphs", 0) + 1
+    yield "],"
+
     # --- annotations (heavy) ---
     yield '"annotations": ['
     first = True
@@ -1193,7 +1248,11 @@ def stream_comprehensive_project_data_json(
     # --- generations (very heavy: response_content) ---
     yield '"generations": ['
     first = True
-    gen_q = db.query(Generation).filter(Generation.task_id.in_(task_id_subq))
+    gen_q = (
+        db.query(Generation)
+        .options(*content_blobs.undefer_texts(Generation))
+        .filter(Generation.task_id.in_(task_id_subq))
+    )
     for gen in _drain(gen_q):
         yield ("" if first else ",") + json.dumps(
             serialize_generation(gen, mode="full"), ensure_ascii=False
@@ -1288,6 +1347,7 @@ def stream_comprehensive_project_data_json(
         # it the heap order of the IN-query may differ between runs.
         te_q = (
             db.query(TaskEvaluation)
+            .options(*content_blobs.undefer_texts(TaskEvaluation))
             .filter(TaskEvaluation.evaluation_id.in_(eval_run_ids))
             .order_by(TaskEvaluation.id)
         )
@@ -1522,7 +1582,7 @@ def stream_export_ndjson(
 
     # --- meta (project header + version) ---
     yield _emit("meta", {
-        "format_version": "1.0.0",
+        "format_version": EXPORT_FORMAT_VERSION,
         "exported_at": datetime.utcnow().isoformat(),
         "exported_by": project.created_by,
         "project": project_data,
@@ -1586,6 +1646,13 @@ def stream_export_ndjson(
     ):
         if uid:
             user_ids.add(uid)
+    # And who wrote each solution graph revision, for the same reason.
+    for (uid,) in (
+        db.query(TaskRubricGraph.actor_id)
+        .filter(TaskRubricGraph.project_id == project_id)
+    ):
+        if uid:
+            user_ids.add(uid)
     # Likewise who reviewed the gradings, and the people their reviews name.
     for people in (
         db.query(*_GRADING_REVIEW_PERSON_COLUMNS)
@@ -1633,6 +1700,11 @@ def stream_export_ndjson(
             stats.get("total_task_rubric_review_events", 0) + 1
         )
 
+    # --- task_rubric_graphs (after their sheets, in the order written) ---
+    for graph_row in _drain(_rubric_graphs_query(db, project_id), GRAPH_BATCH_SIZE):
+        yield _emit("task_rubric_graph", serialize_task_rubric_graph(graph_row))
+        stats["total_task_rubric_graphs"] = stats.get("total_task_rubric_graphs", 0) + 1
+
     # --- annotations (heavy) ---
     for ann in _drain(db.query(Annotation).filter(Annotation.project_id == project_id)):
         yield _emit("annotation", serialize_annotation(ann, mode="full"))
@@ -1647,7 +1719,11 @@ def stream_export_ndjson(
         yield _emit("response_generation", serialize_response_generation_row(rg))
 
     # --- generations (very heavy: response_content) ---
-    for gen in _drain(db.query(Generation).filter(Generation.task_id.in_(task_id_subq))):
+    for gen in _drain(
+        db.query(Generation)
+        .options(*content_blobs.undefer_texts(Generation))
+        .filter(Generation.task_id.in_(task_id_subq))
+    ):
         yield _emit("generation", serialize_generation(gen, mode="full"))
         stats["total_generations"] += 1
 
@@ -1685,6 +1761,7 @@ def stream_export_ndjson(
         markers = current_task_evaluation_markers(db, project, eval_run_ids, method_answer)
         for te in _drain(
             db.query(TaskEvaluation)
+            .options(*content_blobs.undefer_texts(TaskEvaluation))
             .filter(TaskEvaluation.evaluation_id.in_(eval_run_ids))
             .order_by(TaskEvaluation.id)
         ):

@@ -121,6 +121,7 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         validate_evaluation_config_write,
     )
     from grade_scale_history import apply_grade_scale_write
+    from live_grading_mode import apply_live_grading_mode_write
     from task_rubric_service import sheet_default_grade_scale_sync
     from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 
@@ -160,6 +161,7 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
             sheet_default_grade_scale_sync(db, project.id, stored, merged, body),
             actor_id=str(user.id),
         )
+        merged = apply_live_grading_mode_write(stored, merged, actor_id=str(user.id))
         merged["label_config_version"] = project.label_config_version
         project.evaluation_config = merged
         # As PUT .../evaluation-config does after a save.
@@ -470,6 +472,7 @@ def run_evaluation(
             "structure_keys": request.structure_keys or [],
             "force_rerun": request.force_rerun,
             "outdated_only": request.outdated_only,
+            **({"execution_mode": "batch"} if request.execution_mode == "batch" else {}),
         }
         dispatch_hash = hashlib.sha1(
             _stdjson.dumps(dispatch_payload, sort_keys=True, default=str).encode("utf-8")
@@ -566,6 +569,9 @@ def run_evaluation(
                 # Which config of a method group is a student's official one
                 # (evaluation_methods): the worker's gap-fill rule reads it.
                 "method_answer": method_answer_sync(db, project),
+                # "batch": judge calls through the providers' Batch APIs
+                # (shared/provider_batches.py); resume and retry keep it.
+                "execution_mode": request.execution_mode,
             },
         )
 
@@ -596,6 +602,11 @@ def run_evaluation(
                     "annotator_user_ids": request.annotator_user_ids,
                     "structure_keys": request.structure_keys,
                     **({"outdated_only": True} if request.outdated_only else {}),
+                    **(
+                        {"execution_mode": "batch"}
+                        if request.execution_mode == "batch"
+                        else {}
+                    ),
                 },
             )
 

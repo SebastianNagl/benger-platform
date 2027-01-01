@@ -154,6 +154,50 @@ class TestRubricLane:
         assert row_passed is True
         assert sources == {"project"}
 
+    def test_a_rewritten_grade_refreshes_its_recorded_key_table(self):
+        from rubric_structure import (
+            applied_grade_scale,
+            grade_scale_sha256,
+            grade_with_applied_scale,
+        )
+
+        old_table = applied_grade_scale(_rubric(), 100.0, STANDARD)
+        metrics = _rubric_lane(
+            grade_points=10,
+            grade_scale_used=old_table,
+            grade_scale_sha256=grade_scale_sha256(old_table),
+        )
+        _, updated, _, _ = _plan_row(metrics, True, UEBUNGSKLAUSUR, {"r1": _rubric()})
+        details = updated["llm_judge_rubric"]["details"]
+        assert details["grade_points"] == 12
+        # A replay with the recorded table gives the rewritten grade.
+        assert grade_with_applied_scale(73.5, details["grade_scale_used"])[0] == 12
+        assert details["grade_scale_used"]["source"] == "project"
+        assert details["grade_scale_sha256"] == grade_scale_sha256(details["grade_scale_used"])
+        # A grading that recorded no table does not grow one.
+        _, plain, _, _ = _plan_row(
+            _rubric_lane(grade_points=10), True, UEBUNGSKLAUSUR, {"r1": _rubric()}
+        )
+        assert "grade_scale_used" not in plain["llm_judge_rubric"]["details"]
+
+    def test_a_failed_replay_headline_keeps_the_row_failed(self):
+        """The row's grade is its llm_judge_rubric blob (the documented
+        precedence over korrektur_custom). That blob is a replay that failed
+        with its recorded key; the korrektur_custom blob moves from 10 to 12
+        and passes under today's key, which must not flip the row to passed."""
+        metrics = _rubric_lane(grade_points=1, passed=False, grade_scale_replayed=True)
+        other = copy.deepcopy(_rubric_lane(grade_points=10)["llm_judge_rubric"])
+        other["method"] = "korrektur_custom"
+        metrics["korrektur_custom"] = other
+        replay_before = copy.deepcopy(metrics["llm_judge_rubric"])
+        in_scope, updated, row_passed, _ = _plan_row(
+            metrics, False, UEBUNGSKLAUSUR, {"r1": _rubric()}
+        )
+        assert in_scope is True
+        assert updated["korrektur_custom"]["details"]["grade_points"] == 12
+        assert updated["llm_judge_rubric"] == replay_before
+        assert row_passed is False
+
     def test_a_correct_grade_is_not_stale(self):
         metrics = _rubric_lane(grade_points=12)
         in_scope, updated, row_passed, _ = _plan_row(

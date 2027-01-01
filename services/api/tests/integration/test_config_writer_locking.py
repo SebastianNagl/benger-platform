@@ -205,3 +205,159 @@ class TestConfigWriterLocking:
             )
         assert response.status_code == status.HTTP_200_OK
         assert not _project_loads_locked(statements)
+
+    @pytest.mark.asyncio
+    async def test_generation_config_put_locks_row(
+        self, async_test_client, async_test_db
+    ):
+        user, project = await _seed(async_test_db)
+        engine = async_test_db.sync_session.get_bind().engine
+
+        with _as_user(user), _capture_statements(engine) as statements:
+            response = await async_test_client.put(
+                f"/api/projects/{project.id}/generation-config",
+                json={"selected_configuration": {"models": ["m1"]}},
+            )
+        assert response.status_code == status.HTTP_200_OK
+        assert _project_loads_locked(statements), (
+            "PUT /projects/{id}/generation-config must load the project FOR "
+            "UPDATE before deep-merging generation_config (issue #291)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_generation_config_delete_locks_row(
+        self, async_test_client, async_test_db
+    ):
+        user, project = await _seed(async_test_db)
+        engine = async_test_db.sync_session.get_bind().engine
+
+        with _as_user(user), _capture_statements(engine) as statements:
+            response = await async_test_client.delete(
+                f"/api/projects/{project.id}/generation-config"
+            )
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert _project_loads_locked(statements)
+
+
+# The tests above see the statements; this one sees the race itself. It needs
+# two real connections on committed rows, so it does not use the rolled-back
+# async_test_db transaction: it seeds and removes its own rows.
+_PUT_APP_NAME = "benger-generation-config-race-test"
+
+
+async def _wait_for_lock_wait(conn, request, timeout: float = 10.0) -> None:
+    """Return once a backend of the PUT ``request`` waits on a lock."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        waiting = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE application_name = :app AND wait_event_type = 'Lock'"
+                ),
+                {"app": _PUT_APP_NAME},
+            )
+        ).scalar()
+        # pg_stat_activity is a snapshot per transaction: end it, or every
+        # later poll sees the first answer.
+        await conn.rollback()
+        if waiting:
+            return
+        if request.done():
+            response = request.result()
+            raise AssertionError(
+                f"the PUT finished without waiting: {response.status_code} {response.text[:300]}"
+            )
+        await asyncio.sleep(0.05)
+    raise AssertionError("the PUT request never waited on the project row lock")
+
+
+@pytest.mark.asyncio
+async def test_generation_config_put_does_not_lose_a_concurrent_write():
+    """A writer holding the project row (``PATCH /projects/{id}`` holds it
+    FOR UPDATE) commits while the PUT is in flight. The PUT must merge into
+    the committed document, not into the one it would have read before:
+    without the row lock it read the old generation_config, waited only at
+    its UPDATE, and then overwrote the other writer's key."""
+    import asyncio
+    import os
+
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from database import get_async_db
+
+    url = os.environ["ASYNC_DATABASE_URL"]
+    put_engine = create_async_engine(
+        url, connect_args={"server_settings": {"application_name": _PUT_APP_NAME}}
+    )
+    side_engine = create_async_engine(url)
+    user = project = None
+    try:
+        async with AsyncSession(side_engine, expire_on_commit=False) as seed_db:
+            user, project = await _seed(seed_db)
+
+        async def put_session():
+            async with AsyncSession(put_engine, expire_on_commit=False) as session:
+                yield session
+
+        app.dependency_overrides[get_async_db] = put_session
+        async with side_engine.connect() as writer, side_engine.connect() as observer:
+            # The concurrent writer: takes the row lock and changes the
+            # document, committing only once the PUT is in flight.
+            await writer.begin()
+            await writer.execute(
+                text("SELECT id FROM projects WHERE id = :id FOR UPDATE"),
+                {"id": project.id},
+            )
+            await writer.execute(
+                text(
+                    "UPDATE projects SET generation_config = CAST(CAST(generation_config "
+                    "AS jsonb) || '{\"from_patch\": {\"b\": 2}}'::jsonb AS json) "
+                    "WHERE id = :id"
+                ),
+                {"id": project.id},
+            )
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+                with _as_user(user):
+                    put = asyncio.create_task(
+                        client.put(
+                            f"/api/projects/{project.id}/generation-config",
+                            json={"from_put": {"a": 1}},
+                        )
+                    )
+                    await _wait_for_lock_wait(observer, put)
+                    await writer.commit()
+                    response = await asyncio.wait_for(put, timeout=15)
+
+        assert response.status_code == status.HTTP_200_OK
+        async with side_engine.connect() as conn:
+            stored = (
+                await conn.execute(
+                    text("SELECT generation_config FROM projects WHERE id = :id"),
+                    {"id": project.id},
+                )
+            ).scalar()
+        if isinstance(stored, str):
+            import json
+
+            stored = json.loads(stored)
+        assert stored == {
+            "existing": {"keep": True},
+            "from_patch": {"b": 2},
+            "from_put": {"a": 1},
+        }
+    finally:
+        app.dependency_overrides.pop(get_async_db, None)
+        if project is not None:
+            async with side_engine.begin() as conn:
+                await conn.execute(text("DELETE FROM projects WHERE id = :id"), {"id": project.id})
+                await conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user.id})
+        await put_engine.dispose()
+        await side_engine.dispose()

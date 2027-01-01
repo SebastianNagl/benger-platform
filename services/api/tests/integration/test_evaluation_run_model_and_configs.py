@@ -127,6 +127,48 @@ class TestRunRecordsItsModel:
 
 
 @pytest.mark.integration
+class TestBatchExecutionMode:
+    """execution_mode "batch" (shared/provider_batches.py) is opt-in, recorded
+    on the run and sent to the orchestrator; a real-time run sends nothing
+    new."""
+
+    def test_a_batch_run_is_recorded_and_dispatched_as_one(self, client, test_db, seeded):
+        user, project = seeded
+        send_task = MagicMock(return_value=MagicMock(id="celery-run"))
+        resp = _run(client, user, {
+            "project_id": project.id, "evaluation_configs": [CONFIG],
+            "execution_mode": "batch",
+        }, send_task=send_task)
+        assert resp.status_code == 200, resp.text
+        assert send_task.call_args.kwargs["kwargs"]["execution_mode"] == "batch"
+        run = test_db.get(EvaluationRun, resp.json()["evaluation_id"])
+        assert run.eval_metadata["execution_mode"] == "batch"
+
+    def test_a_realtime_run_sends_no_mode(self, client, test_db, seeded):
+        user, project = seeded
+        send_task = MagicMock(return_value=MagicMock(id="celery-run"))
+        resp = _run(client, user, {"project_id": project.id, "evaluation_configs": [CONFIG]},
+                    send_task=send_task)
+        assert resp.status_code == 200, resp.text
+        assert "execution_mode" not in send_task.call_args.kwargs["kwargs"]
+        run = test_db.get(EvaluationRun, resp.json()["evaluation_id"])
+        assert run.eval_metadata["execution_mode"] == "realtime"
+
+    @pytest.mark.parametrize(
+        "extra",
+        [{"execution_mode": "nightly"}, {"execution_mode": "batch", "outdated_only": True}],
+    )
+    def test_unknown_modes_and_batch_regrades_are_refused(self, client, seeded, extra):
+        user, project = seeded
+        send_task = MagicMock(return_value=MagicMock(id="celery-run"))
+        resp = _run(client, user, {
+            "project_id": project.id, "evaluation_configs": [CONFIG], **extra,
+        }, send_task=send_task)
+        assert resp.status_code == 422, resp.text
+        send_task.assert_not_called()
+
+
+@pytest.mark.integration
 class TestInlineConfigsAreStored:
     def test_configs_of_a_run_on_an_unconfigured_project_are_saved(
         self, client, test_db, seeded

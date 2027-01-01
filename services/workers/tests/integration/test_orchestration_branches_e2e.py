@@ -2859,3 +2859,264 @@ def test_a_registered_rule_routes_bare_fields_to_annotation_cells(
     fresh = _refresh(db_conn, run)
     assert fresh.status == "completed"
     assert (fresh.eval_metadata or {})["match_by_config"]["cfg1"]["reason"] is None
+
+
+# ---------------------------------------------------------------------------
+# Orchestrator dispatch, judge-run reuse, finalize settlement, counter bump
+# ---------------------------------------------------------------------------
+
+
+def _capture_chord(monkeypatch, db_conn, evaluation_id):
+    """Record the chord ``run_evaluation`` dispatches instead of running it:
+    the header and callback signatures, and the judge runs the database held
+    for ``evaluation_id`` at the moment of dispatch."""
+    import types as _types
+
+    import celery
+
+    dispatched = []
+
+    def _chord(header):
+        def _apply(callback):
+            db_conn.expire_all()
+            judge_runs = (
+                db_conn.query(EvaluationJudgeRun)
+                .filter(EvaluationJudgeRun.evaluation_id == evaluation_id)
+                .all()
+            )
+            dispatched.append({
+                "header": list(header),
+                "callback": callback,
+                "judge_runs": sorted(
+                    (jr.judge_model_id or "", jr.run_index, jr.id, jr.status, jr.error_message)
+                    for jr in judge_runs
+                ),
+            })
+            return _types.SimpleNamespace(id="captured-chord")
+
+        return _apply
+
+    monkeypatch.setattr(celery, "chord", _chord)
+    return dispatched
+
+
+def test_orchestrator_creates_judge_runs_then_dispatches_one_chord_on_the_evaluation_queue(
+    db_conn, make_user, make_llm_model, make_project, make_task,
+    make_generation, make_evaluation_run, exact_match_config, mock_judge_mode,
+    monkeypatch,
+):
+    """The orchestrator plans through the shared planner with its missing-only
+    flag, builds the judge evaluators with the run's project (the group key
+    lookup needs it), creates every judge run before it dispatches, and fans
+    the cells out as ONE chord whose header cells and finalize callback the
+    routing table sends to the evaluation queue. A queue pinned at the call
+    site, an in-process loop, a judge run created later by the cells, or a
+    judge init without the project would each fail here."""
+    import celery_queues
+    import evaluation_planning
+    from ml_evaluation import llm_judge_evaluator
+    from worker_celery import app
+
+    user = make_user()
+    make_llm_model(model_id="gpt-4o", provider="OpenAI")
+    model = make_llm_model(provider="OpenAI")
+    project = make_project(created_by=user.id)
+    task = make_task(project.id, {"expected": "ja"}, created_by=user.id)
+    _, gen = make_generation(project.id, task.id, model.id, user.id, response_content="ja")
+    run = make_evaluation_run(project.id, user.id, status="pending")
+    db_conn.commit()
+
+    judge_inits = []
+    real_create = llm_judge_evaluator.create_llm_judge_for_user
+    monkeypatch.setattr(
+        llm_judge_evaluator, "create_llm_judge_for_user",
+        lambda **kw: judge_inits.append(kw) or real_create(**kw),
+    )
+    plans = []
+    real_plan = evaluation_planning.plan_evaluation
+    monkeypatch.setattr(
+        evaluation_planning, "plan_evaluation",
+        lambda *a, **kw: plans.append(kw) or real_plan(*a, **kw),
+    )
+    dispatched = _capture_chord(monkeypatch, db_conn, run.id)
+
+    result = _run(
+        db_conn, run, project, [exact_match_config(), _llm_judge_config()],
+        evaluate_missing_only=True,
+    )
+
+    assert result["status"] == "dispatched"
+    assert result["chord_id"] == "captured-chord"
+    assert [p["missing_only"] for p in plans] == [True]
+    assert [kw["project_id"] for kw in judge_inits] == [project.id]
+
+    (chord_call,) = dispatched
+    (cell,) = chord_call["header"]
+    callback = chord_call["callback"]
+    assert cell.task == "tasks.evaluate_generation_cell"
+    assert cell.kwargs["generation_id"] == gen.id
+    assert callback.task == "tasks.finalize_evaluation_run"
+    assert callback.kwargs == {"evaluation_id": run.id}
+    for sig in (cell, callback):
+        route = app.amqp.router.route(dict(sig.options), sig.task, sig.args, sig.kwargs)
+        assert route["queue"].name == celery_queues.EVALUATION, sig.task
+
+    # Both judge runs existed, running, when the chord went out, and the cell
+    # carries their ids.
+    (default, judge) = chord_call["judge_runs"]
+    assert (judge[0], judge[1], judge[3]) == ("gpt-4o", 0, "running")
+    assert (default[0], default[1], default[3]) == ("", 0, "running")
+    assert cell.kwargs["default_judge_run_id"] == default[2]
+    assert [e["judge_run_id"] for e in cell.kwargs["judge_run_ids_by_config"]["jcfg"]] == [judge[2]]
+
+    # The finalizer rebuilds its per-judge summary from what the run stored.
+    stored = _refresh(db_conn, run).eval_metadata["judge_run_ids_by_config"]
+    assert [e["judge_run_id"] for e in stored["jcfg"]] == [judge[2]]
+
+
+def test_orchestrator_revives_a_terminal_judge_run_it_reuses(
+    db_conn, make_user, make_llm_model, make_project, make_task,
+    make_generation, make_evaluation_run, exact_match_config, monkeypatch,
+):
+    """A missing-only resume into the same run reuses the judge run a cancel
+    left 'failed'. The orchestrator revives it to 'running' (no error, no
+    completion time) before it dispatches, so the regrade is not shown as
+    failed while it runs."""
+    import uuid as _uuid
+    from datetime import datetime as _dt
+
+    user = make_user()
+    model = make_llm_model(provider="OpenAI")
+    project = make_project(created_by=user.id)
+    task = make_task(project.id, {"expected": "ja"}, created_by=user.id)
+    make_generation(project.id, task.id, model.id, user.id, response_content="ja")
+    run = make_evaluation_run(project.id, user.id, status="pending")
+    jr_id = str(_uuid.uuid4())
+    db_conn.add(EvaluationJudgeRun(
+        id=jr_id, evaluation_id=run.id, judge_model_id=None, run_index=0,
+        status="failed", error_message="Parent EvaluationRun cancelled",
+        completed_at=_dt.now(),
+    ))
+    db_conn.commit()
+    dispatched = _capture_chord(monkeypatch, db_conn, run.id)
+
+    result = _run(db_conn, run, project, [exact_match_config()], evaluate_missing_only=True)
+
+    assert result["status"] == "dispatched"
+    (chord_call,) = dispatched
+    assert chord_call["judge_runs"] == [("", 0, jr_id, "running", None)]
+    assert chord_call["header"][0].kwargs["default_judge_run_id"] == jr_id
+    jr = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr_id).one()
+    assert jr.completed_at is None
+
+
+def test_finalize_completes_a_judge_run_left_failed_that_produced_rows(
+    db_conn, make_user, make_llm_model, make_project, make_task,
+    make_generation, make_evaluation_run, exact_match_config,
+):
+    """Regression (Grundprinzipien run 792a006e): a resume graded every cell
+    under a judge run a cancel had left 'failed'. The finalizer must settle
+    that judge run from the rows it produced, not from its stale status, so
+    the judge run and the parent end 'completed'."""
+    user = make_user()
+    model = make_llm_model(provider="OpenAI")
+    project = make_project(created_by=user.id)
+    task = make_task(project.id, {"expected": "ja"}, created_by=user.id)
+    make_generation(project.id, task.id, model.id, user.id, response_content="ja")
+    run = make_evaluation_run(project.id, user.id, status="pending")
+    db_conn.commit()
+    _run(db_conn, run, project, [exact_match_config()])
+
+    jr = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.evaluation_id == run.id).one()
+    jr.status = "failed"
+    jr.error_message = "Parent EvaluationRun cancelled"
+    fresh = _refresh(db_conn, run)
+    fresh.status = "running"
+    db_conn.commit()
+
+    tasks.finalize_evaluation_run.apply(args=[[], run.id]).get()
+
+    db_conn.expire_all()
+    jr = db_conn.query(EvaluationJudgeRun).filter(EvaluationJudgeRun.id == jr.id).one()
+    assert (jr.status, jr.error_message, jr.samples_evaluated) == ("completed", None, 1)
+    assert _refresh(db_conn, run).status == "completed"
+
+
+def test_counter_bump_adds_concurrent_bumps_and_skips_a_terminal_run(
+    db_conn, make_user, make_project, make_evaluation_run,
+):
+    """Cells bump the run's counters concurrently, each in its own session.
+    Every bump must land (a read-modify-write would lose some), and a bump
+    after the run is terminal must change nothing (the late-redelivery guard
+    for a finalized run)."""
+    import threading
+
+    threads_n, bumps_n = 6, 5
+    user = make_user()
+    project = make_project(created_by=user.id)
+    run = make_evaluation_run(project.id, user.id, status="running")
+    done = make_evaluation_run(project.id, user.id, status="completed")
+    db_conn.commit()
+    done_before = (done.samples_evaluated, dict(done.eval_metadata or {}))
+
+    def _bump(evaluation_id):
+        db = tasks.SessionLocal()
+        try:
+            tasks._bump_evaluation_counters(
+                db, evaluation_id=evaluation_id,
+                samples_evaluated=2, samples_passed=1, samples_failed=1,
+            )
+            db.commit()
+        finally:
+            db.close()
+
+    barrier = threading.Barrier(threads_n)
+
+    def _worker():
+        barrier.wait()
+        for _ in range(bumps_n):
+            _bump(run.id)
+
+    workers = [threading.Thread(target=_worker) for _ in range(threads_n)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    _bump(done.id)
+
+    total = threads_n * bumps_n
+    fresh = _refresh(db_conn, run)
+    assert fresh.samples_evaluated == 2 * total
+    assert fresh.eval_metadata["samples_passed"] == total
+    assert fresh.eval_metadata["samples_failed"] == total
+    fresh_done = _refresh(db_conn, done)
+    assert (fresh_done.samples_evaluated, dict(fresh_done.eval_metadata or {})) == done_before
+
+
+def test_annotation_cell_failure_records_its_reason(
+    db_conn, make_user, make_project, make_task, make_annotation,
+    make_evaluation_run, monkeypatch,
+):
+    """An annotation cell that raises before it writes a row records the
+    failure's bucket in ``failures_by_reason`` (an unknown exception class
+    buckets as 'other'), so the runs view can say why cells failed."""
+    user = make_user()
+    project = make_project(created_by=user.id)
+    task = make_task(project.id, {"expected": "ja"}, created_by=user.id)
+    ann = make_annotation(
+        project.id, task.id, completed_by=user.id, result=[_ann_result("answer", "ja")],
+    )
+    run = make_evaluation_run(project.id, user.id, status="running")
+    db_conn.commit()
+
+    monkeypatch.setattr(
+        tasks, "_build_sample_evaluator_for_cell",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("ann setup boom")),
+    )
+
+    res = tasks.evaluate_annotation_cell.apply(kwargs=_ann_cell_kwargs(
+        run, project, task, ann, user, configs_for_cell=[_human_exact_match_config()],
+    )).get()
+
+    assert res["status"] == "error"
+    assert _refresh(db_conn, run).eval_metadata["failures_by_reason"] == {"other": 1}

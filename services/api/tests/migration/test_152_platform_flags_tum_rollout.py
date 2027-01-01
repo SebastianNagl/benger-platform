@@ -97,9 +97,14 @@ class TestMigration152:
         from feature_flags import registry
 
         # Flags registered after this migration (bug_reports, leaderboards,
-        # task_schedules) are not part of its rollout: they start at their
-        # registered default until an admin switches them.
-        later = {registry.BUG_REPORTS, registry.LEADERBOARDS, registry.TASK_SCHEDULES}
+        # task_schedules, solution_graphs) are not part of its rollout: they
+        # start at their registered default until an admin switches them.
+        later = {
+            registry.BUG_REPORTS,
+            registry.LEADERBOARDS,
+            registry.TASK_SCHEDULES,
+            registry.SOLUTION_GRAPHS,
+        }
         platform = {d.name for d in registry.platform_flags()} - {registry.PUBLIC_API} - later
         assert platform == set(FLAGS)
         for name in FLAGS:

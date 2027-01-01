@@ -23,9 +23,11 @@ from auth_module import (
     create_access_token,
     create_tokens_with_refresh,
     get_current_user,
+    get_current_user_sync,
     refresh_access_token,
     require_superadmin,
     require_user,
+    require_user_sync,
     revoke_refresh_token,
     verify_token,
     verify_token_cookie_or_header,
@@ -321,7 +323,7 @@ class TestAuthModuleConsolidation:
 
         mock_db = Mock(spec=Session)
 
-        user = get_current_user(mock_request, mock_db)
+        user = get_current_user_sync(mock_request, mock_db)
 
         assert isinstance(user, User)
         assert user.username == "testuser"
@@ -337,7 +339,7 @@ class TestAuthModuleConsolidation:
 
         mock_db = Mock(spec=Session)
 
-        user = get_current_user(mock_request, mock_db)
+        user = get_current_user_sync(mock_request, mock_db)
 
         assert user is None
 
@@ -368,7 +370,7 @@ class TestAuthModuleConsolidation:
 
         mock_db = Mock(spec=Session)
 
-        user = require_user(mock_request, mock_db)
+        user = require_user_sync(mock_request, mock_db)
 
         assert isinstance(user, User)
         assert user.username == "testuser"
@@ -384,11 +386,11 @@ class TestAuthModuleConsolidation:
         mock_db = Mock(spec=Session)
 
         with pytest.raises(HTTPException) as exc_info:
-            require_user(mock_request, mock_db)
+            require_user_sync(mock_request, mock_db)
 
         assert exc_info.value.status_code == 401
 
-    def test_require_superadmin_success(self):
+    async def test_require_superadmin_success(self):
         """Test require_superadmin with superadmin user"""
         superadmin_user = User(
             id="admin-id",
@@ -400,11 +402,11 @@ class TestAuthModuleConsolidation:
             created_at=datetime.now(timezone.utc),
         )
 
-        user = require_superadmin(superadmin_user)
+        user = await require_superadmin(superadmin_user)
 
         assert user.is_superadmin == True  # noqa: E712
 
-    def test_require_superadmin_failure(self):
+    async def test_require_superadmin_failure(self):
         """Test require_superadmin with regular user"""
         regular_user = User(
             id="user-id",
@@ -417,7 +419,7 @@ class TestAuthModuleConsolidation:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            require_superadmin(regular_user)
+            await require_superadmin(regular_user)
 
         assert exc_info.value.status_code == 403
         assert "Superadmin access required" in str(exc_info.value.detail)

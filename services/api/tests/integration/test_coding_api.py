@@ -148,6 +148,29 @@ async def test_create_draws_a_seeded_sample_into_a_new_project(async_test_client
     assert orgs == []
 
 
+async def test_a_failing_summary_refresh_still_answers_with_the_project(
+    async_test_client, async_test_db, world
+):
+    """The summary refresh after the commit is best effort: when it fails,
+    the created coding project is still returned and stays stored."""
+    source_id = world["project"].id
+    with v1_auth(async_test_db, session_user=world["member"]), patch(
+        "aggregate_summaries.refresh_project_summary",
+        side_effect=RuntimeError("summary down"),
+    ):
+        r = await _create(async_test_client, source_id)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["source_project_id"] == source_id and body["tasks"] == 3
+    assert body["title"] == "Coding: side"
+    stored = (
+        await async_test_db.execute(
+            select(CodingProject).where(CodingProject.project_id == body["project_id"])
+        )
+    ).scalar_one()
+    assert stored.source_project_id == source_id
+
+
 async def test_a_contributor_draws_no_coding_project(async_test_client, async_test_db, world):
     """A coding project copies the source's answers into a new project:
     administration of the source, which contributors only read."""

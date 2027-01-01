@@ -682,14 +682,14 @@ export const DEFAULT_PROMPT_TEMPLATES: Record<
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
-## Model Response to Evaluate
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model Response to Evaluate
+{prediction}
 
 ## Instructions
 1. Carefully compare the model response to the reference answer
@@ -712,14 +712,14 @@ Respond in JSON format:
 ## Correct Answer(s)
 {ground_truth}
 
-## Model's Selection
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model's Selection
+{prediction}
 
 ## Instructions
 1. Compare the model's selection against the correct answer(s)
@@ -746,9 +746,6 @@ Respond in JSON format:
 ## Reference Annotations (Ground Truth)
 {ground_truth}
 
-## Model Annotations (Prediction)
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
@@ -757,6 +754,9 @@ Each annotation shows: "TEXT" (characters START-END) labeled as [LABELS]
 
 ### Scoring Rubric
 {rubric}
+
+## Model Annotations (Prediction)
+{prediction}
 
 ## Instructions
 Evaluate the model's span annotations considering:
@@ -792,14 +792,14 @@ Respond in JSON format:
 ## Reference Value
 {ground_truth}
 
-## Model's Prediction
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model's Prediction
+{prediction}
 
 ## Instructions
 1. Compare the predicted numeric value to the reference
@@ -838,14 +838,14 @@ export const JUDGE_FALLBACK_PROMPT_TEMPLATE = `You are an expert evaluator asses
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
-## Model Response to Evaluate
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model Response to Evaluate
+{prediction}
 
 ## Instructions
 1. Carefully compare the model response to the reference answer

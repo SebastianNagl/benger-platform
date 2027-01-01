@@ -372,9 +372,9 @@ under a model id that does not exist on this instance, the job fails with
 `merge_unknown_models`, listing the ids, and nothing is imported: map them and
 merge again. Exported Bewertungsbogen (task rubrics) are mapped onto the
 matching task's identical sheet, and a sheet the task lacks is added (as a
-candidate when the task already has an active one), so merged gradings stay
-joinable to their sheet. Annotations, comments and human-evaluation data are
-not merged. In the UI the merge is the "Merge results" button on the project's
+candidate when the task already has an active one) with its solution graph
+revisions, so merged gradings stay joinable to their sheet and revision.
+Annotations, comments and human-evaluation data are not merged. In the UI the merge is the "Merge results" button on the project's
 data page: choose the file, check it, choose the model here for every id the
 file names that this instance does not know, and merge. The id of a custom
 model is shown, with a copy button, in its expanded row on the models page.
@@ -385,10 +385,13 @@ model is shown, with a copy button, in its expanded row on the models page.
 
 The comprehensive JSON export (`format=comprehensive`) has these top-level
 keys; the NDJSON export carries the same data as one record per line.
+`format_version` is `1.1.0` since the exports carry the solution graph
+revisions of the sheets (`task_rubric_graphs`, below); a `1.0.0` export
+carries none. The import reads every `1.x` version.
 
 ```json
 {
-  "format_version": "1.0.0",
+  "format_version": "1.1.0",
   "exported_at": "2025-01-01T12:00:00",
   "exported_by": "user-id",
   "project": {
@@ -410,6 +413,7 @@ keys; the NDJSON export carries the same data as one record per line.
   ],
   "task_rubrics": [...],
   "task_rubric_review_events": [...],
+  "task_rubric_graphs": [...],
   "annotations": [...],
   "predictions": [],
   "generations": [...],
@@ -499,6 +503,46 @@ active sheet that is not confirmed in as a candidate. The content history of
 the sheets (`task_rubric_versions`) is not exported: the imported project
 starts its own, as the database records the state each sheet is imported with
 as its first version.
+A task's second active sheet (`status` `second_active`, see
+[the solution graphs](features/solution-graphs.md)) travels like the active
+one: at most one per task, and an unconfirmed one comes into a project that
+requires the check as a candidate.
+
+Each sheet in `task_rubrics` names its current solution graph revision in
+`graph_revision_id` (null for a sheet without a graph), and
+`task_rubric_graphs` holds the revisions themselves: every row of the
+project's store (see [the solution graphs](features/solution-graphs.md)),
+the rows of the sheets an edit of a graded sheet replaced included, in the
+order they were written, so each sheet's rows come in version order and its
+last row is its current graph. A row carries `id`, `rubric_id` and
+`task_id` (the source ids), `version`, `change`, `contract`,
+`scoring_version`, `revision_id`, `parent_revision`, `document_sha256`,
+`document` (the graph), `grade_scale` (the sheet's key with that row),
+`actor_id` and `created_at`. A `1.1.0` comprehensive export always has
+the key, an empty array when the project has no graph revisions. In NDJSON
+the rows are `task_rubric_graph` records after the sheets and their log. The per-task data export carries
+`graph_revision_id` on each sheet but not the revisions.
+
+The import stores the rows of the sheets it imports under the imported
+sheet, keeping each row's `version`, `change`, `grade_scale` and
+`created_at`; the database then sets the sheet's `graph_revision_id` to its
+last row, as for every written revision. It checks each document as the
+platform checks a written one (the envelope, with the revision id recomputed
+from the content) and takes `contract`, `scoring_version`, `revision_id`,
+`parent_revision` and `document_sha256` from the document, not from the
+exported columns. A row that fails the check, or whose `version` does not
+follow the sheet's previous row, is left out with a warning, as are the rows
+of a sheet that did not come along (a deleted candidate). The person who
+wrote a row is kept when the import resolves them, else left empty. An
+imported sheet whose exported `graph_revision_id` is not its last stored
+row (an export from before `1.1.0`, or rows left out) is logged: it keeps
+the outline, criteria and penalty lines it was exported with, the
+projection of its graph at export time, but carries no graph or an older
+one. A merge adds the rows of the sheets it adds and leaves out those of a
+sheet it matched to one of the project's, which keeps its own history; a
+sheet it adds that is graded on a revision that a sheet of the task that is
+not archived carries under another key is added archived, since a revision
+names one key among those sheets.
 
 `grading_review_events` holds the review history of the gradings in
 `task_evaluations` (who drafted, edited, checked or released which grading

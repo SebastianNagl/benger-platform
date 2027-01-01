@@ -14,9 +14,13 @@ def test_tasks_cleans_judge_text_with_the_shared_helpers():
 
 
 def test_the_platform_judge_records_the_shared_call_metadata_fields():
-    assert llm_judge_evaluator._CALL_METADATA_KEYS == judge_output.CALL_METADATA_KEYS
     response = {
-        "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7},
+        "usage": {
+            "prompt_tokens": 3,
+            "completion_tokens": 4,
+            "total_tokens": 7,
+            "cached_input_tokens": 2,
+        },
         "metadata": {key: key for key in judge_output.CALL_METADATA_KEYS},
     }
     assert llm_judge_evaluator._extract_call_metadata(response) == judge_output.call_metadata(response)

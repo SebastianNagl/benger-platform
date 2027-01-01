@@ -570,3 +570,56 @@ def test_a_held_sheet_judge_leaves_the_lexical_grade_standing(
         "cfg-exact"
     ]
     assert lanes["notified"] == [first.run_id]
+
+
+def test_a_regrade_into_the_same_run_revives_the_judge_run_a_cancel_left_failed(
+    db_conn, cleanup, grading, lanes, monkeypatch
+):
+    """A later dispatch into the same run reuses that run's judge run. One a
+    cancel left 'failed' is revived to 'running' (no error) before the grading
+    jobs start, so the regrade is not shown as failed while it runs."""
+    user, project, task, annotation = grading
+    run_id = _grade_on_submit(db_conn, cleanup, grading, CONFIGS[:1])
+    for row in _rows(db_conn, run_id):
+        db_conn.delete(row)
+    judge_runs = (
+        db_conn.query(EvaluationJudgeRun)
+        .filter(EvaluationJudgeRun.evaluation_id == run_id)
+        .all()
+    )
+    assert judge_runs
+    for jr in judge_runs:
+        jr.status = "failed"
+        jr.error_message = "Parent EvaluationRun cancelled"
+    db_conn.commit()
+    reused_ids = {jr.id for jr in judge_runs}
+
+    at_start = []
+    real_run_jobs = tasks._run_immediate_jobs_in_threads
+
+    def _spy(jobs, **kwargs):
+        db_conn.expire_all()
+        for job in jobs:
+            jr = (
+                db_conn.query(EvaluationJudgeRun)
+                .filter(EvaluationJudgeRun.id == job["judge_run_id"])
+                .one()
+            )
+            at_start.append((jr.id in reused_ids, jr.status, jr.error_message))
+        return real_run_jobs(jobs, **kwargs)
+
+    monkeypatch.setattr(tasks, "_run_immediate_jobs_in_threads", _spy)
+
+    tasks.run_single_sample_evaluation.run(
+        evaluation_record_id=run_id,
+        project_id=project.id,
+        task_id=task.id,
+        annotation_id=annotation.id,
+        evaluation_configs=CONFIGS[:1],
+        annotation_results={"loesung": "ja"},
+        task_data=task.data,
+        user_id=user.id,
+    )
+
+    assert at_start == [(True, "running", None)]
+    assert [r.evaluation_config_id for r in _rows(db_conn, run_id)] == ["cfg-exact"]

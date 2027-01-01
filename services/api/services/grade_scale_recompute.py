@@ -51,6 +51,12 @@ would quietly turn a failed exam into a pass. ``gross_score``, the applied
 lines and their own points are what the grader decided and are never
 rewritten.
 
+A pinned replay blob (``details.grade_scale_replayed: true``) graded with a
+recorded key table on purpose; drift and recompute skip that blob, still
+plan the other blobs of its row, and report how many rows held one
+(``replays_skipped``). A row whose headline grade is a replayed blob keeps
+its ``TaskEvaluation.passed``.
+
 What is written back, per row:
 
 * ``details.grade_points``
@@ -58,9 +64,15 @@ What is written back, per row:
   the grade itself moved
 * ``details.grade_scale_source`` — only when the key already exists (the
   writers set it; a stale one would misreport which key won)
+* ``details.grade_scale_used`` / ``details.grade_scale_sha256`` (the key
+  table the grade was computed with, which a pinned replay grades with),
+  only when the grading recorded them, and written with a row that changes
+  for its grade (a row whose grade stays keeps a table that grades it the
+  same)
 * the sibling metrics ``<metric>_grade_points`` / ``<metric>_passed``, only
   when they already exist (bulk + immediate judge rows carry them)
-* ``TaskEvaluation.passed`` from the row's headline grade
+* ``TaskEvaluation.passed`` from the row's headline grade, unless that
+  grade is a replayed blob
 
 and, per run whose rows carry a grade, the run summary
 (``EvaluationRun.metrics``): its ``<metric>_grade_points`` /
@@ -94,7 +106,12 @@ from grade_scale_history import latest_grade_scale_change, mark_recomputed
 from models import EvaluationRun, TaskEvaluation, User
 from project_models import Project, TaskRubric
 from rubric_penalties import regrade_with_penalties
-from rubric_structure import grade_for_rubric, grade_scale_is_default
+from rubric_structure import (
+    applied_grade_scale,
+    grade_for_rubric,
+    grade_scale_is_default,
+    grade_scale_sha256,
+)
 from run_metrics_aggregate import aggregate_runs_metrics_from_db
 
 logger = logging.getLogger(__name__)
@@ -156,6 +173,7 @@ class _RunPlan:
 @dataclass
 class _Scan:
     graded: int = 0
+    replays: int = 0
     scanned_rows: int = 0
     plans: List[_RowPlan] = field(default_factory=list)
     sources: Set[str] = field(default_factory=set)
@@ -253,6 +271,7 @@ def _plan_row(
     changed = False
     in_scope = False
     graded_keys: List[str] = []
+    replayed_keys: List[str] = []
     passed_by_key: Dict[str, bool] = {}
 
     for key, blob in updated.items():
@@ -263,6 +282,9 @@ def _plan_row(
             continue
         stored_grade = details.get("grade_points")
         if not _is_number(stored_grade):
+            continue
+        if details.get("grade_scale_replayed") is True:
+            replayed_keys.append(key)
             continue
         # From here on the blob IS a grade: it counts toward `graded` even
         # when it cannot be recomputed.
@@ -306,6 +328,10 @@ def _plan_row(
         if "grade_scale_source" in details and details["grade_scale_source"] != source:
             details["grade_scale_source"] = source
             changed = True
+        if "grade_scale_used" in details:
+            applied = applied_grade_scale(rubric, fallback_total, project_config)
+            details["grade_scale_used"] = applied
+            details["grade_scale_sha256"] = grade_scale_sha256(applied)
 
         # Sibling metrics of the bulk / immediate judge rows. Only rewritten
         # where the writer put them; a row without them never grows them.
@@ -324,8 +350,9 @@ def _plan_row(
         return False, None, None, sources
 
     new_row_passed = None
-    if graded_keys:
-        new_row_passed = passed_by_key[_row_grade_key(graded_keys)]
+    headline = _row_grade_key(graded_keys + replayed_keys) if graded_keys else None
+    if headline in passed_by_key:
+        new_row_passed = passed_by_key[headline]
         if bool(row_passed) != new_row_passed:
             changed = True
 
@@ -341,6 +368,21 @@ def _load_rubrics(db: Session, rubric_ids: Set[str]) -> Dict[str, TaskRubric]:
         return {}
     rows = db.execute(select(TaskRubric).where(TaskRubric.id.in_(ids))).scalars().all()
     return {row.id: row for row in rows}
+
+
+def _is_replay(metrics: Any) -> bool:
+    """Whether a row holds a pinned replay blob that graded with a recorded
+    key table (``details.grade_scale_replayed``): that blob is off today's
+    key on purpose, so :func:`_plan_row` leaves it alone and plans only the
+    row's other blobs."""
+    if not isinstance(metrics, dict):
+        return False
+    return any(
+        isinstance(blob, dict)
+        and isinstance(blob.get("details"), dict)
+        and blob["details"].get("grade_scale_replayed") is True
+        for blob in metrics.values()
+    )
 
 
 def _scan(db: Session, project: Project) -> _Scan:
@@ -371,6 +413,8 @@ def _scan(db: Session, project: Project) -> _Scan:
     project_config = project.evaluation_config
     scan = _Scan(scanned_rows=len(rows))
     for row_id, metrics, passed, run_id in rows:
+        if _is_replay(metrics):
+            scan.replays += 1
         in_scope, new_metrics, new_passed, sources = _plan_row(
             metrics, passed, project_config, rubrics
         )
@@ -512,8 +556,11 @@ def _last_change(db: Session, project: Project, viewer=None) -> Optional[Dict[st
 def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, Any]:
     """How many stored gradings are off the project's current Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
-    "project"|"rubric"|"default", "last_change": {…}|null}`` — ``graded``
+    ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
+    int, "scale_source": "project"|"rubric"|"default", "last_change":
+    {…}|null}`` — ``replays_skipped`` counts the rows whose pinned replay
+    blobs were left out (they reproduce a recorded key on purpose),
+    ``graded``
     counts rows that carry a grade at all, ``stale`` the subset whose stored
     grade (or pass flag) differs from what the current key produces,
     ``stale_runs`` the finished runs whose summary disagrees with their rows
@@ -525,6 +572,7 @@ def grade_scale_drift(db: Session, project: Project, viewer=None) -> Dict[str, A
         "stale": len(scan.plans),
         "graded": scan.graded,
         "stale_runs": len(_plan_runs(db, scan.run_ids)),
+        "replays_skipped": scan.replays,
         "scale_source": _scale_source(project, scan),
         "last_change": _last_change(db, project, viewer),
     }
@@ -564,8 +612,10 @@ def _refresh_run_summaries(db: Session, run_ids: Set[str]) -> int:
 def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
     """Rewrite every stale grading onto the project's current Notenschlüssel.
 
-    ``{"updated": int, "scanned": int, "runs_updated": int}`` — ``scanned``
-    counts the rows that carry a grade, ``updated`` those actually rewritten,
+    ``{"updated": int, "scanned": int, "runs_updated": int,
+    "replays_skipped": int}`` — ``scanned`` counts the rows that carry a
+    grade, ``replays_skipped`` the rows whose pinned replay blobs are never
+    rewritten (they reproduce a recorded key on purpose), ``updated`` those actually rewritten,
     ``runs_updated`` the run summaries re-aggregated because they disagreed
     with their rows (after this call's rewrite, so including summaries an
     earlier recompute left stale). Idempotent: a second call over an
@@ -580,7 +630,12 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
         runs_updated = _refresh_run_summaries(db, scan.run_ids)
         _stamp_recompute(db, project, 0, commit=False)
         db.commit()
-        return {"updated": 0, "scanned": scan.graded, "runs_updated": runs_updated}
+        return {
+            "updated": 0,
+            "scanned": scan.graded,
+            "runs_updated": runs_updated,
+            "replays_skipped": scan.replays,
+        }
 
     by_id = {plan.row_id: plan for plan in scan.plans}
     records = (
@@ -607,4 +662,9 @@ def recompute_grade_scale(db: Session, project: Project) -> Dict[str, Any]:
         scan.graded,
         runs_updated,
     )
-    return {"updated": updated, "scanned": scan.graded, "runs_updated": runs_updated}
+    return {
+        "updated": updated,
+        "scanned": scan.graded,
+        "runs_updated": runs_updated,
+        "replays_skipped": scan.replays,
+    }

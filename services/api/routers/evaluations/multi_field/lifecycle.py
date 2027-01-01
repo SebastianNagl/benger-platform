@@ -119,6 +119,9 @@ def _dispatch_snapshot_kwargs(evaluation: DBEvaluationRun) -> Dict[str, Any]:
         # A re-grade stays one: the cells it already re-graded rest on the
         # current basis now, so only the rest is planned again.
         **({"outdated_only": True} if meta.get("outdated_only") else {}),
+        # A batch run stays one (shared/provider_batches.py): its resumed
+        # cells read the answers the provider batch jobs returned meanwhile.
+        **({"execution_mode": "batch"} if meta.get("execution_mode") == "batch" else {}),
     }
 
 

@@ -26,7 +26,7 @@ class Project(Base):
     __tablename__ = "projects"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     title = Column(String(255), nullable=False)  # Primary name field
     description = Column(Text, nullable=True)
     created_by = Column(String, ForeignKey("users.id"), nullable=False)
@@ -414,7 +414,7 @@ class Task(Base):
     __tablename__ = "tasks"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -753,7 +753,7 @@ class Annotation(Base):
     )
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String,
         ForeignKey("tasks.id", ondelete="CASCADE"),
@@ -842,7 +842,7 @@ class SkippedTask(Base):
     __tablename__ = "skipped_tasks"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String,
         ForeignKey("tasks.id", ondelete="CASCADE"),
@@ -879,7 +879,7 @@ class ProjectOrganization(Base):
 
     __tablename__ = "project_organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -953,7 +953,7 @@ class TaskAssignment(Base):
 
     __tablename__ = "task_assignments"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     assigned_by = Column(String, ForeignKey("users.id"), nullable=False)
@@ -1035,7 +1035,7 @@ class TimerSession(Base):
 
     __tablename__ = "timer_sessions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(
         String,
@@ -1085,6 +1085,15 @@ class TimerSession(Base):
         # expression-index is created in SQL (not declared here) so a NULL
         # target_id still de-dups against the literal 'task' rows.
         sa.Index("ix_timer_session_project_user", "project_id", "user_id"),
+        # The open sessions: the timer status and start lookups and the
+        # overlay's sweep of expired strict timers (migration 205).
+        sa.Index(
+            "ix_timer_sessions_open",
+            "project_id",
+            "task_id",
+            "user_id",
+            postgresql_where=sa.text("completed_at IS NULL"),
+        ),
     )
 
 
@@ -1103,7 +1112,7 @@ class TaskDraft(Base):
 
     __tablename__ = "task_drafts"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -1123,7 +1132,7 @@ class ExamToolNote(Base):
 
     __tablename__ = "exam_tool_notes"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
@@ -1149,7 +1158,7 @@ class TaskWorkPresence(Base):
 
     __tablename__ = "task_work_presence"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -1180,7 +1189,7 @@ class KorrekturReservation(Base):
 
     __tablename__ = "korrektur_reservations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -1214,7 +1223,7 @@ class TaskDraftCheckpoint(Base):
 
     __tablename__ = "task_draft_checkpoints"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     project_id = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -1408,7 +1417,7 @@ class KorrekturComment(Base):
     __tablename__ = "korrektur_comments"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -1487,7 +1496,7 @@ class FlashcardSrsState(Base):
 
     __tablename__ = "flashcard_srs_state"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
@@ -1542,7 +1551,7 @@ class FlashcardReview(Base):
 
     __tablename__ = "flashcard_reviews"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
@@ -1595,7 +1604,7 @@ class FlashcardSrsSettings(Base):
 
     __tablename__ = "flashcard_srs_settings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1614,11 +1623,10 @@ class FlashcardSrsSettings(Base):
     project = relationship("Project")
 
     __table_args__ = (
+        # The constraint's index serves the (user_id, project_id) lookups
+        # (migration 204 dropped the duplicate plain index).
         sa.UniqueConstraint(
             "user_id", "project_id", name="uq_flashcard_srs_settings_user_project"
-        ),
-        sa.Index(
-            "ix_flashcard_srs_settings_user_project", "user_id", "project_id"
         ),
     )
 
@@ -1639,8 +1647,8 @@ class ProjectShareLink(Base):
 
     __tablename__ = "project_share_links"
 
-    id = Column(String, primary_key=True, index=True)
-    token = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(String, primary_key=True)
+    token = Column(String(64), nullable=False, unique=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
@@ -1702,7 +1710,7 @@ class ProjectShareMember(Base):
 
     __tablename__ = "project_share_members"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     share_link_id = Column(
         String, ForeignKey("project_share_links.id", ondelete="CASCADE"), nullable=False
     )
@@ -1746,7 +1754,7 @@ class MarketplaceListing(Base):
 
     __tablename__ = "marketplace_listings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
@@ -1810,7 +1818,7 @@ class MarketplaceEntitlement(Base):
 
     __tablename__ = "marketplace_entitlements"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1865,7 +1873,7 @@ class MarketplaceGradingCredit(Base):
 
     __tablename__ = "marketplace_grading_credits"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -1916,7 +1924,7 @@ class MarketplaceGradingRequest(Base):
 
     __tablename__ = "marketplace_grading_requests"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -2000,12 +2008,22 @@ class TaskRubric(Base):
     Multiple rows per task are expected (candidate rubrics from different
     generator models, clones created when a graded rubric is edited); at most
     ONE row per task has ``status='active'`` — enforced by the partial unique
-    index ``ux_task_rubrics_one_active`` (migration 088).
+    index ``ux_task_rubrics_one_active`` (migration 088). A task may also have
+    one second active sheet, ``status='second_active'`` (migration 212,
+    ``ux_task_rubrics_one_second_active``), for two practice grades per
+    submission: it grades only where a judge config asks for it
+    (``rubric_selector.slot: 2``); every reader of "the active sheet" keeps
+    reading the ``'active'`` one.
+
+    A sheet may carry a solution graph: its immutable graph revisions are
+    rows of ``task_rubric_graphs`` (:class:`TaskRubricGraph`), the newest
+    being the sheet's current graph, of which ``criteria``, ``structure``
+    and ``penalties`` are the projection.
     """
 
     __tablename__ = "task_rubrics"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(
         String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2020,6 +2038,11 @@ class TaskRubric(Base):
     structure = Column(JSONB, nullable=True)
     # Per-rubric Notenschlüssel; NULL → default table scaled to total_points.
     grade_scale = Column(JSONB, nullable=True)
+    # The revision id of the sheet's current solution graph (migration 212):
+    # the newest ``task_rubric_graphs`` row of the sheet, kept by the trigger
+    # ``trg_task_rubric_graphs_current`` on every insert there. NULL = the
+    # sheet carries no graph. Never written by hand.
+    graph_revision_id = Column(String(64), nullable=True)
     # Optional penalty lines (migration 192): ``{"version": 1, "lines": [...]}``,
     # each deducting points and/or failing the exam when a grader applies it
     # (contract in ``services/shared/rubric_penalties.py``). NULL = none. Kept
@@ -2037,7 +2060,7 @@ class TaskRubric(Base):
     # Provider params, token usage, latency, retry counts — provenance only.
     generation_metadata = Column(JSONB, nullable=True)
 
-    # 'candidate' | 'active' | 'archived'
+    # 'candidate' | 'active' | 'second_active' | 'archived'
     status = Column(String(16), nullable=False, server_default="candidate", index=True)
 
     # Check step (migration 137). ``review_state`` is NULL while no check is
@@ -2062,6 +2085,12 @@ class TaskRubric(Base):
             "task_id",
             unique=True,
             postgresql_where=sa.text("status = 'active'"),
+        ),
+        sa.Index(
+            "ux_task_rubrics_one_second_active",
+            "task_id",
+            unique=True,
+            postgresql_where=sa.text("status = 'second_active'"),
         ),
         sa.Index("ix_task_rubrics_task_status", "task_id", "status"),
         sa.Index("ix_task_rubrics_generator", "project_id", "generator_model_id"),
@@ -2545,6 +2574,145 @@ for _statement in TASK_RUBRIC_VERSIONS_DDL:
 del _statement
 
 
+#: ``task_rubric_graphs.change``: how a graph revision row came to be
+#: (``task_rubric_graphs`` module doc; migration 214 added the last two).
+TASK_RUBRIC_GRAPH_CHANGES = ("recorded", "reimported", "rekeyed")
+
+
+class TaskRubricGraph(Base):
+    """One immutable revision of the solution graph a grading sheet carries
+    (migrations 212 and 214; contract and rules in
+    ``services/shared/task_rubric_graphs.py``).
+
+    The graph is a JSON document of a graph contract (``routes-v1``, the
+    rubric overlay's solution graph). Its ``revision.revision_id`` is the
+    sha256 of the canonical JSON of everything but the ``revision`` record;
+    the platform recomputes it on every write and refuses a document whose
+    id does not match, so a revision id names one content for good.
+    ``document_sha256`` hashes the whole document, ``revision`` record
+    included (parent, header defaults, approvals).
+
+    - ``rubric_id`` is the sheet (no foreign key, like
+      ``task_rubric_versions``: the history of a deleted candidate is kept;
+      the task and project cascades remove it). ``version`` counts the
+      sheet's revisions from 1; the newest is the sheet's current graph, of
+      which the row's ``criteria``, ``structure`` and ``penalties`` are the
+      projection.
+    - ``change`` is ``"recorded"`` (a writer stored this revision),
+      ``"reimported"`` (a new base without a parent after the outline changed
+      outside the graph) or ``"rekeyed"`` (the same revision under another
+      sheet key), :data:`TASK_RUBRIC_GRAPH_CHANGES`.
+    - ``parent_revision`` is the document's ``revision.parent_revision``.
+    - ``grade_scale`` is the sheet's own Notenschlüssel with this row (the
+      sheet's ``grade_scale`` when it was written, NULL for none; migration
+      214 filled it for the rows written before).
+
+    Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
+    setting ``actor_id`` to NULL (its ``ON DELETE SET NULL``). DELETE stays
+    allowed (task and project cascades). An ``AFTER INSERT`` trigger
+    (``trg_task_rubric_graphs_current``) copies the new row's revision id to
+    ``task_rubrics.graph_revision_id`` of its sheet, so every writer keeps
+    the sheet's current revision, raw SQL included.
+    """
+
+    __tablename__ = "task_rubric_graphs"
+
+    id = Column(BigInteger, sa.Identity(always=False), primary_key=True)
+    rubric_id = Column(String, nullable=False)
+    task_id = Column(
+        String, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id = Column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version = Column(Integer, nullable=False)
+    # TASK_RUBRIC_GRAPH_CHANGES
+    change = Column(String(16), nullable=False)
+    contract = Column(String(32), nullable=False)
+    scoring_version = Column(Integer, nullable=True)
+    revision_id = Column(String(64), nullable=False)
+    parent_revision = Column(String(64), nullable=True)
+    document_sha256 = Column(String(64), nullable=False)
+    document = Column(JSONB, nullable=False)
+    # None is stored as SQL NULL (a sheet without its own key), never as a
+    # JSON null, so "no key" has one form.
+    grade_scale = Column(JSONB(none_as_null=True), nullable=True)
+    actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        sa.UniqueConstraint("rubric_id", "version", name="uq_task_rubric_graphs_rubric_version"),
+        sa.Index("ix_task_rubric_graphs_task_revision", "task_id", "revision_id"),
+        sa.CheckConstraint(
+            "change IN ({})".format(", ".join(f"'{c}'" for c in TASK_RUBRIC_GRAPH_CHANGES)),
+            name="ck_task_rubric_graphs_change",
+        ),
+        sa.CheckConstraint(
+            "revision_id ~ '^[0-9a-f]{64}$'", name="ck_task_rubric_graphs_revision_id"
+        ),
+    )
+
+
+# The append-only rule of ``task_rubric_graphs`` and the trigger that keeps
+# ``task_rubrics.graph_revision_id``. Migration 212 runs the same
+# statements (kept verbatim there; a migration never imports the models); a
+# schema built with ``Base.metadata.create_all`` (the test databases) gets
+# them through the ``after_create`` listener below.
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_graphs_append_only() RETURNS trigger AS $fn$
+BEGIN
+    IF (to_jsonb(NEW) - 'actor_id') IS DISTINCT FROM (to_jsonb(OLD) - 'actor_id')
+       OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'task_rubric_graphs is append-only'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_graphs_append_only ON task_rubric_graphs"
+)
+TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER = """
+CREATE TRIGGER trg_task_rubric_graphs_append_only
+BEFORE UPDATE ON task_rubric_graphs
+FOR EACH ROW EXECUTE FUNCTION task_rubric_graphs_append_only()
+"""
+# Rows are inserted in version order, so the newest insert is the sheet's
+# current graph. The UPDATE touches no column the version trigger watches.
+TASK_RUBRIC_GRAPHS_CURRENT_FUNCTION = """
+CREATE OR REPLACE FUNCTION task_rubric_graphs_current() RETURNS trigger AS $fn$
+BEGIN
+    UPDATE task_rubrics SET graph_revision_id = NEW.revision_id WHERE id = NEW.rubric_id;
+    RETURN NULL;
+END;
+$fn$ LANGUAGE plpgsql
+"""
+TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER_DROP = (
+    "DROP TRIGGER IF EXISTS trg_task_rubric_graphs_current ON task_rubric_graphs"
+)
+TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER = """
+CREATE TRIGGER trg_task_rubric_graphs_current
+AFTER INSERT ON task_rubric_graphs
+FOR EACH ROW EXECUTE FUNCTION task_rubric_graphs_current()
+"""
+TASK_RUBRIC_GRAPHS_DDL = (
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_FUNCTION,
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER_DROP,
+    TASK_RUBRIC_GRAPHS_APPEND_ONLY_TRIGGER,
+    TASK_RUBRIC_GRAPHS_CURRENT_FUNCTION,
+    TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER_DROP,
+    TASK_RUBRIC_GRAPHS_CURRENT_TRIGGER,
+)
+for _statement in TASK_RUBRIC_GRAPHS_DDL:
+    sa.event.listen(
+        TaskRubricGraph.__table__,
+        "after_create",
+        sa.DDL(_statement).execute_if(dialect="postgresql"),
+    )
+del _statement
+
+
 class GradingFeedback(Base):
     """Solver reaction to ONE grading of ONE own submission: thumbs + optional comment.
 
@@ -2574,7 +2742,7 @@ class GradingFeedback(Base):
 
     __tablename__ = "grading_feedback"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -3006,3 +3174,12 @@ def project_is_wizard_draft(project) -> bool:
     """Instance twin of the draft half of :func:`project_listable`."""
     return bool(getattr(project, "is_wizard_draft", False))
 
+
+
+# The relationships above name classes of models.py by string ("User",
+# "Organization", ...). SQLAlchemy resolves those names when the mappers are
+# first configured, so a process (a script, a test, an overlay worker) that
+# imported only this module failed its first query with "expression 'User'
+# failed to locate a name". Importing models here registers them. models.py
+# never imports this module, so there is no cycle.
+import models  # noqa: E402,F401

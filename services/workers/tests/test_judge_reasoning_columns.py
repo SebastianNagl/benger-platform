@@ -87,7 +87,9 @@ class TestEvaluatorCopiesProviderReasoning:
 
 class TestInlineJudgeRow:
     def test_reasoning_moved_to_column(self):
-        judge = MagicMock()
+        # A judge without aggregate (an overlay's one-call judge): a bare
+        # MagicMock would answer every attribute, aggregate included.
+        judge = MagicMock(spec=["compute", "build_row"])
         judge.compute.return_value = {
             "feedback_markdown": "ok",
             "_judge_prompts_used": {"system": "s"},
@@ -221,3 +223,24 @@ class TestImmediateJudgeRows:
             "_raw_output": '{"scores": {}}',
         }
         self._assert_call_columns(self._call(judge, "llm_judge_correctness"))
+
+    def test_single_criterion_details_hold_no_copy_of_the_columns(self):
+        """The raw answer and the column-held call keys live only in the
+        columns; error_type and the keys no column holds stay in the blob."""
+        judge = MagicMock()
+        judge.is_multidim_mode.return_value = False
+        judge.score_scale = "1-5"
+        judge.criteria = ["correctness"]
+        judge._evaluate_single_criterion.return_value = {
+            "score": 5.0,
+            "justification": "gut",
+            "_call_metadata": {**self._CALL_METADATA, "temperature": 0.0},
+            "_raw_output": '{"scores": {}}',
+        }
+        row = self._call(judge, "llm_judge_correctness")
+        self._assert_call_columns(row)
+        assert row.metrics["llm_judge_correctness_details"] == {
+            "score": 5.0,
+            "justification": "gut",
+            "_call_metadata": {"error_type": None, "temperature": 0.0},
+        }

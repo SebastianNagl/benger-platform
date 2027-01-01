@@ -93,10 +93,13 @@ class SchemaValidator:
         # Import models to ensure they're registered with Base.metadata
         from database import Base
 
-        # Force model imports so all tables are registered
+        # Force model imports so all tables are registered (the same three
+        # modules alembic/env.py imports). The API process has them all from
+        # its routers; the migration Job's standalone check has only these.
         try:
             import models  # noqa: F401
             import project_models  # noqa: F401
+            import report_models  # noqa: F401
         except ImportError:
             pass
 

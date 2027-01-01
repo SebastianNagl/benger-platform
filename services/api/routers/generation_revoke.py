@@ -62,6 +62,7 @@ def send_generation_trial(
     organization_id,
     run_index: int,
     epoch: int = 0,
+    execution_mode: str = "realtime",
 ) -> None:
     """Fan out ONE ``tasks.generate_response`` trial with the deterministic,
     epoch-stamped task id.
@@ -83,5 +84,8 @@ def send_generation_trial(
             organization_id,
             run_index,
         ],
+        # "batch": the trial's OpenAI and Anthropic calls go through the
+        # providers' Batch APIs (shared/provider_batches.py).
+        kwargs={"execution_mode": "batch"} if execution_mode == "batch" else {},
         task_id=generation_run_task_id(generation_id, run_index, epoch),
     )

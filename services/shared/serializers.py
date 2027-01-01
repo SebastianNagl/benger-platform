@@ -81,7 +81,11 @@ def serialize_task_rubric(rubric) -> dict:
 
     ``structure`` / ``grade_scale`` (migration 100) and ``penalties``
     (migration 192) round-trip as stored — ``None`` for legacy rows;
-    ``total_points`` is a float (half BE allowed).
+    ``total_points`` is a float (half BE allowed). ``graph_revision_id``
+    names the sheet's current solution graph revision (``None`` without a
+    graph); the full project exports carry the revisions themselves
+    (:func:`serialize_task_rubric_graph`), and an import takes the sheet's
+    current revision from them, never from this field.
     """
     return {
         "id": rubric.id,
@@ -97,12 +101,44 @@ def serialize_task_rubric(rubric) -> dict:
         "prompt_version": rubric.prompt_version,
         "generation_metadata": rubric.generation_metadata,
         "status": rubric.status,
+        "graph_revision_id": rubric.graph_revision_id,
         "review_state": rubric.review_state,
         "reviewed_at": _isoformat(rubric.reviewed_at),
         "reviewed_by": rubric.reviewed_by,
         "created_by": rubric.created_by,
         "created_at": _isoformat(rubric.created_at),
         "updated_at": _isoformat(rubric.updated_at),
+    }
+
+
+#: Columns of a ``task_rubric_graphs`` row that an export carries as stored
+#: (the row id, the sheet, the task and the person are handled by the caller
+#: and the importer).
+TASK_RUBRIC_GRAPH_FIELDS = (
+    "version",
+    "change",
+    "contract",
+    "scoring_version",
+    "revision_id",
+    "parent_revision",
+    "document_sha256",
+    "document",
+    "grade_scale",
+)
+
+
+def serialize_task_rubric_graph(row) -> dict:
+    """Export shape for a ``task_rubric_graphs`` row (one revision of the
+    solution graph a grading sheet carries). ``id``, ``rubric_id``,
+    ``task_id`` and ``actor_id`` are the source ids, which the importer
+    remaps; it takes the envelope columns from ``document`` again."""
+    return {
+        "id": row.id,
+        "rubric_id": row.rubric_id,
+        "task_id": row.task_id,
+        "actor_id": row.actor_id,
+        "created_at": _isoformat(row.created_at),
+        **{field: getattr(row, field) for field in TASK_RUBRIC_GRAPH_FIELDS},
     }
 
 
@@ -362,6 +398,10 @@ def serialize_task_evaluation(
         "error_message": te.error_message,
         "processing_time_ms": te.processing_time_ms,
         "judge_prompts_used": te.judge_prompts_used,
+        # The judge's raw answer and the call telemetry exist only as
+        # columns of this row.
+        "raw_output": te.raw_output,
+        **_call_telemetry(te),
         # Reasoning the judge model returned beside its output (None when none).
         "raw_reasoning": te.raw_reasoning,
         # judge_run_id is the per-row link to EvaluationJudgeRun; needed so
@@ -411,10 +451,6 @@ def serialize_task_evaluation(
             "evaluation_id": te.evaluation_id,
             "task_id": te.task_id,
             "generation_id": te.generation_id,
-            # The judge's raw answer and the call telemetry exist only as
-            # columns of this row.
-            "raw_output": te.raw_output,
-            **_call_telemetry(te),
             "updated_at": _isoformat(te.updated_at),
         })
     return d

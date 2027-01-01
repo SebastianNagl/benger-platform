@@ -7,7 +7,9 @@ pod template, selected by MODE:
   <release>-reset     scheduled (default 04:00 Europe/Berlin): scale the app
                            to zero, drop + restore the database from the golden
                            dump, scale back up (the api's startup migration
-                           runner brings an older dump to alembic head).
+                           runner brings an older dump to alembic head; with
+                           demoReset.enabled the api pods keep migrating on
+                           startup, see deployment-api.yaml).
   <release>-snapshot  suspended (never fires on its own): re-take the golden
                            dump from the CURRENT database. Run it by hand after
                            curating demo content:

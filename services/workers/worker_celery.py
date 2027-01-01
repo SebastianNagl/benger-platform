@@ -114,6 +114,31 @@ app.conf.beat_schedule = {
         "args": (),
         "kwargs": {},
     },
+    # Batch execution mode (provider_batches): submit the waiting OpenAI and
+    # Anthropic calls of batch runs, read the jobs that ended and send their
+    # cells again. Light when nothing waits (three indexed queries).
+    "sweep-provider-batches": {
+        "task": "tasks.sweep_provider_batches",
+        "schedule": crontab(minute="*/2"),
+        "args": (),
+        "kwargs": {},
+    },
+    # Rows written before migration 210 still hold their texts inline; they
+    # move into content_blobs in the background (a no-op once none is left).
+    "move-inline-content-texts": {
+        "task": "tasks.move_inline_content_texts",
+        "schedule": crontab(minute="*/10"),
+        "args": (),
+        "kwargs": {},
+    },
+    # Stored texts (content_blobs) no row references any more, e.g. after an
+    # evaluation run or a task was deleted; purges queue the sweep themselves.
+    "sweep-orphan-content-blobs": {
+        "task": "tasks.sweep_orphan_content_blobs",
+        "schedule": crontab(minute=5, hour=4),
+        "args": (),
+        "kwargs": {},
+    },
     # Problem reports whose delivery was never queued (broker down at submit).
     "sweep-pending-bug-reports": {
         "task": "tasks.sweep_pending_bug_reports",

@@ -8,9 +8,8 @@ Targets the real DB-backed branches of ``services/api/routers/runs.py``
 ``get_db`` (not ``get_async_db``), so a row written there would be invisible to
 the migrated handler's async connection.
 
-Auth: ``require_user`` is a sync dependency (``Depends(get_db)``) and cannot
-see rows seeded into the async test transaction, so it's overridden per-test
-to return an auth ``User`` built from the seeded DB user. The handler under
+Auth: ``require_user`` is overridden per-test to return an auth ``User``
+built from the seeded DB user. The handler under
 test still exercises the real async DB path end-to-end; only the auth
 resolution is stubbed.
 

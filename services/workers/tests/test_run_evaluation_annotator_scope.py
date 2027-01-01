@@ -7,12 +7,11 @@ Two layers of coverage, both DB-free:
    API dispatch threads in via
    `celery_app.send_task(..., kwargs={'annotator_user_ids': ...})`.
 
-2. Source contract: the annotation-load query path in `tasks.py` actually
-   composes a `.filter(Annotation.completed_by.in_(annotator_user_ids))`
-   when the kwarg is set, and the import switches to the shared classifier
-   from `services/shared/eval_field_classification.py`. Inspecting the
-   source rather than running a full Celery dispatch keeps the test fast
-   and avoids the heavyweight worker fixtures.
+2. The shared planner composes a
+   `.filter(Annotation.completed_by.in_(annotator_user_ids))` when the kwarg
+   is set and classifies fields with the shared classifier from
+   `services/shared/eval_field_classification.py`, and `run_evaluation`
+   logs the active scope filters at its start.
 """
 
 import inspect
@@ -63,20 +62,18 @@ def test_run_evaluation_accepts_existing_scope_kwargs():
 
 
 # ---------------------------------------------------------------------------
-# Layer 2: source contract
+# Layer 2: the planner's filters and the run's scope log
 # ---------------------------------------------------------------------------
 
 
 def test_worker_imports_shared_classifier():
     """Field classification is delegated to the shared module (B1+B2), via
     the shared planner the worker and the cost estimate both enumerate with.
-    If either inlines its own classifier again, the two drift apart."""
+    If the planner inlines its own classifier again, the two drift apart.
+    That the worker plans through it is checked on a real run in
+    ``tests/integration/test_orchestration_branches_e2e.py``."""
     import evaluation_planning
-    import tasks
 
-    assert "from evaluation_planning import plan_evaluation" in inspect.getsource(tasks), (
-        "worker must enumerate through the shared planner"
-    )
     assert "from eval_field_classification import classify_pred_fields" in (
         inspect.getsource(evaluation_planning)
     ), "the planner must import classify_pred_fields from the shared module"
@@ -99,14 +96,39 @@ def test_worker_filters_annotations_by_completed_by():
     ), "planner must apply the Annotation.completed_by filter"
 
 
-def test_worker_logs_scope_filters_at_run_start():
-    """E3 observability: scope-filter activity is logged once at function
-    entry. The exact message can change but the log call must reference
-    `evaluation_id` and at least one of the scope kwargs by name."""
+def _run_evaluation_logs(monkeypatch, caplog, **scope):
+    """The log records ``run_evaluation`` writes for a run that does not
+    exist (the session finds no row), with the given scope kwargs."""
+    import logging
+    from unittest.mock import MagicMock
+
     import tasks
-    src = inspect.getsource(tasks)
-    assert re.search(
-        r"logger\.info\([^)]*evaluation_id[^)]*"
-        r"(task_ids|model_ids|annotator_user_ids)",
-        src,
-    ), "expected a logger.info that names evaluation_id and scope kwargs"
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: db)
+    with caplog.at_level(logging.INFO, logger=tasks.logger.name):
+        result = tasks.run_evaluation.run(
+            evaluation_id="eval-1", project_id="proj-1", evaluation_configs=[], **scope,
+        )
+    assert result["status"] == "error"
+    return [r.getMessage() for r in caplog.records if r.name == tasks.logger.name]
+
+
+def test_worker_logs_scope_filters_at_run_start(monkeypatch, caplog):
+    """E3 observability: scope-filter activity is logged once at function
+    entry, naming the run and the size of each scope filter, so 'why did
+    this run only grade N cells' is answerable from the log alone."""
+    messages = _run_evaluation_logs(
+        monkeypatch, caplog,
+        task_ids=["t1", "t2"], model_ids=["m1"], annotator_user_ids=["u1", "u2", "u3"],
+    )
+    assert [m for m in messages if "scope filters active" in m] == [
+        "[evaluation eval-1] scope filters active: task_ids=2, model_ids=1, "
+        "annotator_user_ids=3, structure_keys=0"
+    ]
+
+
+def test_worker_logs_no_scope_line_for_an_unscoped_run(monkeypatch, caplog):
+    messages = _run_evaluation_logs(monkeypatch, caplog)
+    assert not [m for m in messages if "scope filters active" in m]

@@ -18,6 +18,12 @@ Call metadata
     (:func:`call_metadata`), so the persisted shape is the same for every
     judge. :func:`attach_call_metadata` stores them, with the cleaned raw
     text, on a parsed judge result for the code that persists it.
+
+Column copies
+    A judge row keeps the raw answer and part of the call metadata in its own
+    columns (:data:`CALL_METADATA_COLUMNS`), so the metrics blob no longer
+    repeats them. :func:`with_call_columns` puts them back into a row's
+    metrics for the views that show the judge's whole answer.
 """
 
 from __future__ import annotations
@@ -48,7 +54,32 @@ CALL_METADATA_KEYS = (
     "billed_user_id",
     "billed_organization_id",
     "reasoning_effort",
+    # What the call cost at the catalog's prices (prompt-cache reads and
+    # writes and the Batch API discount included) and how it ran
+    # ("batch" through a provider's Batch API).
+    "cost_usd",
+    "execution_mode",
 )
+
+#: Prompt-cache token counts of a call's usage (``ai_services.usage_tokens``)
+#: a grading records beside the three token counts when the call reported
+#: them.
+CACHE_USAGE_KEYS = ("cached_input_tokens", "cache_write_input_tokens")
+
+
+#: The call metadata keys a judge row also stores as columns, with the
+#: column of each (``task_evaluations``, migration 040). ``error_type`` has a
+#: column too but stays in the blob: the missing-only retry check reads it
+#: from there (``evaluation_planning._error_is_retryable``).
+CALL_METADATA_COLUMNS = {
+    "seed": "seed",
+    "finish_reason": "finish_reason",
+    "truncated": "truncated",
+    "refusal": "refusal",
+    "response_time_ms": "latency_ms",
+    "input_tokens": "input_tokens",
+    "output_tokens": "output_tokens",
+}
 
 
 def strip_control_chars(text: Optional[str]) -> Optional[str]:
@@ -73,8 +104,9 @@ def scrub_control_chars(obj: Any) -> Any:
 
 def call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
     """The token counts (``input_tokens``, ``output_tokens``,
-    ``total_tokens`` from ``response["usage"]``) and the
-    :data:`CALL_METADATA_KEYS` present in ``response["metadata"]``."""
+    ``total_tokens`` from ``response["usage"]``, plus the
+    :data:`CACHE_USAGE_KEYS` it reports) and the :data:`CALL_METADATA_KEYS`
+    present in ``response["metadata"]``."""
     meta = response.get("metadata") or {}
     usage = response.get("usage") or {}
     out: Dict[str, Any] = {
@@ -82,6 +114,9 @@ def call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
         "output_tokens": usage.get("completion_tokens"),
         "total_tokens": usage.get("total_tokens"),
     }
+    for key in CACHE_USAGE_KEYS:
+        if key in usage:
+            out[key] = usage[key]
     for key in CALL_METADATA_KEYS:
         if key in meta:
             out[key] = meta[key]
@@ -96,3 +131,41 @@ def attach_call_metadata(
     result ``parsed``, where the code that persists the grading reads them."""
     parsed["_call_metadata"] = call_metadata(response)
     parsed["_raw_output"] = strip_control_chars(raw_content)
+
+
+def with_call_columns(metrics: Any, row: Any) -> Any:
+    """``metrics`` of the judge row ``row`` with the raw answer and the call
+    metadata its columns hold put back where the blob used to repeat them:
+    ``<metric>.details.raw_output`` / ``.call_metadata`` beside a
+    ``call_metadata``, and ``_raw_output`` / ``_call_metadata`` of each judge
+    answer stored whole (a blob with a ``_call_metadata`` object, under
+    ``<metric>_response`` or ``<metric>_details``). A value still in the blob wins. Rows with
+    no call column filled, and anything but a dict, are returned unchanged."""
+    columns = {key: getattr(row, col, None) for key, col in CALL_METADATA_COLUMNS.items()}
+    raw = getattr(row, "raw_output", None)
+    if not isinstance(metrics, dict) or (
+        raw is None
+        and all(
+            columns[k] is None
+            for k in ("seed", "finish_reason", "response_time_ms", "input_tokens", "output_tokens")
+        )
+    ):
+        return metrics
+
+    def restore(blob: Dict[str, Any], raw_key: str, meta_key: str) -> Dict[str, Any]:
+        out = {**blob, raw_key: blob.get(raw_key, raw if raw is not None else "")}
+        if isinstance(blob.get(meta_key), dict):
+            out[meta_key] = {**columns, **blob[meta_key]}
+        return out
+
+    out = {}
+    for key, blob in metrics.items():
+        if not isinstance(blob, dict):
+            out[key] = blob
+        elif isinstance(blob.get("_call_metadata"), dict):
+            out[key] = restore(blob, "_raw_output", "_call_metadata")
+        elif isinstance(blob.get("details"), dict) and "call_metadata" in blob["details"]:
+            out[key] = {**blob, "details": restore(blob["details"], "raw_output", "call_metadata")}
+        else:
+            out[key] = blob
+    return out

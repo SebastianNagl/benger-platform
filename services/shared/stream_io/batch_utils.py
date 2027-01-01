@@ -10,6 +10,7 @@ move/extract — the flush/expunge cadence and ordering are unchanged.
 """
 from typing import Any, Iterator
 
+import content_blobs
 from models import Generation, TaskEvaluation
 from project_models import Annotation, QuestionnaireResponse
 
@@ -57,9 +58,17 @@ def fetch_batch_children(db, batch_ids, eval_run_ids):
         QuestionnaireResponse.trigger == "after_submit",
         QuestionnaireResponse.annotation_id.isnot(None),
     ).all()
-    gens_all = db.query(Generation).filter(Generation.task_id.in_(batch_ids)).all()
+    # Exported whole: the texts are read with the rows (content_blobs).
+    gens_all = (
+        db.query(Generation)
+        .options(*content_blobs.undefer_texts(Generation))
+        .filter(Generation.task_id.in_(batch_ids))
+        .all()
+    )
     if eval_run_ids:
-        te_all = db.query(TaskEvaluation).filter(
+        te_all = db.query(TaskEvaluation).options(
+            *content_blobs.undefer_texts(TaskEvaluation)
+        ).filter(
             TaskEvaluation.task_id.in_(batch_ids),
             TaskEvaluation.evaluation_id.in_(eval_run_ids),
         ).all()

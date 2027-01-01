@@ -15,13 +15,36 @@ on a single line in the form: CORE_API_VERSION = "<version>". The parser
 takes the first line that starts with the constant's name, so no line of
 this docstring may start with it either.
 
-Bump the version whenever a symbol an overlay imports is added, renamed or
-removed, and log what changed in docs/core-api-changelog.md.
+When to bump it: the stable extension API is the ``benger_shared`` package,
+its explicit exports and the mapped classes and enums of the schema modules
+(the rest of those modules is internal), recorded in
+services/shared/benger_shared/surface.json. Removing or renaming one of
+those names needs a bump, a rewritten surface record (``python3
+services/shared/benger_shared/surface.py --write``, run where the models
+import) and an entry in docs/core-api-changelog.md; an addition (a new
+table, enum or explicit export) only rewrites the record. Until the overlay
+smoke check is the gate, the rule from before 2.140 also still holds: bump
+it, and log it, whenever a platform symbol an overlay imports is added,
+renamed or removed, also outside ``benger_shared``.
+
+The overlay smoke check becomes the gate once the release repository has a
+handler for the platform PR check's dispatch
+(.github/workflows/overlay-check.yml) and "Overlay Smoke" is a required
+status on dev. Before it can be required, every PR into dev has to receive
+the status: the handler reports success for the PRs out of the check's
+paths, or a neutral status is posted for them, and fork and Dependabot PRs,
+which get no secrets, are handled too (a separate delivery). From then on
+the version covers only the ``benger_shared`` surface, the hook keys in
+services/api/extensions.py HOOK_SPECS and the attributes the extension
+registry reads from an overlay; an import of some other platform module is
+then an internal of the platform, guarded by the pinned import lists
+(services/api/tests/contracts/overlay_imports*.json) and by the overlays'
+smoke tests, not by a version.
 """
 
 import os
 
-CORE_API_VERSION = "2.137"
+CORE_API_VERSION = "2.144"
 
 
 def extended_required() -> bool:

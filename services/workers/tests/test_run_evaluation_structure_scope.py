@@ -6,11 +6,12 @@ Mirrors the two DB-free layers of `test_run_evaluation_annotator_scope.py`:
    argument with a None default, matching the API dispatch
    `celery_app.send_task(..., kwargs={'structure_keys': ...})`.
 
-2. Source contract: the generation-cell enumeration composes a join on
+2. The generation-cell enumeration composes a join on
    `ResponseGeneration` and filters
    `ResponseGeneration.structure_key.in_(structure_keys)` when the kwarg is
    set. SQL `IN` never matches NULL, so legacy generations without a
-   structure_key are excluded from scoped runs by construction.
+   structure_key are excluded from scoped runs by construction. And
+   `run_evaluation` logs the structure scope at its start.
 """
 
 import inspect
@@ -60,7 +61,7 @@ def test_run_evaluation_scope_kwargs_all_default_none():
 
 
 # ---------------------------------------------------------------------------
-# Layer 2: source contract
+# Layer 2: the planner's filter and the run's scope log
 # ---------------------------------------------------------------------------
 
 
@@ -87,17 +88,14 @@ def test_worker_filters_generations_by_structure_key():
     ), "worker must apply the ResponseGeneration.structure_key filter"
 
 
-def test_worker_logs_structure_scope_at_run_start():
-    """Scope-filter observability: the entry log line must mention
-    structure_keys so 'why did this run only grade N cells' is answerable
-    from the log alone. Pinned via the literal f-string fragments — a
-    paren-bounded regex can't span the len(...) calls inside the message."""
-    import tasks
+def test_worker_logs_structure_scope_at_run_start(monkeypatch, caplog):
+    """Scope-filter observability: a run scoped by structure_keys alone still
+    logs its scope line at entry, with the structure_keys count, so 'why did
+    this run only grade N cells' is answerable from the log alone."""
+    from test_run_evaluation_annotator_scope import _run_evaluation_logs
 
-    src = inspect.getsource(tasks)
-    assert "if task_ids or model_ids or annotator_user_ids or structure_keys:" in src, (
-        "the scope-log guard must include structure_keys"
-    )
-    assert "structure_keys={len(structure_keys) if structure_keys else 0}" in src, (
-        "expected the scope logger.info to report the structure_keys count"
-    )
+    messages = _run_evaluation_logs(monkeypatch, caplog, structure_keys=["s0", "s1"])
+    assert [m for m in messages if "scope filters active" in m] == [
+        "[evaluation eval-1] scope filters active: task_ids=0, model_ids=0, "
+        "annotator_user_ids=0, structure_keys=2"
+    ]

@@ -25,6 +25,7 @@ Welcome to the BenGER documentation! This guide will help you understand, use, a
 - [**Testing Guide**](./development/TESTING.md) - Complete testing documentation
 - [**UI Style Reference**](./development/ui-style.md) - Shared components and styling rules for the frontend
 - [**Tool Calling**](./development/tool-calling.md) - Multi-turn tool calling through the model services (`run_tool_loop`)
+- [**LLM cost and batch mode**](./features/llm-cost-and-batch-mode.md) - Cache-aware cost of every call, prompt caching, and the opt-in batch execution mode of evaluation and generation runs
 - [**Migration Management**](./development/MIGRATION_MANAGEMENT.md) - Database migrations
 - [**API Documentation**](../README.md#quick-start) - Interactive OpenAPI schema at `/docs` on the running API; topic docs in [`api-docs/`](./api-docs/)
 - [**Public API (`/api/v1`)**](./public-api.md) - Versioned, key-authenticated API for scripts and integrations: authentication, [scopes](./public-api-scopes.md), endpoints, pagination, errors; spec snapshot in [`api-docs/openapi-v1.json`](./api-docs/openapi-v1.json), live at `/api/v1/docs`

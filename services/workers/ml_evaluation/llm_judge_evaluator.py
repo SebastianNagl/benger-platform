@@ -19,6 +19,8 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from ai_services.prompt_cache import cache_prefix_kwargs, invariant_prefix, sentinel_values
+
 from .base_evaluator import BaseEvaluator, EvaluationConfig, EvaluationResult
 from .evidence_check import EvidenceIndex, verify_evidence
 from .grading_provenance import grading_code
@@ -37,51 +39,16 @@ logger = logging.getLogger(__name__)
 _sleep = time.sleep  # pragma: no mutate
 
 
-# Phase 6.6: which response.metadata keys we surface as the
-# `call_metadata` block on each TaskEvaluation. Keep this list flat
-# and explicit so the persisted shape is predictable for researchers.
-_CALL_METADATA_KEYS = (
-    "seed",
-    "finish_reason",
-    "truncated",
-    "refusal",
-    "error_type",
-    "response_time_ms",
-    "temperature",
-    "requested_temperature",
-    "actual_temperature",
-    "temperature_coerced",
-    "max_tokens",
-    "retry_attempts",
-    "retry_count",
-    "provider_route",
-    "provider_name",
-    "billed_user_id",
-    "billed_organization_id",
-    "reasoning_effort",
-)
-
-
 def _extract_call_metadata(response: Dict[str, Any]) -> Dict[str, Any]:
-    """Pull the standard academic-rigor fields out of an AI service response.
+    """The ``call_metadata`` block of a judge call
+    (``judge_output.call_metadata``): the token counts and the
+    academic-rigor fields of the AI service response. The keys with a column
+    go to the ``task_evaluations`` columns, the rest under
+    ``task_evaluations.metrics[criterion].details.call_metadata``
+    (``tasks._judge_call_details``)."""
+    from judge_output import call_metadata
 
-    The AI service's ``response["usage"]`` already holds token counts;
-    ``response["metadata"]`` holds latency / finish_reason / seed /
-    refusal / truncated / error_type and the retry+billing provenance.
-    This helper flattens them into one dict keyed for persistence under
-    ``task_evaluations.metrics[criterion].details.call_metadata``.
-    """
-    meta = response.get("metadata") or {}
-    usage = response.get("usage") or {}
-    out: Dict[str, Any] = {
-        "input_tokens": usage.get("prompt_tokens"),
-        "output_tokens": usage.get("completion_tokens"),
-        "total_tokens": usage.get("total_tokens"),
-    }
-    for key in _CALL_METADATA_KEYS:
-        if key in meta:
-            out[key] = meta[key]
-    return out
+    return call_metadata(response)
 
 
 def _preprocess_jinja_placeholders(template: str) -> str:
@@ -905,6 +872,10 @@ DEFAULT_CRITERIA = {
 }
 
 # Prompt templates
+# The answer under assessment comes after everything that is the same for
+# every answer of a task (case, reference, criterion, rubric), so that start
+# is a prompt-cache prefix (ai_services.prompt_cache); only the instructions
+# follow it.
 SINGLE_EVALUATION_PROMPT = """You are an expert evaluator assessing the quality of an AI-generated response.
 
 ## Task Context
@@ -913,14 +884,14 @@ SINGLE_EVALUATION_PROMPT = """You are an expert evaluator assessing the quality 
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
-## Model Response to Evaluate
-{prediction}
-
 ## Evaluation Criterion: {criterion_name}
 {criterion_description}
 
 ### Scoring Rubric
 {rubric}
+
+## Model Response to Evaluate
+{prediction}
 
 ## Instructions
 1. Carefully compare the model response to the reference answer
@@ -942,14 +913,14 @@ PAIRWISE_COMPARISON_PROMPT = """You are an expert evaluator comparing two AI-gen
 ## Reference Answer (Ground Truth)
 {ground_truth}
 
+## Evaluation Criterion: {criterion_name}
+{criterion_description}
+
 ## Response A
 {response_a}
 
 ## Response B
 {response_b}
-
-## Evaluation Criterion: {criterion_name}
-{criterion_description}
 
 ## Instructions
 1. Compare both responses against the reference answer
@@ -1569,14 +1540,26 @@ class LLMJudgeEvaluator(BaseEvaluator):
         if task_data and self.field_mappings:
             template_vars = self._apply_field_mappings(task_data, template_vars)
 
-        try:
-            prompt = prompt_template.format(**template_vars)
-        except KeyError as e:
-            logger.warning(f"Unknown template variable {e}, using partial format")
-            # Fallback to partial format for unknown variables
-            for key, value in template_vars.items():
-                prompt_template = prompt_template.replace("{" + key + "}", str(value))
-            prompt = prompt_template
+        def _render(variables: Dict[str, Any], warn: bool = False) -> str:
+            try:
+                return prompt_template.format(**variables)
+            except KeyError as e:
+                if warn:
+                    logger.warning(f"Unknown template variable {e}, using partial format")
+                # Fallback to partial format for unknown variables
+                rendered = prompt_template
+                for key, value in variables.items():
+                    rendered = rendered.replace("{" + key + "}", str(value))
+                return rendered
+
+        prompt = _render(template_vars, warn=True)
+        # The start of the prompt that is the same for every answer (the
+        # template renders the case, the reference and the rubric before the
+        # answer): a cache breakpoint for providers that cache on request.
+        cache_kwargs = cache_prefix_kwargs(
+            "You are an expert evaluator. Respond only with valid JSON.",
+            invariant_prefix(prompt, _render(sentinel_values(template_vars, [prediction]))),
+        )
 
         # Phase 6.6 (#3): on full retry exhaustion we return a failure
         # dict (with ``error: True`` and ``_call_metadata``) instead of
@@ -1603,6 +1586,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_kwargs,
                 )
 
                 if not response.get("success"):
@@ -1740,13 +1724,23 @@ class LLMJudgeEvaluator(BaseEvaluator):
         """
         criterion_config = self.all_criteria.get(criterion, {})
 
-        prompt = PAIRWISE_COMPARISON_PROMPT.format(
-            context=context or "No additional context provided.",
-            ground_truth=ground_truth,
-            response_a=response_a,
-            response_b=response_b,
-            criterion_name=criterion_config.get("name", criterion),
-            criterion_description=criterion_config.get("description", ""),
+        template_vars = {
+            "context": context or "No additional context provided.",
+            "ground_truth": ground_truth,
+            "response_a": response_a,
+            "response_b": response_b,
+            "criterion_name": criterion_config.get("name", criterion),
+            "criterion_description": criterion_config.get("description", ""),
+        }
+        prompt = PAIRWISE_COMPARISON_PROMPT.format(**template_vars)
+        cache_kwargs = cache_prefix_kwargs(
+            "You are an expert evaluator. Respond only with valid JSON.",
+            invariant_prefix(
+                prompt,
+                PAIRWISE_COMPARISON_PROMPT.format(
+                    **sentinel_values(template_vars, [response_a, response_b])
+                ),
+            ),
         )
 
         for attempt in range(self.max_retries):
@@ -1767,6 +1761,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_kwargs,
                 )
 
                 if not response.get("success"):
@@ -2053,19 +2048,35 @@ class LLMJudgeEvaluator(BaseEvaluator):
         if self.field_mappings:
             template_vars = self._apply_field_mappings(task_data or {}, template_vars)
 
+        # The same values with a stand-in for everything that changes with
+        # the answer (the answer and its fields): the renderings of both
+        # agree on the start of the prompt every answer of the task shares,
+        # the cache breakpoint passed to the provider.
+        varying_vars = sentinel_values(
+            template_vars, [prediction, *(field_outputs or {}).values()]
+        )
+
         if rubric_mode:
             # Every input carries its role: <sachverhalt>, <musterloesung>,
             # <bewertungsbogen>, <bearbeitung>. The stored template supplies
             # headings and wording; the tags come from here.
-            for key, tag in RUBRIC_INPUT_TAGS.items():
-                if key in template_vars:
-                    template_vars[key] = _wrap_rubric_input(tag, str(template_vars[key]))
+            for variables in (template_vars, varying_vars):
+                for key, tag in RUBRIC_INPUT_TAGS.items():
+                    if key in variables:
+                        variables[key] = _wrap_rubric_input(tag, str(variables[key]))
 
-        try:
-            prompt = prompt_template.format(**template_vars)
-        except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
-            logger.warning(f"Unknown template variable {e}, falling back to partial substitution")
-            prompt = _substitute_placeholders(prompt_template, template_vars)
+        def _render(variables: Dict[str, Any], warn: bool = False) -> str:
+            try:
+                return prompt_template.format(**variables)
+            except (KeyError, IndexError, ValueError, AttributeError, TypeError) as e:
+                if warn:
+                    logger.warning(
+                        f"Unknown template variable {e}, falling back to partial substitution"
+                    )
+                return _substitute_placeholders(prompt_template, variables)
+
+        prompt = _render(template_vars, warn=True)
+        cache_prefix = invariant_prefix(prompt, _render(varying_vars))
 
         system_prompt = "You are an expert evaluator. Respond only with valid JSON."
         evidence_index: Optional[EvidenceIndex] = None
@@ -2314,6 +2325,15 @@ class LLMJudgeEvaluator(BaseEvaluator):
             total = usage.get("total_tokens")
             if not isinstance(total, (int, float)) or isinstance(total, bool):
                 total = sum(numbers.values()) if numbers else None
+            # Cost and cache counts too, where a response reports them, so
+            # a retried call meters every paid attempt (judge_calls).
+            cost = ((response or {}).get("metadata") or {}).get("cost_usd")
+            if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                usage_all["cost_usd"] = round(usage_all.get("cost_usd", 0) + cost, 8)
+            for key in ("cached_input_tokens", "cache_write_input_tokens"):
+                value = usage.get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    usage_all[key] = usage_all.get(key, 0) + int(value)
             if not numbers and total is None:
                 usage_all["attempts_without_usage"] += 1
                 return
@@ -2367,6 +2387,7 @@ class LLMJudgeEvaluator(BaseEvaluator):
                     max_tokens=max_tokens,
                     temperature=self.temperature,
                     **extra_kwargs,
+                    **cache_prefix_kwargs(provenance["system_prompt"], cache_prefix),
                 )
                 count_usage(response)
                 counted = True

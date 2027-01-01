@@ -260,6 +260,28 @@ class TestResume:
         # Only the cells still outdated are planned again.
         assert kwargs["outdated_only"] is True
 
+    def test_resume_keeps_a_batch_run_a_batch_run(
+        self, client, test_db, test_users, auth_headers, test_org
+    ):
+        """A resumed batch run (shared/provider_batches.py) stays one, so its
+        cells read the answers its provider batch jobs returned."""
+        from sqlalchemy.orm.attributes import flag_modified
+
+        data = _seed_run(test_db, test_users[0], test_org, status="paused")
+        run = data["eval_run"]
+        run.eval_metadata = {**run.eval_metadata, "execution_mode": "batch"}
+        flag_modified(run, "eval_metadata")
+        test_db.flush()
+        fake_task = MagicMock()
+        fake_task.id = "celery-task-resume-batch"
+        with patch(
+            "routers.evaluations.multi_field.lifecycle.celery_app"
+        ) as mock_celery:
+            mock_celery.send_task.return_value = fake_task
+            resp = client.post(f"{BASE}/run/{run.id}/resume", headers=auth_headers["admin"])
+        assert resp.status_code == 200, resp.text
+        assert mock_celery.send_task.call_args.kwargs["kwargs"]["execution_mode"] == "batch"
+
     def test_resume_of_a_plain_run_sends_no_regrade_flag(
         self, client, test_db, test_users, auth_headers, test_org
     ):
@@ -275,6 +297,7 @@ class TestResume:
             )
         assert resp.status_code == 200, resp.text
         assert "outdated_only" not in mock_celery.send_task.call_args.kwargs["kwargs"]
+        assert "execution_mode" not in mock_celery.send_task.call_args.kwargs["kwargs"]
 
     def test_resume_cancelled_run(
         self, client, test_db, test_users, auth_headers, test_org

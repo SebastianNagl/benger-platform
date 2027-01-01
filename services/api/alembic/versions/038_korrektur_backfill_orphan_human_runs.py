@@ -151,9 +151,13 @@ def upgrade() -> None:
                     """
                     UPDATE task_evaluations
                     SET evaluation_id = :singleton_id,
+                        -- Qualified: the column on the schema this revision
+                        -- ran on, the read function of the same name once
+                        -- migration 213 renamed the column (the tests run
+                        -- this body on the current schema).
                         created_by = COALESCE(
                             created_by,
-                            NULLIF(judge_prompts_used ->> 'grader_user_id', '')
+                            NULLIF(task_evaluations.judge_prompts_used ->> 'grader_user_id', '')
                         )
                     WHERE evaluation_id = ANY(:orphan_ids)
                     """

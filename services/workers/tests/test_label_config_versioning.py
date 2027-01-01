@@ -1,6 +1,10 @@
 """
-Worker tests for label config versioning in generation pipeline.
-Tests that generations correctly save version snapshots for schema evolution.
+Worker tests for label config versioning: querying generations by version and
+the version fields of the worker's Project model.
+
+That a generation stores the project's label config version and snapshot is
+checked on a real generation run in
+``tests/integration/test_generation_loop_e2e.py``.
 """
 
 import os
@@ -11,141 +15,6 @@ import pytest
 
 # Add path for tasks import
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-
-def _generation_pipeline_source() -> str:
-    """Combined source of the generation pipeline.
-
-    The generation logic (``generate_llm_responses`` and helpers) was extracted
-    from ``tasks.py`` into ``generation/llm_generation_service.py`` during the
-    structural decomposition. These source-contract tests assert that the
-    pipeline persists the label-config version/snapshot fields; read the source
-    wherever that code now physically lives (tasks.py + the extracted module) so
-    the assertions stay robust to the module split.
-    """
-    import tasks
-
-    sources = [open(tasks.__file__).read()]
-    workers_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for rel in (
-        os.path.join("generation", "llm_generation_service.py"),
-    ):
-        path = os.path.join(workers_dir, rel)
-        if os.path.exists(path):
-            sources.append(open(path).read())
-    return "\n".join(sources)
-
-
-class TestGenerationVersionSnapshot:
-    """Test that generations save version and schema snapshots"""
-
-    @pytest.fixture
-    def mock_project(self):
-        """Create mock project with version info"""
-        project = MagicMock()
-        project.id = "test-project-123"
-        project.title = "Test Project"
-        project.label_config = "<View><Choices name='sentiment'/></View>"
-        project.label_config_version = "v2"
-        project.label_config_history = {
-            "versions": {
-                "v1": {
-                    "schema": "<View><TextArea name='notes'/></View>",
-                    "created_at": "2025-01-01T10:00:00",
-                }
-            }
-        }
-        project.generation_config = {
-            "prompt_structures": {
-                "default": {
-                    "system_prompt": "Test system prompt",
-                    "instruction_prompt": "Test instruction",
-                }
-            }
-        }
-        project.llm_model_ids = ["gpt-3.5-turbo"]
-        return project
-
-    @pytest.fixture
-    def mock_task_data(self):
-        """Create mock task data"""
-        return {"items": [{"id": 1, "data": {"text": "Test text content"}}]}
-
-    @pytest.fixture
-    def mock_response_generation(self):
-        """Create mock ResponseGeneration record"""
-        response_gen = MagicMock()
-        response_gen.id = "resp-gen-123"
-        response_gen.project_id = "test-project-123"
-        response_gen.status = "pending"
-        response_gen.model_id = "gpt-3.5-turbo"
-        response_gen.structure_key = "default"
-        return response_gen
-
-    def test_generation_saves_version(self, mock_project):
-        """Test that generation code includes label_config_version from project"""
-        # This test verifies the logic exists in tasks.py at lines 1630-1631
-        # We're testing that the field mapping exists, not the full execution
-
-        # Read tasks.py to verify version field is saved
-        tasks_source = _generation_pipeline_source()
-
-        # Verify the code sets label_config_version from project
-        assert "label_config_version=project.label_config_version" in tasks_source
-        assert "label_config_snapshot=project.label_config" in tasks_source
-
-    def test_generation_saves_schema_snapshot(self, mock_project):
-        """Test that generation code includes label_config_snapshot from project"""
-        # Verify the code saves the schema snapshot
-        tasks_source = _generation_pipeline_source()
-
-        # Verify both version and snapshot are set from project
-        assert "label_config_version=project.label_config_version" in tasks_source
-        assert "label_config_snapshot=project.label_config" in tasks_source
-
-        # Verify they're in the same Generation object creation
-        # by checking they appear near each other (within 5 lines)
-        version_line = None
-        snapshot_line = None
-
-        for i, line in enumerate(tasks_source.split('\n')):
-            if "label_config_version=project.label_config_version" in line:
-                version_line = i
-            if "label_config_snapshot=project.label_config" in line:
-                snapshot_line = i
-
-        assert version_line is not None
-        assert snapshot_line is not None
-        assert abs(version_line - snapshot_line) <= 5  # Within 5 lines
-
-    def test_generation_version_matches_project(self, mock_project):
-        """Test that generation uses project's current version"""
-        # Verify the code reads from project.label_config_version (not hardcoded)
-        tasks_source = _generation_pipeline_source()
-
-        # Code should read label_config_version from project instance
-        assert "label_config_version=project.label_config_version" in tasks_source
-
-        # This ensures version is captured at generation time, not hardcoded
-        # Whatever version the project has when the generation runs, that's what gets saved
-
-
-class TestSchemaEvolutionDuringGeneration:
-    """Test handling of schema changes during generation"""
-
-    def test_generation_uses_snapshot_not_current(self):
-        """Test that generation captures project schema at start time"""
-        # The worker code loads project once and uses that snapshot
-        # This test verifies the logic captures the schema at generation time
-        tasks_source = _generation_pipeline_source()
-
-        # Verify project is loaded early in generation function
-        assert "project = " in tasks_source or "db.query(Project)" in tasks_source
-
-        # Verify schema is saved from the loaded project instance
-        assert "label_config_snapshot=project.label_config" in tasks_source
-
-        # This pattern ensures snapshot is from the project state at generation start time
 
 
 class TestVersionQuery:
@@ -276,15 +145,3 @@ class TestVersionFieldPresence:
         assert hasattr(Project, 'label_config_version')
         assert hasattr(Project, 'label_config_history')
         assert hasattr(Project, 'label_config')
-
-    def test_generation_code_uses_version_fields(self):
-        """Test worker code references version fields"""
-        tasks_source = _generation_pipeline_source()
-
-        # Verify generation creation includes version fields
-        assert "label_config_version" in tasks_source
-        assert "label_config_snapshot" in tasks_source
-
-        # Verify these are set from project (not hardcoded)
-        assert "project.label_config_version" in tasks_source
-        assert "project.label_config" in tasks_source

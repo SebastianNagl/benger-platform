@@ -42,7 +42,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import cast, delete, func, insert, or_, select, text
+from sqlalchemy import cast, delete, distinct, func, insert, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -117,9 +117,11 @@ logger = logging.getLogger(__name__)
 # --------------------------------------------------------------------------- #
 
 
-def _period_cutoff(period: str) -> Optional[datetime]:
-    """Cutoff datetime for the period filter; None means no time filter."""
-    now = datetime.now(timezone.utc)
+def _period_cutoff(period: str, now: Optional[datetime] = None) -> Optional[datetime]:
+    """Cutoff datetime for the period filter; None means no time filter.
+    ``now`` (default: the current time) is the moment the period ends."""
+    if now is None:
+        now = datetime.now(timezone.utc)
     if period == "monthly":
         return now - timedelta(days=30)
     if period == "weekly":
@@ -313,9 +315,11 @@ def _metric_keys_filled(db: Session) -> bool:
 def recompute_project_summaries(db: Session) -> int:
     """Refresh every (project, period) row in `project_summaries`.
 
-    Returns the number of rows UPSERTed. Commits after each project, so a run
-    cut short (soft time limit, worker restart) keeps what it finished and
-    readers never wait on one long transaction.
+    Returns the number of rows UPSERTed. Every count is one grouped query
+    over all listable projects (`_compute_project_summaries`), so the
+    refresh runs a fixed handful of statements and one commit whatever the
+    number of projects; it used to run nine statements per (project,
+    period) and a commit per project.
 
     Skipped (0, the previous rows stay) while migration 138 is still filling
     `task_evaluation_metric_keys`: rows not mirrored yet would count as
@@ -329,15 +333,10 @@ def recompute_project_summaries(db: Session) -> int:
         return 0
     # Creation-wizard drafts are never listed or counted, so they get no row.
     project_ids = [row[0] for row in db.execute(select(Project.id).where(project_listable())).all()]
-    now = datetime.now(timezone.utc)
-    upserts = 0
-    for pid in project_ids:
-        for period in PERIODS:
-            row = _compute_project_summary(db, pid, period, _period_cutoff(period), now)
-            _upsert_project_summary(db, row)
-            upserts += 1
-        db.commit()
-    return upserts
+    rows = _compute_project_summaries(db, project_ids, datetime.now(timezone.utc))
+    _upsert_project_summaries(db, rows)
+    db.commit()
+    return len(rows)
 
 
 def refresh_project_summary(db: Session, project_id: str) -> None:
@@ -347,107 +346,129 @@ def refresh_project_summary(db: Session, project_id: str) -> None:
     deletion): without this, stats read from the summary (evaluation_count)
     stay stale until the hourly `recompute_aggregates` beat runs.
     """
-    now = datetime.now(timezone.utc)
-    for period in PERIODS:
-        row = _compute_project_summary(db, project_id, period, _period_cutoff(period), now)
-        _upsert_project_summary(db, row)
+    rows = _compute_project_summaries(db, [project_id], datetime.now(timezone.utc))
+    _upsert_project_summaries(db, rows)
     db.commit()
 
 
-def _compute_project_summary(
-    db: Session,
-    project_id: str,
-    period: str,
-    cutoff: Optional[datetime],
-    computed_at: datetime,
-) -> Dict[str, Any]:
-    total_tasks = db.execute(
-        select(func.count(Task.id)).where(Task.project_id == project_id)
-    ).scalar() or 0
+def _period_counts(column, cutoffs: Dict[str, Optional[datetime]], where=None) -> List[Any]:
+    """``count(column)`` for each period, in `PERIODS` order: the period's
+    rows are those whose `created_at`-like ``column`` is at or after its
+    cutoff (all rows for a period without one), narrowed by ``where``."""
+    counts = []
+    for period in PERIODS:
+        cond = [] if cutoffs[period] is None else [column >= cutoffs[period]]
+        if where is not None:
+            cond.append(where)
+        counts.append(func.count().filter(*cond) if cond else func.count())
+    return counts
 
-    labeled_tasks = db.execute(
-        select(func.count(Task.id)).where(
-            Task.project_id == project_id, Task.is_labeled == True  # noqa: E712
-        )
-    ).scalar() or 0
 
-    ann_stmt = select(func.count(Annotation.id)).where(
-        Annotation.project_id == project_id,
-        Annotation.was_cancelled == False,  # noqa: E712
-        func.jsonb_array_length(cast(Annotation.result, JSONB)) > 0,
-    )
-    if cutoff is not None:
-        ann_stmt = ann_stmt.where(Annotation.created_at >= cutoff)
-    annotations_count = db.execute(ann_stmt).scalar() or 0
+def _compute_project_summaries(
+    db: Session, project_ids: List[str], computed_at: datetime
+) -> List[Dict[str, Any]]:
+    """The `project_summaries` rows of `project_ids`, one per (project,
+    period), with the periods ending at ``computed_at``.
 
-    gen_stmt = (
-        select(func.count(Generation.id))
-        .join(Task, Generation.task_id == Task.id)
-        .where(
-            Task.project_id == project_id,
-            Generation.parse_status == "success",
-        )
-    )
-    if cutoff is not None:
-        gen_stmt = gen_stmt.where(Generation.created_at >= cutoff)
-    generations_count = db.execute(gen_stmt).scalar() or 0
+    Each table is read once, grouped by project, with one filtered count per
+    period, so the statement count does not grow with the projects (the
+    evaluation count runs once per period). A project without rows in a
+    table counts 0 there.
+    """
+    if not project_ids:
+        return []
+    cutoffs = {period: _period_cutoff(period, computed_at) for period in PERIODS}
+    ids = list(project_ids)
 
-    rg_stmt = select(func.count(ResponseGeneration.id)).where(
-        ResponseGeneration.project_id == project_id
-    )
-    if cutoff is not None:
-        rg_stmt = rg_stmt.where(ResponseGeneration.created_at >= cutoff)
-    response_generations_count = db.execute(rg_stmt).scalar() or 0
-
-    # Status='completed' subset — feeds the projects-list progress bar in
-    # `apply_generation_stats`. Kept separate from the total so callers that
-    # care about activity (any state) still have an accurate denominator.
-    rg_completed_stmt = select(func.count(ResponseGeneration.id)).where(
-        ResponseGeneration.project_id == project_id,
-        ResponseGeneration.status == "completed",
-    )
-    if cutoff is not None:
-        rg_completed_stmt = rg_completed_stmt.where(
-            ResponseGeneration.created_at >= cutoff
-        )
-    completed_response_generations_count = (
-        db.execute(rg_completed_stmt).scalar() or 0
-    )
-
-    evaluation_pairs_count = _count_eval_pairs(db, project_id, cutoff)
-
-    # available_models is config-ish — not subject to a period filter.
-    available_models = sorted(
-        {
-            row[0]
-            for row in db.execute(
-                select(Generation.model_id)
-                .join(Task, Generation.task_id == Task.id)
-                .where(
-                    Task.project_id == project_id,
-                    Generation.parse_status == "success",
-                )
-                .distinct()
-            ).all()
-            if row[0]
-        }
-    )
-
-    return {
-        "project_id": project_id,
-        "period": period,
-        "total_tasks": int(total_tasks),
-        "labeled_tasks": int(labeled_tasks),
-        "annotations_count": int(annotations_count),
-        "generations_count": int(generations_count),
-        "response_generations_count": int(response_generations_count),
-        "completed_response_generations_count": int(
-            completed_response_generations_count
-        ),
-        "evaluation_pairs_count": int(evaluation_pairs_count),
-        "available_models": available_models,
-        "computed_at": computed_at,
+    tasks = {
+        pid: (total, labeled)
+        for pid, total, labeled in db.execute(
+            select(
+                Task.project_id,
+                func.count(),
+                func.count().filter(Task.is_labeled == True),  # noqa: E712
+            )
+            .where(Task.project_id.in_(ids))
+            .group_by(Task.project_id)
+        ).all()
     }
+
+    annotations = {
+        row[0]: row[1:]
+        for row in db.execute(
+            select(Annotation.project_id, *_period_counts(Annotation.created_at, cutoffs))
+            .where(
+                Annotation.project_id.in_(ids),
+                Annotation.was_cancelled == False,  # noqa: E712
+                func.jsonb_array_length(cast(Annotation.result, JSONB)) > 0,
+            )
+            .group_by(Annotation.project_id)
+        ).all()
+    }
+
+    # available_models is config-ish: not subject to a period filter.
+    generations = {
+        row[0]: (row[1:-1], sorted({m for m in (row[-1] or []) if m}))
+        for row in db.execute(
+            select(
+                Task.project_id,
+                *_period_counts(Generation.created_at, cutoffs),
+                func.array_agg(distinct(Generation.model_id)),
+            )
+            .select_from(Generation)
+            .join(Task, Generation.task_id == Task.id)
+            .where(Task.project_id.in_(ids), Generation.parse_status == "success")
+            .group_by(Task.project_id)
+        ).all()
+    }
+
+    # The status='completed' subset feeds the projects-list progress bar in
+    # `apply_generation_stats`; the total keeps an accurate denominator for
+    # callers that care about activity in any state.
+    n = len(PERIODS)
+    response_generations = {
+        row[0]: (row[1:1 + n], row[1 + n:])
+        for row in db.execute(
+            select(
+                ResponseGeneration.project_id,
+                *_period_counts(ResponseGeneration.created_at, cutoffs),
+                *_period_counts(
+                    ResponseGeneration.created_at,
+                    cutoffs,
+                    where=ResponseGeneration.status == "completed",
+                ),
+            )
+            .where(ResponseGeneration.project_id.in_(ids))
+            .group_by(ResponseGeneration.project_id)
+        ).all()
+    }
+
+    evaluation_pairs = {
+        period: count_eval_pairs_by_project(db, ids, cutoffs[period]) for period in PERIODS
+    }
+
+    zeros = (0,) * n
+    rows = []
+    for pid in ids:
+        total_tasks, labeled_tasks = tasks.get(pid, (0, 0))
+        ann_counts = annotations.get(pid, zeros)
+        gen_counts, available_models = generations.get(pid, (zeros, []))
+        rg_counts, rg_completed_counts = response_generations.get(pid, (zeros, zeros))
+        for i, period in enumerate(PERIODS):
+            rows.append({
+                "project_id": pid,
+                "period": period,
+                "total_tasks": int(total_tasks),
+                "labeled_tasks": int(labeled_tasks),
+                "annotations_count": int(ann_counts[i]),
+                "generations_count": int(gen_counts[i]),
+                "response_generations_count": int(rg_counts[i]),
+                "completed_response_generations_count": int(rg_completed_counts[i]),
+                "evaluation_pairs_count": int(evaluation_pairs[period].get(pid, 0)),
+                "available_models": available_models,
+                "computed_at": computed_at,
+            })
+    return rows
 
 
 # The scored cells of completed runs: DISTINCT (project, subject, evaluation
@@ -530,25 +551,23 @@ async def count_eval_pairs_by_project_async(
     return _sum_eval_cells(project_ids, (await db.execute(stmt, params)).all())
 
 
-def _count_eval_pairs(db: Session, project_id: str, cutoff: Optional[datetime]) -> int:
-    """Evaluation count of one project for one period (see
-    `count_eval_pairs_by_project`)."""
-    return count_eval_pairs_by_project(db, [project_id], cutoff)[project_id]
+# Rows per UPSERT statement (12 bound values each).
+_SUMMARY_UPSERT_CHUNK = 500
 
 
-def _upsert_project_summary(db: Session, row: Dict[str, Any]) -> None:
-    values = dict(row)
-    values["id"] = str(uuid.uuid4())
-    set_ = {k: values[k] for k in row.keys() if k not in ("project_id", "period")}
-    stmt = (
-        pg_insert(ProjectSummary.__table__)
-        .values(**values)
-        .on_conflict_do_update(
-            constraint="uq_ps_scope",
-            set_=set_,
-        )
-    )
-    db.execute(stmt)
+def _upsert_project_summaries(db: Session, rows: List[Dict[str, Any]]) -> None:
+    """UPSERT ``rows`` into `project_summaries` on (project_id, period), a
+    chunk of rows per statement."""
+    table = ProjectSummary.__table__
+    for i in range(0, len(rows), _SUMMARY_UPSERT_CHUNK):
+        chunk = [{**row, "id": str(uuid.uuid4())} for row in rows[i:i + _SUMMARY_UPSERT_CHUNK]]
+        stmt = pg_insert(table).values(chunk)
+        set_ = {
+            key: stmt.excluded[key]
+            for key in chunk[0]
+            if key not in ("id", "project_id", "period")
+        }
+        db.execute(stmt.on_conflict_do_update(constraint="uq_ps_scope", set_=set_))
 
 
 # --------------------------------------------------------------------------- #

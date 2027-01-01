@@ -90,7 +90,7 @@ class ProjectReport(Base):
     __tablename__ = "project_reports"
 
     # Core fields
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String,
         ForeignKey("projects.id", ondelete="CASCADE"),

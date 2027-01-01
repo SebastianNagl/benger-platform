@@ -1,37 +1,70 @@
 {{- /*
-Nightly logical PostgreSQL backup (pg_dump, plain SQL, gzip).
+Nightly backup of the release's durable data: the PostgreSQL database
+(pg_dump, plain SQL, gzip) and the object store (every MinIO object outside
+the expiring prefixes, as a gzip tar).
 
-Steps, all in one Job pod:
-  1. `dump` (postgres image): pg_dump | gzip, checked while it streams (gzip
-     stream decodes, at least 5 CREATE TABLE statements), optionally encrypted
-     with age, written to the node hostPath (daily/, weekly/ on Sundays,
-     monthly/ on the 1st), then the local retention policy is applied.
-  2. `offsite` (mc image, only when backup.offsite.enabled): uploads the files
-     step 1 wrote to an off-node S3 bucket. It runs as the main container with
-     `dump` as its init container, so it only starts after a good dump.
+Steps, in order, one Job pod (each step starts only after the previous one
+succeeded; all run backup.image, which carries pg_dump, age and mc):
+  1. `dump`: pg_dump | gzip, checked while it streams (gzip stream decodes, at
+     least 5 CREATE TABLE statements), optionally encrypted with age, written
+     to the node hostPath (daily/, a copy in weekly/ on Sundays and monthly/
+     on the 1st), then the local retention policy is applied.
+  2. `objects` (backup.objectStorage.enabled and minio.enabled): copies the
+     bucket minio.bucket, without backup.objectStorage.excludePrefixes
+     (exports/, imports/, temp/: they expire on their own), to a scratch
+     emptyDir, packs it into one tar.gz, checks the archive while it streams
+     (every copied file is in it), optionally encrypts it, and stores it in
+     daily/ next to the dump under the same date. Object archives are never
+     copied to weekly/ or monthly/; only the newest
+     backup.objectStorage.retention.daily of them are kept. Excluding the
+     expiring prefixes instead of listing the kept ones means a new durable
+     prefix (analysis/, bug_reports/ came after uploads/, submissions/,
+     static/) is backed up without a chart change.
+     The scratch copy is needed because mc cannot stream a tree of objects
+     into tar, and the image's tar packs files from a directory only.
+  3. `offsite` (backup.offsite.enabled): uploads the files steps 1 and 2 wrote
+     to an off-node S3 bucket and checks each remote size.
+  4. `report`: records the green run in the node-exporter textfile directory
+     (backup.metrics.textfileDir, file benger_backup_<namespace>.prom):
+       benger_backup_last_success_timestamp_seconds  end of the last run in
+                                                     which every step passed
+       benger_backup_last_size_bytes{kind=database|objects}
+       benger_backup_encrypted, benger_backup_offsite  0/1, what that run did
+     A failed step stops the pod before this one, so the timestamp only ages:
+     alert on time() minus it (BengerBackupStale in the monitoring rules).
+     Every series carries release_namespace (`namespace` itself would be
+     rewritten to exported_namespace by the node-exporter scrape).
 
-Encryption (backup.encryption.enabled): the dump is encrypted to the age
+Encryption (backup.encryption.enabled): every archive is encrypted to the age
 public key(s) in Secret benger-backup-encryption, key `recipient` (one
 recipient per line, `#` comments allowed, so a second escrow key can be
 added). Only the public key is on the node; the private key stays offline
-with the operators. Encrypted files end in `.sql.gz.age`. When encryption is
-enabled and the Secret or key is missing the job fails with an explicit
-error. `age` is installed at runtime with `apk add --no-cache age` from the
-Alpine mirror (the postgres:18-alpine image does not ship it), so the job
-needs outbound HTTPS to dl-cdn.alpinelinux.org; if the mirror is down the
-job fails loudly rather than writing a plaintext dump. To avoid the runtime
-install, point backup.image at an image that already has age on PATH; the
-script skips the install when `age` is found.
+with the operators. Encrypted files end in `.age`. When encryption is enabled
+and the Secret or key is missing the job fails with an explicit error and
+writes nothing. Nothing is installed at run time: an image without age or mc
+fails the step that needs it.
 
-Offsite upload refuses to render without encryption: a plaintext dump never
-leaves the node.
+Offsite upload refuses to render without encryption: a plaintext archive
+never leaves the node.
+
+Scaling limit: every night is a full archive of the bucket, not an
+increment. At the peak of a run the node disk holds the scratch copy (the
+bucket's size), the new archive and the kept older object archives (about the
+bucket's size each, since uploads are mostly compressed already), all on the
+disk MinIO and PostgreSQL use. Dump, copy, gzip (under the CPU limit),
+encryption and the offsite upload share one deadline
+(backup.timeoutSeconds, 3600 s by default). This holds for a bucket of a few
+GiB (roughly up to 5 GiB at the default limits); beyond that, raise the
+limits and the deadline or move objects to an incremental mirror.
 
 RESTORE (on an operator machine that holds the age private key):
-  1. Fetch the file, from the node hostPath
-       scp root@<node>:/opt/benger-backups/daily/benger_db_backup_<date>.sql.gz.age .
+  1. Fetch the files of one date, from the node hostPath
+       scp root@<node>:/opt/benger-backups/daily/benger_*_backup_<date>.*.age .
      or from the offsite bucket
        mc cp offsite/<bucket>/<prefix>/daily/benger_db_backup_<date>.sql.gz.age .
-  2. Decrypt and decompress (stdout only, so plaintext never lands on disk)
+       mc cp offsite/<bucket>/<prefix>/daily/benger_objects_backup_<date>.tar.gz.age .
+  2. Database. Decrypt and decompress on stdout only, so plaintext never lands
+     on disk:
        age -d -i ~/benger-backup-key.txt benger_db_backup_<date>.sql.gz.age | gunzip > /dev/null
      (dry run that proves the key and archive are good), then restore into an
      EMPTY database. The dump is plain SQL made with --no-owner --no-acl, so
@@ -43,22 +76,132 @@ RESTORE (on an operator machine that holds the age private key):
        age -d -i key.txt <file>.sql.gz.age | gunzip \
          | kubectl -n <ns> exec -i <release>-postgresql-0 -- \
              env PGPASSWORD=<pw> psql -U postgres -d benger_restore -v ON_ERROR_STOP=1
-  3. Check row counts against expectations, then switch over: scale api,
+     Check row counts against expectations, then switch over: scale api,
      workers, pools and beat to 0, rename the databases
      (ALTER DATABASE benger RENAME TO benger_old; ALTER DATABASE benger_restore
      RENAME TO benger;), scale back up. The api's startup migration runner
      brings an older dump to the current alembic head.
-  Unencrypted files (`.sql.gz`, encryption disabled) skip the age step:
+  3. Objects. The archive holds the bucket's keys as paths:
+       mkdir restore && age -d -i ~/benger-backup-key.txt \
+         benger_objects_backup_<date>.tar.gz.age | tar -xz -C restore
+       kubectl -n <ns> port-forward svc/<release>-minio 9000:9000 &
+       mc alias set target http://localhost:9000 <access-key> <secret-key>
+       mc mirror restore/ target/<bucket>/
+     mc mirror only adds and overwrites; objects newer than the archive stay.
+  Unencrypted files (encryption disabled) skip the age step:
        gunzip -c <file>.sql.gz | psql ... -v ON_ERROR_STOP=1
+       tar -xzf <file>.tar.gz -C restore
 */ -}}
+{{- /*
+Shell shared by the steps: strict mode, paths, encryption setup, and the
+weekly/monthly promotion and retention of one archive kind.
+*/ -}}
+{{- define "benger.backup.shellLib" -}}
+set -eu
+set -o pipefail
+# Nothing this job writes is readable by other node users.
+umask 077
+log() { echo "[$(date)] $*"; }
+
+DAILY_DIR="${BACKUP_DIR}/daily"
+WEEKLY_DIR="${BACKUP_DIR}/weekly"
+MONTHLY_DIR="${BACKUP_DIR}/monthly"
+
+# Sets ENC_SUFFIX (".age" or "") and the recipients file `encrypt` reads.
+setup_encryption() {
+  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
+    if [ -z "${AGE_RECIPIENTS:-}" ]; then
+      log "ERROR: backup.encryption.enabled=true but Secret benger-backup-encryption (key 'recipient') is missing or empty. No backup written."
+      exit 1
+    fi
+    if ! command -v age >/dev/null 2>&1; then
+      log "ERROR: backup.encryption.enabled=true but age is not in backup.image. Use the backup image (infra/backup-image). No backup written."
+      exit 1
+    fi
+    printf '%s\n' "${AGE_RECIPIENTS}" > /tmp/age-recipients
+    ENC_SUFFIX=".age"
+    log "Encryption on ($(age --version))"
+  else
+    ENC_SUFFIX=""
+    log "WARNING: encryption off, the backup is stored in plaintext"
+  fi
+}
+
+encrypt() {
+  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
+    age -R /tmp/age-recipients
+  else
+    cat
+  fi
+}
+
+# Checks a finished archive without the private key: an encrypted file must
+# start with the age header, a plaintext one must decode as gzip.
+check_written() {
+  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
+    if [ "$(head -c 21 "$1")" != "age-encryption.org/v1" ]; then
+      log "ERROR: $1 is not an age file!"
+      exit 1
+    fi
+  elif ! gunzip -t "$1"; then
+    log "ERROR: $1 failed the gzip integrity check!"
+    exit 1
+  fi
+}
+
+# record <file> <kind>: hands the archive to the later steps (offsite list,
+# sizes).
+record() {
+  echo "$2 $(wc -c < "$1" | tr -d ' ')" >> /handoff/sizes
+  echo "$1" >> /handoff/files
+}
+
+# finish <file> <name> <ext> <kind>: records the archive, copies it to
+# weekly/ on Sundays and monthly/ on the 1st, and applies the retention
+# policy to archives of <name>.
+finish() {
+  file="$1"; name="$2"; ext="$3"; kind="$4"
+  record "${file}" "${kind}"
+  if [ "${DAY_OF_WEEK}" = "7" ]; then
+    cp "${file}" "${WEEKLY_DIR}/${name}_weekly_${DATE}.${ext}"
+    echo "${WEEKLY_DIR}/${name}_weekly_${DATE}.${ext}" >> /handoff/files
+    log "Weekly copy: ${WEEKLY_DIR}/${name}_weekly_${DATE}.${ext}"
+  fi
+  if [ "${DAY_OF_MONTH}" = "01" ]; then
+    cp "${file}" "${MONTHLY_DIR}/${name}_monthly_${DATE}.${ext}"
+    echo "${MONTHLY_DIR}/${name}_monthly_${DATE}.${ext}" >> /handoff/files
+    log "Monthly copy: ${MONTHLY_DIR}/${name}_monthly_${DATE}.${ext}"
+  fi
+  # Plaintext and encrypted archives alike; stale .partial files from a
+  # killed run go after a day.
+  log "Applying retention policy to ${name}..."
+  find "${DAILY_DIR}" -name "${name}_*" -mtime +${RETENTION_DAILY} -delete 2>/dev/null || true
+  find "${WEEKLY_DIR}" -name "${name}_weekly_*" -mtime +$((RETENTION_WEEKLY * 7)) -delete 2>/dev/null || true
+  find "${MONTHLY_DIR}" -name "${name}_monthly_*" -mtime +$((RETENTION_MONTHLY * 30)) -delete 2>/dev/null || true
+  find "${BACKUP_DIR}" -name "*.partial" -mtime +1 -delete 2>/dev/null || true
+  log "${name}: daily=$(find "${DAILY_DIR}" -name "${name}_*" | wc -l | tr -d ' '), weekly=$(find "${WEEKLY_DIR}" -name "${name}_*" | wc -l | tr -d ' '), monthly=$(find "${MONTHLY_DIR}" -name "${name}_*" | wc -l | tr -d ' ')"
+}
+{{- end -}}
 {{- if .Values.backup.enabled }}
 {{- $enc := .Values.backup.encryption | default dict }}
 {{- $off := .Values.backup.offsite | default dict }}
+{{- $obj := .Values.backup.objectStorage | default dict }}
+{{- $metrics := .Values.backup.metrics | default dict }}
 {{- if and $off.enabled (not $enc.enabled) }}
-{{- fail "backup.offsite.enabled requires backup.encryption.enabled: a plaintext database dump must never leave the node" }}
+{{- fail "backup.offsite.enabled requires backup.encryption.enabled: a plaintext backup must never leave the node" }}
 {{- end }}
-{{- $mc := .Values.minio.mcImage | default dict }}
-{{- $offsiteImage := $off.image | default (printf "%s@%s" $mc.repository $mc.digest) }}
+{{- $image := required "backup.image is required (the image of infra/backup-image: pg_dump, age and mc)" .Values.backup.image }}
+{{- $offsiteImage := $off.image | default $image }}
+{{- $objects := and $obj.enabled .Values.minio.enabled }}
+{{- $excludes := $obj.excludePrefixes | default list }}
+{{- range $excludes }}
+{{- if not (regexMatch "^[A-Za-z0-9_.-]+/$" .) }}
+{{- fail (printf "backup.objectStorage.excludePrefixes entries must be one top-level prefix ending in /, got %q" .) }}
+{{- end }}
+{{- end }}
+{{- $textfileDir := $metrics.textfileDir | default "" }}
+{{- $encrypt := ternary "true" "false" (eq (toString $enc.enabled) "true") }}
+{{- $common := dict "root" $ "component" .Values.backup.securityContext }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -76,7 +219,7 @@ spec:
   failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit | default 3 }}
   jobTemplate:
     spec:
-      activeDeadlineSeconds: {{ .Values.backup.timeoutSeconds | default 1800 }}
+      activeDeadlineSeconds: {{ .Values.backup.timeoutSeconds | default 3600 }}
       backoffLimit: {{ .Values.backup.backoffLimit | default 1 }}
       template:
         metadata:
@@ -86,23 +229,19 @@ spec:
             app.kubernetes.io/component: backup
         spec:
           restartPolicy: Never
+          {{- include "benger.imagePullSecrets" . | nindent 10 }}
           {{- with (.Values.priorityClass).name }}
           priorityClassName: {{ . | quote }}
           {{- end }}
           # Runs as root by default (backup.securityContext in values.yaml):
-          # the hostPath is root-owned and `apk add` writes to the image's
-          # root-owned paths. Capabilities are still dropped, which root does
-          # not need for files it owns.
-          {{- include "benger.podSecurityContext" (dict "root" $ "component" .Values.backup.securityContext) | nindent 10 }}
-          {{- if $off.enabled }}
+          # the hostPaths are root-owned. Capabilities are still dropped,
+          # which root does not need for files it owns.
+          {{- include "benger.podSecurityContext" $common | nindent 10 }}
           initContainers:
-          {{- else }}
-          containers:
-          {{- end }}
             - name: dump
-              image: {{ .Values.backup.image | default "postgres:18-alpine" | quote }}
+              image: {{ $image | quote }}
               imagePullPolicy: IfNotPresent
-              {{- include "benger.containerSecurityContext" (dict "root" $ "component" .Values.backup.securityContext) | nindent 14 }}
+              {{- include "benger.containerSecurityContext" $common | nindent 14 }}
               env:
                 - name: PGHOST
                   valueFrom:
@@ -129,177 +268,201 @@ spec:
                     secretKeyRef:
                       name: benger-postgres-credentials
                       key: password
-                - name: BACKUP_DIR
-                  value: /backups
-                - name: RETENTION_DAILY
-                  value: {{ .Values.backup.retention.daily | default 7 | quote }}
-                - name: RETENTION_WEEKLY
-                  value: {{ .Values.backup.retention.weekly | default 4 | quote }}
-                - name: RETENTION_MONTHLY
-                  value: {{ .Values.backup.retention.monthly | default 6 | quote }}
-                - name: BACKUP_ENCRYPT
-                  value: {{ ternary "true" "false" (eq (toString $enc.enabled) "true") | quote }}
-                {{- if $enc.enabled }}
-                # optional so a missing Secret reaches the script, which fails
-                # with a clear message instead of the pod hanging in
-                # CreateContainerConfigError until the deadline.
-                - name: AGE_RECIPIENTS
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $enc.secretName | default "benger-backup-encryption" }}
-                      key: {{ $enc.secretKey | default "recipient" }}
-                      optional: true
-                {{- end }}
+                {{- include "benger.backup.archiveEnv" (dict "root" $ "enc" $enc "encrypt" $encrypt) | nindent 16 }}
               command:
                 - /bin/sh
                 - -c
                 - |
-                  set -eu
-                  set -o pipefail
-                  # Nothing this job writes is readable by other node users.
-                  umask 077
+                  {{- include "benger.backup.shellLib" . | nindent 18 }}
 
+                  # One date for every archive of this run, so the database
+                  # and object archives of a night pair up by name.
                   DATE=$(date +%Y-%m-%d_%H-%M-%S)
                   DAY_OF_WEEK=$(date +%u)
                   DAY_OF_MONTH=$(date +%d)
-
-                  DAILY_DIR="${BACKUP_DIR}/daily"
-                  WEEKLY_DIR="${BACKUP_DIR}/weekly"
-                  MONTHLY_DIR="${BACKUP_DIR}/monthly"
-                  HANDOFF_DIR=/handoff
+                  printf 'DATE=%s\nDAY_OF_WEEK=%s\nDAY_OF_MONTH=%s\n' "${DATE}" "${DAY_OF_WEEK}" "${DAY_OF_MONTH}" > /handoff/stamp
+                  : > /handoff/files
+                  : > /handoff/sizes
 
                   mkdir -p "${DAILY_DIR}" "${WEEKLY_DIR}" "${MONTHLY_DIR}"
-                  chmod 700 "${DAILY_DIR}" "${WEEKLY_DIR}" "${MONTHLY_DIR}"
+                  chmod 700 "${BACKUP_DIR}" "${DAILY_DIR}" "${WEEKLY_DIR}" "${MONTHLY_DIR}"
 
-                  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
-                    if [ -z "${AGE_RECIPIENTS:-}" ]; then
-                      echo "[$(date)] ERROR: backup.encryption.enabled=true but Secret benger-backup-encryption (key 'recipient') is missing or empty. No backup written."
-                      exit 1
-                    fi
-                    if ! command -v age >/dev/null 2>&1; then
-                      echo "[$(date)] Installing age (apk add --no-cache age)..."
-                      if ! apk add --no-cache age >/tmp/apk.log 2>&1; then
-                        cat /tmp/apk.log
-                        echo "[$(date)] ERROR: could not install age. No backup written."
-                        exit 1
-                      fi
-                    fi
-                    printf '%s\n' "${AGE_RECIPIENTS}" > /tmp/age-recipients
-                    EXT="sql.gz.age"
-                    echo "[$(date)] Encryption on ($(age --version))"
-                  else
-                    EXT="sql.gz"
-                    echo "[$(date)] WARNING: encryption off, the dump is stored in plaintext"
-                  fi
-
+                  setup_encryption
+                  EXT="sql.gz${ENC_SUFFIX}"
                   BACKUP_FILE="${DAILY_DIR}/benger_db_backup_${DATE}.${EXT}"
                   PARTIAL="${BACKUP_FILE}.partial"
                   FIFO=/tmp/dump-check.fifo
                   trap 'rm -f "${PARTIAL}" "${FIFO}"' EXIT
 
-                  echo "[$(date)] Starting PostgreSQL backup..."
-                  echo "[$(date)] Target: ${PGHOST}:${PGPORT}/${PGDATABASE}"
+                  log "Starting PostgreSQL backup of ${PGHOST}:${PGPORT}/${PGDATABASE}..."
 
                   # Check the gzip stream while it is written (the encrypted
                   # file cannot be read back without the private key): a reader
                   # on a FIFO decompresses the same bytes and counts tables.
                   mkfifo "${FIFO}"
                   ( gunzip -c < "${FIFO}"; echo $? > /tmp/gunzip.rc ) | grep -c '^CREATE TABLE ' > /tmp/table.count &
-
-                  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
-                    pg_dump --no-owner --no-acl | gzip | tee "${FIFO}" | age -R /tmp/age-recipients > "${PARTIAL}"
-                  else
-                    pg_dump --no-owner --no-acl | gzip | tee "${FIFO}" > "${PARTIAL}"
-                  fi
+                  pg_dump --no-owner --no-acl | gzip | tee "${FIFO}" | encrypt > "${PARTIAL}"
                   wait || true
 
                   if [ "$(cat /tmp/gunzip.rc 2>/dev/null)" != "0" ]; then
-                    echo "[$(date)] ERROR: Backup failed gzip integrity check!"
+                    log "ERROR: Backup failed gzip integrity check!"
                     exit 1
                   fi
-                  echo "[$(date)] Gzip integrity check passed"
-
-                  if [ "${BACKUP_ENCRYPT}" = "true" ]; then
-                    if [ "$(head -c 21 "${PARTIAL}")" != "age-encryption.org/v1" ]; then
-                      echo "[$(date)] ERROR: output is not an age file!"
-                      exit 1
-                    fi
-                  elif ! gunzip -t "${PARTIAL}"; then
-                    echo "[$(date)] ERROR: written file failed gzip integrity check!"
-                    exit 1
-                  fi
+                  log "Gzip integrity check passed"
+                  check_written "${PARTIAL}"
 
                   LIVE_TABLE_COUNT=$(psql -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" | tr -d ' \n')
                   DUMP_TABLE_COUNT=$(cat /tmp/table.count 2>/dev/null || echo 0)
-
-                  echo "[$(date)] Live database tables: ${LIVE_TABLE_COUNT}"
-                  echo "[$(date)] Tables in dump: ${DUMP_TABLE_COUNT}"
-
+                  log "Live database tables: ${LIVE_TABLE_COUNT}, tables in dump: ${DUMP_TABLE_COUNT}"
                   if [ "${DUMP_TABLE_COUNT:-0}" -lt 5 ]; then
-                    echo "[$(date)] ERROR: Dump contains fewer than 5 tables - backup may be incomplete!"
+                    log "ERROR: Dump contains fewer than 5 tables - backup may be incomplete!"
                     exit 1
                   fi
 
                   mv "${PARTIAL}" "${BACKUP_FILE}"
-                  BACKUP_SIZE=$(du -h "${BACKUP_FILE}" | cut -f1)
-                  echo "[$(date)] Backup created: ${BACKUP_FILE} (${BACKUP_SIZE})"
-                  CREATED="${BACKUP_FILE}"
-
-                  # Weekly: copy Sunday's backup
-                  if [ "${DAY_OF_WEEK}" = "7" ]; then
-                    WEEKLY_FILE="${WEEKLY_DIR}/benger_db_backup_weekly_${DATE}.${EXT}"
-                    cp "${BACKUP_FILE}" "${WEEKLY_FILE}"
-                    CREATED="${CREATED} ${WEEKLY_FILE}"
-                    echo "[$(date)] Weekly backup promoted: ${WEEKLY_FILE}"
-                  fi
-
-                  # Monthly: copy 1st-of-month backup
-                  if [ "${DAY_OF_MONTH}" = "01" ]; then
-                    MONTHLY_FILE="${MONTHLY_DIR}/benger_db_backup_monthly_${DATE}.${EXT}"
-                    cp "${BACKUP_FILE}" "${MONTHLY_FILE}"
-                    CREATED="${CREATED} ${MONTHLY_FILE}"
-                    echo "[$(date)] Monthly backup promoted: ${MONTHLY_FILE}"
-                  fi
-
-                  # Hand the new files to the offsite container (if any).
-                  if [ -d "${HANDOFF_DIR}" ]; then
-                    for f in ${CREATED}; do echo "$f"; done > "${HANDOFF_DIR}/files"
-                  fi
-
-                  # Retention cleanup (plaintext .sql.gz and encrypted .sql.gz.age
-                  # alike; stale .partial files from a killed run go after a day).
-                  echo "[$(date)] Applying retention policy..."
-                  find "${DAILY_DIR}" -name "benger_db_backup_*.sql.gz*" -mtime +${RETENTION_DAILY} -delete 2>/dev/null || true
-                  find "${WEEKLY_DIR}" -name "benger_db_backup_weekly_*.sql.gz*" -mtime +$((RETENTION_WEEKLY * 7)) -delete 2>/dev/null || true
-                  find "${MONTHLY_DIR}" -name "benger_db_backup_monthly_*.sql.gz*" -mtime +$((RETENTION_MONTHLY * 30)) -delete 2>/dev/null || true
-                  find "${BACKUP_DIR}" -name "*.partial" -mtime +1 -delete 2>/dev/null || true
-
-                  DAILY_COUNT=$(find "${DAILY_DIR}" -name "*.sql.gz*" | wc -l | tr -d ' ')
-                  WEEKLY_COUNT=$(find "${WEEKLY_DIR}" -name "*.sql.gz*" | wc -l | tr -d ' ')
-                  MONTHLY_COUNT=$(find "${MONTHLY_DIR}" -name "*.sql.gz*" | wc -l | tr -d ' ')
-                  TOTAL_SIZE=$(du -sh "${BACKUP_DIR}" | cut -f1)
-
-                  echo "[$(date)] Backup complete: daily=${DAILY_COUNT}, weekly=${WEEKLY_COUNT}, monthly=${MONTHLY_COUNT}, total_size=${TOTAL_SIZE}"
+                  log "Backup created: ${BACKUP_FILE} ($(du -h "${BACKUP_FILE}" | cut -f1))"
+                  finish "${BACKUP_FILE}" benger_db_backup "${EXT}" database
               volumeMounts:
                 - name: backup-storage
                   mountPath: /backups
-                {{- if $off.enabled }}
                 - name: handoff
                   mountPath: /handoff
-                {{- end }}
               resources:
-                requests:
-                  memory: {{ (.Values.backup.resources).requests.memory | default "128Mi" | quote }}
-                  cpu: {{ (.Values.backup.resources).requests.cpu | default "100m" | quote }}
-                limits:
-                  memory: {{ (.Values.backup.resources).limits.memory | default "512Mi" | quote }}
-                  cpu: {{ (.Values.backup.resources).limits.cpu | default "500m" | quote }}
-          {{- if $off.enabled }}
-          containers:
+                {{- include "benger.backup.resources" . | nindent 16 }}
+            {{- if $objects }}
+            - name: objects
+              image: {{ $image | quote }}
+              imagePullPolicy: IfNotPresent
+              {{- include "benger.containerSecurityContext" $common | nindent 14 }}
+              env:
+                - name: MC_CONFIG_DIR
+                  value: /tmp/.mc
+                - name: MINIO_ENDPOINT
+                  value: {{ .Values.minio.internalEndpoint | default (printf "http://%s-minio:9000" .Release.Name) | quote }}
+                - name: MINIO_BUCKET
+                  value: {{ .Values.minio.bucket | default "benger-exports" | quote }}
+                - name: MINIO_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.minio.credentialsSecret | default "benger-minio-credentials" }}
+                      key: {{ .Values.minio.accessKeySecretKey | default "access-key" }}
+                - name: MINIO_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.minio.credentialsSecret | default "benger-minio-credentials" }}
+                      key: {{ .Values.minio.secretKeySecretKey | default "secret-key" }}
+                - name: EXCLUDE_PREFIXES
+                  value: {{ join " " $excludes | quote }}
+                - name: RETENTION_OBJECTS
+                  value: {{ ($obj.retention).daily | default 2 | quote }}
+                {{- include "benger.backup.archiveEnv" (dict "root" $ "enc" $enc "encrypt" $encrypt) | nindent 16 }}
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  {{- include "benger.backup.shellLib" . | nindent 18 }}
+                  . /handoff/stamp
+
+                  setup_encryption
+                  if ! command -v mc >/dev/null 2>&1; then
+                    log "ERROR: mc is not in backup.image. Use the backup image (infra/backup-image)."
+                    exit 1
+                  fi
+
+                  STAGE=/staging/objects
+                  EXT="tar.gz${ENC_SUFFIX}"
+                  BACKUP_FILE="${DAILY_DIR}/benger_objects_backup_${DATE}.${EXT}"
+                  PARTIAL="${BACKUP_FILE}.partial"
+                  FIFO=/tmp/objects-check.fifo
+                  trap 'rm -rf "${PARTIAL}" "${FIFO}" "${STAGE}"' EXIT
+
+                  mc alias set source "${MINIO_ENDPOINT}" "${MINIO_ACCESS_KEY}" "${MINIO_SECRET_KEY}" >/dev/null
+
+                  # Keys to expect: everything in the bucket outside the
+                  # excluded prefixes, listed before the copy. An object added
+                  # during the copy may or may not land in the archive; a
+                  # listed object missing from the copy fails the step.
+                  : > /tmp/expected
+                  mc find "source/${MINIO_BUCKET}" > /tmp/listing
+                  while IFS= read -r path; do
+                    key="${path#source/${MINIO_BUCKET}/}"
+                    # A folder marker object has no file of its own.
+                    case "${key}" in */) continue ;; esac
+                    skip=0
+                    for p in ${EXCLUDE_PREFIXES}; do
+                      case "${key}" in "${p}"*) skip=1 ;; esac
+                    done
+                    [ "${skip}" = 1 ] || echo "${key}" >> /tmp/expected
+                  done < /tmp/listing
+                  EXPECTED=$(wc -l < /tmp/expected | tr -d ' ')
+
+                  set --
+                  for p in ${EXCLUDE_PREFIXES}; do set -- "$@" --exclude "${p}*"; done
+                  log "Copying ${MINIO_ENDPOINT}/${MINIO_BUCKET} (${EXPECTED} objects, without: ${EXCLUDE_PREFIXES:-nothing})..."
+                  rm -rf "${STAGE}"
+                  mkdir -p "${STAGE}"
+                  mc mirror --quiet "$@" "source/${MINIO_BUCKET}" "${STAGE}" >/dev/null
+
+                  for p in ${EXCLUDE_PREFIXES}; do
+                    if [ -e "${STAGE}/${p}" ]; then
+                      log "ERROR: excluded prefix ${p} was copied; mc ignored --exclude."
+                      exit 1
+                    fi
+                  done
+                  while IFS= read -r key; do
+                    if [ ! -f "${STAGE}/${key}" ]; then
+                      log "ERROR: object ${key} is missing from the copy."
+                      exit 1
+                    fi
+                  done < /tmp/expected
+                  COPIED=$(find "${STAGE}" -type f | wc -l | tr -d ' ')
+                  log "Copied ${COPIED} objects"
+
+                  # Same streaming check as the dump: a reader on a FIFO
+                  # unpacks the listing of the bytes being written.
+                  mkfifo "${FIFO}"
+                  ( gunzip -c < "${FIFO}" | tar -tf - > /tmp/archive.list; echo $? > /tmp/tar.rc ) &
+                  tar -C "${STAGE}" -cf - . | gzip | tee "${FIFO}" | encrypt > "${PARTIAL}"
+                  wait || true
+
+                  if [ "$(cat /tmp/tar.rc 2>/dev/null)" != "0" ]; then
+                    log "ERROR: the object archive does not unpack!"
+                    exit 1
+                  fi
+                  ARCHIVED=$(grep -vc '/$' /tmp/archive.list || true)
+                  if [ "${ARCHIVED}" != "${COPIED}" ]; then
+                    log "ERROR: the archive holds ${ARCHIVED} files, ${COPIED} were copied!"
+                    exit 1
+                  fi
+                  check_written "${PARTIAL}"
+                  rm -rf "${STAGE}"
+
+                  mv "${PARTIAL}" "${BACKUP_FILE}"
+                  log "Object backup created: ${BACKUP_FILE} (${ARCHIVED} objects, $(du -h "${BACKUP_FILE}" | cut -f1))"
+                  record "${BACKUP_FILE}" objects
+
+                  # Keep the newest RETENTION_OBJECTS archives; the date in
+                  # the name sorts them.
+                  find "${DAILY_DIR}" -maxdepth 1 -name 'benger_objects_backup_*' ! -name '*.partial' \
+                    | sort -r | tail -n +$((RETENTION_OBJECTS + 1)) \
+                    | while IFS= read -r old; do rm -f "${old}"; log "Removed ${old}"; done
+                  find "${BACKUP_DIR}" -name "*.partial" -mtime +1 -delete 2>/dev/null || true
+                  log "benger_objects_backup: daily=$(find "${DAILY_DIR}" -maxdepth 1 -name 'benger_objects_backup_*' ! -name '*.partial' | wc -l | tr -d ' ')"
+              volumeMounts:
+                - name: backup-storage
+                  mountPath: /backups
+                - name: handoff
+                  mountPath: /handoff
+                - name: staging
+                  mountPath: /staging
+              resources:
+                {{- include "benger.backup.resources" . | nindent 16 }}
+            {{- end }}
+            {{- if $off.enabled }}
             - name: offsite
               image: {{ $offsiteImage | quote }}
               imagePullPolicy: IfNotPresent
-              {{- include "benger.containerSecurityContext" (dict "root" $ "component" .Values.backup.securityContext) | nindent 14 }}
+              {{- include "benger.containerSecurityContext" $common | nindent 14 }}
               env:
                 - name: MC_CONFIG_DIR
                   value: /tmp/.mc
@@ -330,7 +493,7 @@ spec:
                     fi
                   done
                   if [ ! -s /handoff/files ]; then
-                    echo "[$(date)] ERROR: the dump step handed over no files."
+                    echo "[$(date)] ERROR: the earlier steps handed over no files."
                     exit 1
                   fi
                   # Default prefix: the namespace, so prod/staging/demo never
@@ -347,8 +510,9 @@ spec:
                     dest="offsite/${S3_BUCKET}/${PREFIX}/${rel}"
                     mc cp --quiet "$f" "$dest" >/dev/null
                     local_size=$(wc -c < "$f" | tr -d ' ')
-                    # The mc image has no grep/sed/awk: pull "size":N out of
-                    # the JSON with shell parameter expansion.
+                    # No grep/sed/awk needed (offsite.image may be a bare mc
+                    # image): pull "size":N out of the JSON with shell
+                    # parameter expansion.
                     stat_json=$(mc stat --json "$dest" 2>/dev/null || true)
                     remote_size=""
                     case "$stat_json" in
@@ -378,15 +542,120 @@ spec:
                 limits:
                   memory: "256Mi"
                   cpu: "500m"
-          {{- end }}
+            {{- end }}
+          containers:
+            - name: report
+              image: {{ $image | quote }}
+              imagePullPolicy: IfNotPresent
+              {{- include "benger.containerSecurityContext" $common | nindent 14 }}
+              env:
+                - name: RELEASE_NAMESPACE
+                  value: {{ .Release.Namespace | quote }}
+                - name: TEXTFILE_DIR
+                  value: {{ ternary "/textfile" "" (ne $textfileDir "") | quote }}
+                - name: BACKUP_ENCRYPT
+                  value: {{ $encrypt | quote }}
+                - name: BACKUP_OFFSITE
+                  value: {{ ternary "1" "0" (eq (toString $off.enabled) "true") | quote }}
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  # Only reached when every earlier step passed.
+                  if [ -z "${TEXTFILE_DIR}" ]; then
+                    echo "[$(date)] Backup complete (backup.metrics.textfileDir is empty: no metric written)"
+                    exit 0
+                  fi
+                  NS="${RELEASE_NAMESPACE}"
+                  OUT="${TEXTFILE_DIR}/benger_backup_${NS}.prom"
+                  # node-exporter reads *.prom only, so the temporary name is
+                  # never scraped half-written; mv makes the swap atomic.
+                  TMP="${OUT}.tmp.$$"
+                  {
+                    echo "# HELP benger_backup_last_success_timestamp_seconds Unix time the last backup run finished with every step green."
+                    echo "# TYPE benger_backup_last_success_timestamp_seconds gauge"
+                    echo "benger_backup_last_success_timestamp_seconds{release_namespace=\"${NS}\"} $(date +%s)"
+                    echo "# HELP benger_backup_last_size_bytes Size of each archive the last green backup run wrote."
+                    echo "# TYPE benger_backup_last_size_bytes gauge"
+                    while read -r kind bytes; do
+                      echo "benger_backup_last_size_bytes{release_namespace=\"${NS}\",kind=\"${kind}\"} ${bytes}"
+                    done < /handoff/sizes
+                    echo "# HELP benger_backup_encrypted 1 when the last green backup run encrypted its archives with age."
+                    echo "# TYPE benger_backup_encrypted gauge"
+                    echo "benger_backup_encrypted{release_namespace=\"${NS}\"} $([ "${BACKUP_ENCRYPT}" = "true" ] && echo 1 || echo 0)"
+                    echo "# HELP benger_backup_offsite 1 when the last green backup run uploaded its archives off the node."
+                    echo "# TYPE benger_backup_offsite gauge"
+                    echo "benger_backup_offsite{release_namespace=\"${NS}\"} ${BACKUP_OFFSITE}"
+                  } > "${TMP}"
+                  # node-exporter does not run as root.
+                  chmod 0644 "${TMP}"
+                  mv "${TMP}" "${OUT}"
+                  echo "[$(date)] Backup complete, recorded in ${OUT}"
+              volumeMounts:
+                - name: handoff
+                  mountPath: /handoff
+                  readOnly: true
+                {{- if $textfileDir }}
+                - name: textfile
+                  mountPath: /textfile
+                {{- end }}
+              resources:
+                requests:
+                  memory: "16Mi"
+                  cpu: "10m"
+                limits:
+                  memory: "64Mi"
+                  cpu: "100m"
           volumes:
             - name: backup-storage
               hostPath:
                 path: {{ .Values.backup.hostPath | default "/opt/benger-backups" }}
                 type: DirectoryOrCreate
-            {{- if $off.enabled }}
             - name: handoff
               emptyDir:
                 sizeLimit: 1Mi
+            {{- if $objects }}
+            # Scratch copy of the bucket, removed as soon as it is archived.
+            - name: staging
+              emptyDir:
+                sizeLimit: {{ $obj.stagingSizeLimit | default ((.Values.minio.persistence).size) | default "20Gi" | quote }}
+            {{- end }}
+            {{- if $textfileDir }}
+            - name: textfile
+              hostPath:
+                path: {{ $textfileDir | quote }}
+                type: DirectoryOrCreate
             {{- end }}
 {{- end }}
+{{- define "benger.backup.archiveEnv" -}}
+- name: BACKUP_DIR
+  value: /backups
+- name: RETENTION_DAILY
+  value: {{ .root.Values.backup.retention.daily | default 7 | quote }}
+- name: RETENTION_WEEKLY
+  value: {{ .root.Values.backup.retention.weekly | default 4 | quote }}
+- name: RETENTION_MONTHLY
+  value: {{ .root.Values.backup.retention.monthly | default 6 | quote }}
+- name: BACKUP_ENCRYPT
+  value: {{ .encrypt | quote }}
+{{- if .enc.enabled }}
+# optional so a missing Secret reaches the script, which fails with a clear
+# message instead of the pod hanging in CreateContainerConfigError until the
+# deadline.
+- name: AGE_RECIPIENTS
+  valueFrom:
+    secretKeyRef:
+      name: {{ .enc.secretName | default "benger-backup-encryption" }}
+      key: {{ .enc.secretKey | default "recipient" }}
+      optional: true
+{{- end }}
+{{- end -}}
+{{- define "benger.backup.resources" -}}
+requests:
+  memory: {{ (.Values.backup.resources).requests.memory | default "128Mi" | quote }}
+  cpu: {{ (.Values.backup.resources).requests.cpu | default "100m" | quote }}
+limits:
+  memory: {{ (.Values.backup.resources).limits.memory | default "512Mi" | quote }}
+  cpu: {{ (.Values.backup.resources).limits.cpu | default "500m" | quote }}
+{{- end -}}

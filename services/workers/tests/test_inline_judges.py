@@ -84,6 +84,8 @@ def _evaluator():
     ev.max_tokens = 16000
     ev.thinking_budget = None
     ev.reasoning_effort = "low"
+    ev.max_output_tokens = 32000
+    ev.seed = 42
     return ev
 
 
@@ -112,6 +114,10 @@ class TestInlineJudgeRow:
             "task_data": {},
             "prediction": "answer text",
             "metric_params": {"exam_type": "sample"},
+            # A compute that takes them gets the model's output limit and
+            # the judge's resolved seed.
+            "max_output_tokens": 32000,
+            "seed": 42,
         }
 
     def test_error_wrapper_becomes_an_error_row(self):
@@ -208,7 +214,7 @@ class TestImmediateLane:
         import tasks as tasks_module
         from tasks import _run_immediate_config_job
 
-        judge = MagicMock()
+        judge = MagicMock(spec=["compute", "build_row", "evaluate_single"])
         judge.evaluate_single = MagicMock(
             return_value={"status": "completed", "record_id": "rec-1", "score": None}
         )
@@ -264,7 +270,7 @@ class TestImmediateLane:
     def test_the_inline_judge_gets_the_floored_max_tokens(
         self, metric_params, recommended, sent
     ):
-        judge = MagicMock()
+        judge = MagicMock(spec=["compute", "build_row", "evaluate_single"])
         judge.evaluate_single = MagicMock(return_value={"status": "completed"})
         db = MagicMock()
         db.query.return_value.filter.return_value.first.return_value = (

@@ -17,6 +17,7 @@ from auth_module import User, require_user
 from case_facts import FACTS_FIELD_PARAM
 from database import get_async_db, get_db
 from grade_scale_history import GRADE_SCALE_KEY, apply_grade_scale_write
+from live_grading_mode import apply_live_grading_mode_write
 from feature_flags.deps import flag_on_sync
 from feature_flags.registry import VARIANT_EXPERIMENTS
 from services.analysis_plans import (
@@ -984,6 +985,15 @@ def validate_evaluation_config_write(body: Any, merged: Any) -> None:
     if GRADE_SCALE_KEY in body:
         validate_eval_config_grade_scale(merged)
 
+    # The live grading mode of a solution-graph sheet judge (two passes or
+    # the one-pass fallback, shared/live_grading_mode.py).
+    from live_grading_mode import MODE_KEY, validate_live_grading_mode
+
+    if MODE_KEY in body:
+        errors = validate_live_grading_mode(merged.get(MODE_KEY))
+        if errors:
+            raise HTTPException(status_code=422, detail="; ".join(errors))
+
     # Analysis plans: every spec through the analysis engine (422 with the
     # engine's messages). The list replaces the stored one, null deletes it.
     if ANALYSIS_PLANS_KEY in body:
@@ -1074,6 +1084,10 @@ def update_project_evaluation_config(
         # dropped and the stored list restored before the append, so this
         # endpoint cannot be used to rewrite the audit.
         merged = apply_grade_scale_write(
+            stored_config, merged, actor_id=str(current_user.id)
+        )
+        # The live grading mode's trail, server-owned like the key's.
+        merged = apply_live_grading_mode_write(
             stored_config, merged, actor_id=str(current_user.id)
         )
         # Analysis plans carry their spec hash and save stamp, both
@@ -1189,10 +1203,11 @@ def get_grade_scale_drift(
 ):
     """How many stored gradings no longer match the exam's Notenschlüssel.
 
-    ``{"stale": int, "graded": int, "stale_runs": int, "scale_source":
-    "project"|"rubric"|"default", "last_change": {…}|null}``; ``stale_runs``
-    counts run summaries whose Notenpunkte or pass-rate mean disagrees with
-    their rows. Read-only — the rewrite is the POST below.
+    ``{"stale": int, "graded": int, "stale_runs": int, "replays_skipped":
+    int, "scale_source": "project"|"rubric"|"default", "last_change":
+    {…}|null}``; ``stale_runs`` counts run summaries whose Notenpunkte or
+    pass-rate mean disagrees with their rows, ``replays_skipped`` the rows
+    whose pinned replay grades were left out. Read-only — the rewrite is the POST below.
     """
     project = _project_for_grade_scale_write(project_id, current_user, db)
     return grade_scale_drift(db, project, viewer=current_user)

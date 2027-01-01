@@ -20,17 +20,18 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import case as sa_case, delete, func as sa_func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from auth_module import User, WebSocketAuthError, require_user, verify_token_for_websocket
-from auth_module.user_service import get_user_by_id
 from database import get_async_db, get_db
 from models import Generation as DBLLMResponse
 from models import ResponseGeneration as DBResponseGeneration
 from project_models import Project, Task
+from provider_batches import execution_mode_of
 from redis_cache import get_redis_client
 from services.usage_limits import check_active_runs
 from routers.generation_revoke import (
@@ -38,10 +39,10 @@ from routers.generation_revoke import (
     send_generation_trial,
 )
 from services.project_access import (
-    check_project_accessible,
     check_project_accessible_async,
     check_user_can_administer_project_async,
     get_accessible_project_ids_async,
+    websocket_may_watch_project,
 )
 
 
@@ -431,6 +432,9 @@ def _dispatch_generation_trials(generation, run_indices: list) -> None:
             organization_id=generation.organization_id,
             run_index=run_index,
             epoch=epoch,
+            # A batch job stays one: its trials read the answers the
+            # provider batch jobs returned meanwhile.
+            execution_mode=execution_mode_of(generation.generation_metadata),
         )
 
 
@@ -992,6 +996,23 @@ async def get_parse_metrics(
 # ============= WebSocket Endpoints =============
 
 
+def _latest_response_generations(project_id: str) -> list:
+    """The project's five newest generation rows, read on a short-lived sync
+    session in a worker thread (the websocket's polling fallback). The rows
+    come back detached; their loaded columns are all the caller reads."""
+    poll_db = next(get_db())
+    try:
+        return (
+            poll_db.query(DBResponseGeneration)
+            .filter(DBResponseGeneration.project_id == project_id)
+            .order_by(DBResponseGeneration.created_at.desc())
+            .limit(5)
+            .all()
+        )
+    finally:
+        poll_db.close()
+
+
 @ws_router.websocket("/projects/{project_id}/generation-progress")
 async def generation_progress_websocket(
     websocket: WebSocket,
@@ -1009,12 +1030,11 @@ async def generation_progress_websocket(
     holding one across `await asyncio.sleep(2)` (see 2026-05-18 postmortem).
 
     Stays SYNC (``Depends(get_db)``): this handler owns its own session
-    lifecycle — it ``db.close()``es the auth session before the upgrade and
-    spins up a fresh per-iteration sync session (``next(get_db())``) inside
-    the polling loop so no connection is held across ``asyncio.sleep``. That
-    explicit open/close-per-iteration model + the sync ``get_user_by_id`` /
-    ``check_project_accessible`` calls don't have async twins that fit the WS
-    lifecycle cleanly, so it is left on the sync lane.
+    lifecycle — the access check closes the auth session before the upgrade
+    and the polling loop spins up a fresh per-iteration sync session
+    (``next(get_db())``) so no connection is held across ``asyncio.sleep``.
+    Both run in a worker thread (``run_in_threadpool``), never on the event
+    loop.
     """
     # Authenticate + authorize BEFORE the upgrade.
     try:
@@ -1024,20 +1044,11 @@ async def generation_progress_websocket(
         await websocket.close(code=4401)
         return
 
-    user_id = payload.get("user_id")
-    try:
-        user = get_user_by_id(db, user_id) if user_id else None
-        # A deactivated (e.g. anonymized) account keeps no live channel,
-        # even while its access token has not expired yet.
-        if (
-            not user
-            or getattr(user, "is_active", True) is False
-            or not check_project_accessible(db, user, project_id)
-        ):
-            await websocket.close(code=4403)
-            return
-    finally:
-        db.close()
+    if not await run_in_threadpool(
+        websocket_may_watch_project, db, payload.get("user_id"), project_id
+    ):
+        await websocket.close(code=4403)
+        return
 
     await websocket.accept()
 
@@ -1115,17 +1126,9 @@ async def generation_progress_websocket(
                     # connection across `await asyncio.sleep(2)`. The fallback
                     # path runs whenever Redis is unavailable; same pool-leak
                     # rules apply as the primary path.
-                    poll_db = next(get_db())
-                    try:
-                        generations = (
-                            poll_db.query(DBResponseGeneration)
-                            .filter(DBResponseGeneration.project_id == project_id)
-                            .order_by(DBResponseGeneration.created_at.desc())
-                            .limit(5)
-                            .all()
-                        )
-                    finally:
-                        poll_db.close()
+                    generations = await run_in_threadpool(
+                        _latest_response_generations, project_id
+                    )
 
                     if generations:
                         # Send status update

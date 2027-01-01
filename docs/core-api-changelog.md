@@ -1,11 +1,41 @@
 # Core API changelog
 
 `CORE_API_VERSION` in `services/shared/core_version.py` is the contract
-version the platform exposes to extension packages (overlays). Bump it
-whenever a platform symbol an overlay imports is added, renamed or removed,
-and add an entry here that names what changed. Overlays accept a range of
-core versions (for example every 2.x from a minimum on), so nothing reads
-this log at runtime; it tells overlay authors which core a symbol needs.
+version the platform exposes to extension packages (overlays). The stable
+extension API is the `benger_shared` package: its explicit exports and the
+mapped classes and enums that `models`, `project_models` and `report_models`
+define (their other functions and constants are internal unless explicitly
+exported), all recorded in `services/shared/benger_shared/surface.json`.
+Removing or renaming one of those names needs a bump, a rewritten surface
+record (`python3 services/shared/benger_shared/surface.py --write`, run where
+the models import, which refuses a removal under the old version) and an
+entry here that names what changed. An addition (a new table, enum or
+explicit export) only rewrites the record.
+
+Until the overlay smoke check is the gate, the earlier rule also still
+holds: bump the version whenever a platform symbol an overlay imports is
+added, renamed or removed, also outside `benger_shared`, and log it here.
+The check becomes the gate once the release repository has a handler for
+the dispatch of the platform PR check (`.github/workflows/overlay-check.yml`),
+which runs the overlays' smoke tests against the PR head, and "Overlay
+Smoke" is a required status on dev. Before it can be required, every PR
+into dev has to receive the status: the release repository's handler
+reports success for the PRs out of the check's paths, or a neutral status is
+posted for them, and fork and Dependabot PRs, which get no secrets, are
+handled too; that workflow and handler change is a separate delivery. From
+then on the version covers only
+the `benger_shared` surface, the hook keys of `HOOK_SPECS` and the
+attributes the extension registry reads from an overlay. An overlay import
+of any other platform module is then an internal of the platform and needs
+no bump: the pinned import lists
+(`services/api/tests/contracts/overlay_imports*.json`) keep its names
+resolving, and the smoke tests catch what a change there breaks. Up to 2.139
+the version was bumped for every symbol an overlay started to import, about
+1.5 times a day, which made it a commit counter rather than a contract.
+
+Overlays accept a range of core versions (for example every 2.x from a
+minimum on), so nothing reads this log at runtime; it tells overlay authors
+which core a symbol needs.
 
 ## What each version added
 
@@ -3656,3 +3686,226 @@ or one with only LMS-linking attachments).
     analysis frame download, task edits, metadata, bulk task writes and
     archiving, assignments, share links and their roster, reports, and
     withdrawing someone else's submission.
+
+2.138 (2026-12-31): a claim lease and the last send attempt on each grade
+sync row, for the overlay's grade-push worker.
+  - Migration 202 adds three nullable columns to `lti_grade_syncs`, on
+    `LtiGradeSync` and `LtiGradeSyncRead`: `claimed_at` (set when a worker
+    takes the row, so a second worker skips it until the lease runs out),
+    `attempt_at` (the AGS timestamp of the last send attempt, reused on a
+    resend so a retry after an unknown outcome is an idempotent re-post) and
+    `attempt_hash` (the hash of the payload that attempt carried). Only the
+    overlay sets them; the platform never writes them.
+
+2.139 (2026-12-31): an authenticated request takes connections from one
+database pool only, and no `async def` route runs sync session I/O on the
+event loop.
+
+  - `require_user`, `get_current_user` and `optional_user` are `async def`
+    dependencies that take both request sessions (`get_db` and
+    `get_async_db`; neither opens a connection before its first query). The
+    lookup runs on the session the route itself uses
+    (`auth_module.dependencies.request_db_lane`): a route on `get_async_db`,
+    or on no database at all, is authenticated on the event loop through its
+    `AsyncSession`; a route that takes `get_db` and not `get_async_db`, as
+    before, in a worker thread through its sync session. The read
+    transaction of the lookup is still ended before the handler runs, on
+    either lane. `require_superadmin` is `async def` too.
+  - Sync callers that resolved the caller by hand use the new
+    `auth_module.require_user_sync(request, db)` and
+    `auth_module.get_current_user_sync(request, db)` (the former bodies, on
+    a sync session). Calling `require_user(request, db)` directly now
+    returns a coroutine.
+  - `auth_module.auth_dependency` marks an overlay's own dependency that
+    wraps `require_user` and takes a session only for the lookup, so that
+    session does not count as the route's database.
+  - Test setups: an app that overrides `get_db` but not `get_async_db` (the
+    `client` fixture with `test_db`) keeps the sync lookup on every route,
+    so a caller seeded in the sync test transaction is found as before.
+    With `async_test_client` and a user seeded in `async_test_db`, async
+    routes now authenticate without a `require_user` override.
+  - `app.core.async_route_guard` (stdlib only): `find_blocking_async_routes(paths)`
+    returns every `async def` route under `paths` that uses a
+    `Depends(get_db)` session on the event loop (other than handing it to
+    `run_in_threadpool`/`asyncio.to_thread`/`anyio.to_thread.run_sync` or
+    `release_db_sessions`) or opens `SessionLocal()`/`get_db()` there; a
+    `# sync-db-ok: <reason>` comment accepts one use. The platform runs it
+    in `tests/unit/test_async_route_guard.py` and the Python Lint job;
+    overlays run the same check on their packages, for example
+    `assert find_blocking_async_routes(["benger_extended"]) == []`, or
+    `python services/api/app/core/async_route_guard.py <path>`.
+  - `database.run_sync_on_session(db, fn, *args, **kwargs)` runs a sync-only
+    service on the request's `AsyncSession` connection (`run_sync`, rolled
+    back when `fn` raises), the replacement for a `SessionLocal()` in a
+    worker thread inside an async route. `run_sync` runs `fn` on the event
+    loop thread, so it suits services that do database I/O only; a service
+    with other blocking I/O (Redis, the Celery broker, as the notification
+    helpers have) stays on its own `SessionLocal()` in a worker thread.
+  - `database.keep_loaded_on_commit(db)` (context manager) and
+    `database.commit_keeping_loaded(db)`: commit a sync session without
+    expiring its loaded objects, so reading them afterwards, for example in
+    a mail call after the commit ran in a worker thread, needs no refresh
+    SELECT and leaves no transaction open.
+  - `services.usage_limits.enforce_bearer_rate_limit_async`, the event-loop
+    twin of `enforce_bearer_rate_limit`.
+  - `services.project_access.websocket_may_watch_project(db, user_id,
+    project_id)`, the websocket progress channels' access check (sync, for a
+    worker thread; closes `db`).
+
+- 2.140: `benger_shared`, the stable extension API (services/shared/benger_shared/):
+  one lazy namespace for the primitives overlays build on, whatever module
+  holds them inside the platform. It exports every mapped class and enum
+  that `models`, `project_models` and `report_models` define (looked up in
+  that order, so one name configures every mapper; their other functions
+  and constants are internal), the schema helpers the overlays use
+  (`project_not_deleted`, `project_is_deleted`, `project_listable`,
+  `project_is_wizard_draft`, `attach_ocr_job_to_user`,
+  `PENDING_UPLOAD_OPEN_STATUSES`), the database sessions
+  (`get_db`, `get_async_db`, `SessionLocal`, `engine`, `Base`),
+  `require_user`, the project access checks of `services.project_access`,
+  the nine router helpers the extended overlay still imports from
+  `routers.*` (`ProjectAccess`, `require_project_access`,
+  `STUDENT_SHARE_KINDS`, `select_due_counts_by_project`,
+  `resolve_user_org_for_project`, `can_manage_organization`,
+  `add_existing_user`, `invite_or_reuse`, `pending_invitation`), task
+  dispatch, cache, object storage, encryption, feature flags and extension
+  activation, the model provider resolver, display names and
+  `AnnotationWriteRejected`; each name is marked as resolving in both images
+  or in the api image only. Removing or renaming a name of that surface
+  needs a bump, an addition only a rewritten record; once the overlay smoke
+  check is the gate (the release repository's handler, a status on every PR
+  into dev and the required "Overlay Smoke" status on dev), the version
+  covers only that surface, the hook keys and the registry attributes, and
+  until then a bump is still needed for every platform symbol an overlay
+  starts or stops importing (see the top of this page). Also:
+  `project_models` imports `models` itself, so a process
+  that imports only `project_models` no longer fails its first query with
+  "expression 'User' failed to locate a name".
+- 2.141: solution graphs on grading sheets, behind the platform flag
+  `solution_graphs` (docs/features/solution-graphs.md). New table
+  `task_rubric_graphs` (mapped class `TaskRubricGraph`, migration 212): the
+  append-only, immutable revisions of the graph a sheet carries (contract
+  `routes-v1`), with `task_rubrics.graph_revision_id` naming the current one,
+  kept by a database trigger. New module `task_rubric_graphs`, exported from
+  `benger_shared` (`SOLUTION_GRAPHS`, `GRAPH_CONTRACTS`, `GraphDocumentError`,
+  `GraphRevisionConflict`, `graph_canonical_json`, `graph_revision_id_of`,
+  `validate_graph_document`, `record_graph_revision`, `current_graph`,
+  `current_graph_sync`, `graph_history`): the platform recomputes each
+  revision id from the document and refuses a mismatch or a stale base.
+  `task_rubric_service.create_task_rubric` and `edit_task_rubric` take
+  `graph=` (the graph whose projection the given outline and penalty lines
+  are), and an outline, penalty or Notenschlüssel edit of a sheet that
+  carries a graph without a new graph revision is refused, as is a write
+  whose revision another sheet of the task carries under another key, so a
+  revision names one key per task; a graph edit of a sheet earlier edits
+  replaced raises `GraphRevisionConflict` naming the last sheet of the
+  chain (`successor_id`). A task may have
+  a second active sheet (`status = 'second_active'`, unique per task;
+  `activate_task_rubric(..., slot=2)`, `POST .../activate?slot=2`), which
+  grades only where a sheet judge's `rubric_selector` says `slot: 2`; every
+  reader of the task's active sheet still reads exactly one. The selector
+  `rubric_selector.graph_revisions` (`{task_id: {"rubric_id": ...,
+  "revision_id": ...}}`) grades with that sheet when its current graph is
+  that revision, archived sheets included (a bare revision id only when
+  exactly one sheet of the task carries it), and never falls back to other
+  content. Sheet gradings record `details.graph_revision_id` and the key
+  table they graded with (`details.grade_scale_used`,
+  `details.grade_scale_sha256`; `rubric_structure.applied_grade_scale`);
+  a pin entry marked `"replay": true` grades with its `grade_scale_used`
+  (`details.grade_scale_replayed: true`) and pins nothing without a valid
+  one; an unmarked pin grades with today's key and carries no replay flag.
+  `grade_scale_drift` and `recompute_grade_scale` skip replayed grades
+  (the other grades of the row are still planned) and report
+  `replays_skipped`.
+- 2.142: what an overlay judge with several calls per answer needs from the
+  platform (the rubric overlay's two-pass judge on a solution graph). New
+  worker module `ml_evaluation.judge_calls`: `judge_for` (a judge from an
+  inline judge's `compute` settings), `structured_call` (one strict-JSON
+  call with the judge's model, sampling settings, rate-limit and timeout
+  retries, one doubled budget after a cut-off answer, capped at the model's
+  output limit and retried once at the limit the provider states when it is
+  refused, and one more attempt after an answer that is no JSON object),
+  `binary_sheet_judgment` (today's
+  binary requirement judge on a sheet given as its checklist spec and text,
+  on a copy of the judge), `quote_verifier` (the evidence check over one
+  answer) and `CallLedger` (every call of a judgment with role, usage, cost
+  and outcome; its `call_metadata` sums them for the row). Inline judges
+  (`evaluation/inline_judges.py`) may provide `aggregate(results, *,
+  requested)`: the platform then runs `compute` `metric_parameters.aggregated_runs`
+  times (1 to 5) on the same answer, concurrently and each in a copy of the
+  caller's context, passes `run_index`, `seed` (the seed the platform
+  resolved for the judge) and `max_output_tokens` (the judge model's
+  recorded output limit) to a `compute` that takes them, and
+  stores one row from the aggregate, in the bulk cells and on submit alike
+  (`evaluation.judge_evaluator.evaluate_inline_judge_single`, which also
+  builds the judge through the extracted `build_immediate_judge`); a judge
+  without `aggregate` keeps one call and its own `evaluate_single`. A cost
+  profile (`judge_cost_profiles`) of such a judge covers all its calls.
+  `resolve_inline_judge` asks every active package's `get_inline_judge` in
+  load order and takes the first judge that is not None, so several
+  overlays can ship inline judges for different metrics.
+- 2.143: the operations of live grading on a solution graph. An inline
+  sheet judge (`evaluation/inline_judges.py`) now gets the key table the
+  platform grades it with (`grade_scale`, `sheet_grade_scale`: the exam's key
+  over the sheet's, or on a replay the recorded table) and the project's live
+  grading mode (`grading_mode`), when its `compute` takes them, and its row
+  records the sheet, graph revision and what `compute` received of the key
+  table and (on a graph sheet) the mode in the metric's `details`
+  (`rubric_id`, `graph_revision_id`, `grade_scale_used`, `grading_mode`), so
+  it can be replayed;
+  `inline_judge_row` takes `metric`, `project_config` and `grading_mode`. New
+  shared module `live_grading_mode`: `evaluation_config.live_grading_mode`
+  (`two_pass`, the default, or `one_pass`, the registered fallback on the
+  graph's one-layer projection), validated by both writers and recorded in
+  the server-owned `live_grading_mode_history`. New worker modules
+  `evaluation.grading_load` (the load-test harness: nearest-rank percentiles,
+  a worker-slot pool, the submit-to-grade latencies of a project, and
+  `required_slots`) and `evaluation.grading_replay` (regrade stored
+  sheet-judge rows under their replay pins and compare, writing nothing),
+  with the scripts `services/workers/scripts/load_test_live_grading.py` and
+  `replay_gradings.py`. Also: the workers stored naive local times into
+  timestamp columns (`completed_at`, `started_at`, `created_at` of
+  evaluation runs, judge runs and generations), off by the host's UTC offset
+  on a worker not running on UTC; they store UTC now. And
+  `rubric_penalties.decisions_from_runs`: penalty decisions from the
+  triggers of repeated runs (`{line key: {triggered, quote, quote_valid}}`
+  per run, None for a failed run): a line counts when at least two of the
+  requested runs trigger it with a verified quote; a counted `fixed` line a
+  person approved in advance for automatic practice grades is confirmed in
+  the approver's name, every other one stays a proposal that deducts
+  nothing.
+- 2.144: three gaps of the solution graph store (`task_rubric_graphs`,
+  migration 214). Each revision row records the sheet's own key
+  (`grade_scale`, NULL for none; filled for the rows written before), and
+  `change` has two new values. `rekeyed`: a key change of a sheet that
+  carries a graph no longer needs a new revision (`edit_task_rubric` no
+  longer raises `GRAPH_BACKED_EDIT` for it) and records the current
+  revision again under the new key, on the clone when the sheet has graded
+  answers, so every grading keeps the sheet and key it was graded with.
+  `reimported`: `record_graph_revision(..., change="reimported")`,
+  `check_graph_base(..., change=...)` and
+  `edit_task_rubric(..., graph_change="reimported")` record a new base
+  that names no parent after the first revision (the outline changed
+  outside the graph); `task_rubric_graphs.CHANGE_REIMPORTED`,
+  `CHANGE_REKEYED` and `WRITER_CHANGES` name them. A
+  revision now names one key among the task's sheets that are not
+  archived (before: all of them; `task_rubric_graphs.check_revision_key`,
+  `revision_key_conflict`, `revision_key_conflict_message`,
+  `reactivation_key_conflict_message`), and
+  `activate_task_rubric` refuses to make an archived sheet live again when
+  a live sheet carries its revision under another key
+  (`RubricValidationError` with
+  `reactivation_key_conflict_message`: it names the
+  live sheet and says to archive it or match its key; 422 on the activate
+  route); a write refused by the key rule says to archive the live sheet
+  or record a new revision (`revision_key_conflict_message`). A key
+  change of a sheet an edit already replaced answers 409 on
+  `PUT /api/projects/{id}/task-rubrics/{rubric_id}` (before: 422
+  `GRAPH_BACKED_EDIT` for a key change) with the detail `code`
+  (`graph_revision_conflict`), `rubric_id`, `successor_id`,
+  `current_revision` and `message`.
+  And the projection is enforced: a new
+  revision through `edit_task_rubric` needs `structure` and `penalties`
+  (`None` for none) in the same call, else `RubricValidationError` with
+  `task_rubric_service.GRAPH_PROJECTION_MISSING`. The graph summaries of
+  the platform routes carry `grade_scale`.

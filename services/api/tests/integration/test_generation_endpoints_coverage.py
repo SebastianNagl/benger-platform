@@ -10,8 +10,7 @@ surface through ``async_test_client`` — the sync ``client``/``test_db`` fixtur
 override ``get_db`` (not ``get_async_db``), so rows written there are invisible to the
 migrated handler's async connection.
 
-Auth: ``require_user`` is a sync dependency and cannot see rows seeded into the async
-test transaction, so it's overridden per-test to return an auth ``User`` built from a
+Auth: ``require_user`` is overridden per-test to return an auth ``User`` built from a
 seeded superadmin DB user. ``is_superadmin=True`` short-circuits both
 ``auth_service.check_project_access_async`` and ``check_project_accessible_async``, so
 the real authz path runs and passes trivially.

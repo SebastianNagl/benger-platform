@@ -12,7 +12,7 @@ to drive the 403 branch. ``stream_evaluation_status`` is still sync internally
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -156,24 +156,25 @@ class TestGetEvaluationStatus:
 class TestStreamEvaluationStatus:
     @pytest.mark.asyncio
     async def test_access_denied(self):
-        """stream_evaluation_status dropped its `db: Session` parameter in
-        commit 7c61a79 (prod-stability WS-session-leak fix) — the handler
-        now opens its own per-iteration session inside the generator,
-        rather than holding the request-scoped session for the lifetime
-        of the SSE stream. It remains synchronous internally, so this test
-        keeps the Mock(spec=Session) lane.
-        """
+        """The stream checks access on the request's ``AsyncSession`` (the
+        one ``require_user`` used) and answers 403 before any stream opens."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+
         from routers.evaluations.status import stream_evaluation_status
         user = Mock(id="user-1")
-        request = Mock()
-        request.state.organization_context = None
         evaluation = Mock(project_id="proj-1")
-        mock_db = Mock()
-        mock_db.query.return_value.filter.return_value.first.return_value = evaluation
-        with patch("routers.evaluations.status.get_db", return_value=iter([mock_db])), \
-             patch("routers.evaluations.status.check_project_accessible", return_value=False):
+        mock_db = MagicMock(spec=AsyncSession)
+        mock_db.execute = AsyncMock(
+            return_value=Mock(scalar_one_or_none=Mock(return_value=evaluation))
+        )
+        with patch(
+            "routers.evaluations.status.check_project_accessible_async",
+            AsyncMock(return_value=False),
+        ):
             with pytest.raises(HTTPException) as exc_info:
-                await stream_evaluation_status(evaluation_id="eval-1", current_user=user)
+                await stream_evaluation_status(
+                    evaluation_id="eval-1", current_user=user, db=mock_db
+                )
             assert exc_info.value.status_code == 403
 
 

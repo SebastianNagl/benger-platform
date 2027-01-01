@@ -150,6 +150,7 @@ class _ChatStream:
 
 
 class MistralService(BaseAIService):
+    COST_PROVIDER = "mistral"
     """Service for handling Mistral AI API interactions"""
 
     SUPPORTS_TOOL_CALLS = True

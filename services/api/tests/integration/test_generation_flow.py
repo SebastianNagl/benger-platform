@@ -618,6 +618,48 @@ class TestStartGeneration:
         assert all(created_by == admin_id for _, created_by in rows)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["batch", "realtime"])
+    async def test_start_generation_records_its_execution_mode(
+        self, async_test_client, async_test_db, mode
+    ):
+        """execution_mode "batch" (shared/provider_batches.py) is recorded on
+        every job and sent with every trial; a real-time job sends none."""
+        admin = await _make_user(async_test_db)
+        org = await _make_org(async_test_db)
+        project = await _create_project(
+            async_test_db,
+            admin,
+            generation_config=_with_structures(
+                {"selected_configuration": {"models": ["gpt-4o"]}}
+            ),
+            org=org,
+            num_tasks=2,
+        )
+        project_id = project.id
+        await async_test_db.commit()
+
+        with patch("routers.generation_task_list.celery_app") as mock_celery:
+            with _as_user(admin):
+                response = await async_test_client.post(
+                    f"/api/generation-tasks/projects/{project_id}/generate",
+                    json={"mode": "all", "structure_keys": [STRUCTURE_KEY], "execution_mode": mode},
+                )
+
+        assert response.status_code == 200, response.text
+        sent = [call.kwargs["kwargs"] for call in mock_celery.send_task.call_args_list]
+        expected = {"execution_mode": "batch"} if mode == "batch" else {}
+        assert sent == [expected, expected]
+        async_test_db.expire_all()
+        metadata = (
+            await async_test_db.execute(
+                select(DBResponseGeneration.generation_metadata).where(
+                    DBResponseGeneration.project_id == project_id
+                )
+            )
+        ).scalars().all()
+        assert metadata == ([{"execution_mode": "batch"}] * 2 if mode == "batch" else [None, None])
+
+    @pytest.mark.asyncio
     async def test_start_generation_no_models_400(self, async_test_client, async_test_db):
         """A project with no configured models cannot start generation -> 400."""
         admin = await _make_user(async_test_db)

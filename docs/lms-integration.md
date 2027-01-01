@@ -842,7 +842,7 @@ repository.
 | `lti_resource_links` | activity to exam, what the activity grades (the whole exam, one task or the whole collection) and its task, course and activity title, AGS URLs and scopes, state of the "KI-Bewertung" column | course titles only |
 | `lti_user_links` | `sub` to account, consent time and version, research consent time, how the account was linked, unlink marker, last launch, a snapshot of name, email, roles and, when the LMS sends it, the login name | name, email, roles and login name from the LMS |
 | `lti_resource_link_users` | who took part in which activity, as teacher or student, first and last launch. Written only after consent. | account IDs |
-| `lti_grade_syncs` | one row per activity, student and column (final grade or AI grade, on a whole-collection activity also per task): status, attempts, last sent score and its source, last error | links an account to a score |
+| `lti_grade_syncs` | one row per activity, student and column (final grade or AI grade, on a whole-collection activity also per task): status, attempts, last sent score and its source, claim lease of the worker sending it, time and payload hash of the last send attempt, last error | links an account to a score |
 | `lti_task_lineitems` | the columns the tool created for the tasks of a whole-collection activity: task, kind (final or AI), line item URL, state, last error | none |
 | `lti_admin_events` | history of connection changes: action, time, changed settings | the acting admin's account ID and affected account IDs, never names or emails |
 

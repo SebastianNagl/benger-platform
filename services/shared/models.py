@@ -15,6 +15,7 @@ from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 
 import compliance_records
+import content_blobs
 from database import DATABASE_URL, Base
 
 # SQLite test engines have no JSONB; key off the URL database.py actually
@@ -142,7 +143,7 @@ class User(Base):
 
     __tablename__ = "users"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     username = Column(String, unique=True, index=True, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     email_verified = Column(Boolean, default=False, nullable=False)  # Email verification status
@@ -388,7 +389,7 @@ class UserProfileHistory(Base):
 
     __tablename__ = "user_profile_history"
 
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     changed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     change_type = Column(String(50), nullable=False)  # 'profile_update', 'confirmation', 'signup'
@@ -403,7 +404,7 @@ class RefreshToken(Base):
 
     __tablename__ = "refresh_tokens"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     token_hash = Column(String, nullable=False, unique=True, index=True)  # Hashed refresh token
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
@@ -433,7 +434,7 @@ class Organization(Base):
 
     __tablename__ = "organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
     display_name = Column(String, nullable=False)
     slug = Column(String, unique=True, index=True, nullable=False)  # URL-friendly identifier
@@ -465,7 +466,7 @@ class OrganizationMembership(Base):
 
     __tablename__ = "organization_memberships"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id"), nullable=False)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
     role = Column(SQLEnum(OrganizationRole), nullable=False)
@@ -499,7 +500,7 @@ class OrganizationGroup(Base):
 
     __tablename__ = "organization_groups"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -563,7 +564,7 @@ class OrganizationGroupMembership(Base):
 
     __tablename__ = "organization_group_memberships"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     group_id = Column(
         String, ForeignKey("organization_groups.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -646,7 +647,7 @@ class OrganizationApiKey(Base):
 
     __tablename__ = "organization_api_keys"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -859,7 +860,7 @@ class OrgStorageConnection(Base):
 
     __tablename__ = "org_storage_connections"
 
-    id = Column(String, primary_key=True, index=True)  # uuid4
+    id = Column(String, primary_key=True)  # uuid4
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -1165,13 +1166,12 @@ class StudentSubscription(Base):
 
     __tablename__ = "student_subscriptions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String,
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
     provider = Column(String, nullable=False, default="stripe")
     provider_customer_id = Column(String, nullable=True, index=True)
@@ -1207,7 +1207,7 @@ class GradingUsageEvent(Base):
 
     __tablename__ = "grading_usage_events"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String,
         ForeignKey("users.id", ondelete="CASCADE"),
@@ -1274,13 +1274,12 @@ class VendorAccount(Base):
 
     __tablename__ = "vendor_accounts"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String,
         ForeignKey("organizations.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
-        index=True,
     )
     # Superadmin approval provenance (the row existing at all == approved).
     approved_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -1331,7 +1330,7 @@ class MarketplaceOrder(Base):
 
     __tablename__ = "marketplace_orders"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     buyer_user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -1354,7 +1353,7 @@ class MarketplaceOrder(Base):
     platform_fee_cents = Column(Integer, nullable=False, default=0)
     vendor_stripe_account_id = Column(String, nullable=True)
     # Webhook idempotency key.
-    stripe_checkout_session_id = Column(String, nullable=True, unique=True, index=True)
+    stripe_checkout_session_id = Column(String, nullable=True, unique=True)
     stripe_payment_intent_id = Column(String, nullable=True, index=True)
     # pending | paid | failed | refunded
     status = Column(String, nullable=False, default="pending", server_default="pending")
@@ -1394,7 +1393,7 @@ class LtiPlatformRegistration(Base):
 
     __tablename__ = "lti_platform_registrations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # RESTRICT: deleting an org with live LMS wiring must be an explicit,
     # two-step act — silently cascading a tenant's Moodle integration away
     # (and with it every resource/user link below) would be surprising.
@@ -1494,7 +1493,7 @@ class LtiDeployment(Base):
 
     __tablename__ = "lti_deployments"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1542,7 +1541,7 @@ class LtiResourceLink(Base):
 
     __tablename__ = "lti_resource_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1632,7 +1631,7 @@ class LtiUserLink(Base):
 
     __tablename__ = "lti_user_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     registration_id = Column(
         String,
         ForeignKey("lti_platform_registrations.id", ondelete="CASCADE"),
@@ -1693,7 +1692,7 @@ class LtiGradeSync(Base):
 
     __tablename__ = "lti_grade_syncs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     resource_link_id = Column(
         String,
         ForeignKey("lti_resource_links.id", ondelete="CASCADE"),
@@ -1721,6 +1720,14 @@ class LtiGradeSync(Base):
     # successful push carried (the AI grade comes from immediate runs).
     last_synced_source = Column(String(16), nullable=True)
     last_checked_at = Column(DateTime(timezone=True), nullable=True)
+    # Claim lease for the grade push: set when a worker takes the row, so a
+    # second worker skips it until the lease runs out.
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    # The AGS timestamp of the last send attempt, reused on a resend so a
+    # retry after an unknown outcome is an idempotent re-post, and the hash
+    # of the payload that attempt carried.
+    attempt_at = Column(DateTime(timezone=True), nullable=True)
+    attempt_hash = Column(Text, nullable=True)
     source_task_evaluation_id = Column(
         String, ForeignKey("task_evaluations.id", ondelete="SET NULL"), nullable=True
     )
@@ -1816,7 +1823,7 @@ class LtiRegistrationInvite(Base):
 
     __tablename__ = "lti_registration_invites"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # CASCADE: invites are org-scoped ephemera/audit, not live LMS wiring —
     # unlike registrations (RESTRICT above) they must never block an org
     # deletion.
@@ -1991,7 +1998,7 @@ class Invitation(Base):
 
     __tablename__ = "invitations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
     email = Column(String, nullable=False)
     role = Column(SQLEnum(OrganizationRole), nullable=False)
@@ -2065,7 +2072,7 @@ class InviteLink(Base):
 
     __tablename__ = "invite_links"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2147,7 +2154,7 @@ class InviteLinkRedemption(Base):
 
     __tablename__ = "invite_link_redemptions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     invite_link_id = Column(
         String, ForeignKey("invite_links.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2185,7 +2192,7 @@ class EvaluationType(Base):
     __tablename__ = "evaluation_types"
 
     # e.g., "accuracy", "f1", "bleu"
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)  # Human-readable name
     description = Column(Text, nullable=True)  # Description of the metric
     category = Column(String, nullable=False)  # e.g., "classification", "generation", "similarity"
@@ -2212,7 +2219,7 @@ class UploadedData(Base):
 
     __tablename__ = "uploaded_data"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
     original_filename = Column(String, nullable=False)
     file_path = Column(String, nullable=False)
@@ -2255,7 +2262,7 @@ class ResponseGeneration(Base):
 
     __tablename__ = "response_generations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     # Both cascade (migration 140): before that a project purge or a task
     # delete left the jobs and their generations behind without an owner.
     project_id = Column(
@@ -2345,6 +2352,25 @@ class ResponseGeneration(Base):
         return f"<ResponseGeneration(id={self.id}, task_id={self.task_id}, model_id={self.model_id}, status={self.status})>"
 
 
+class ContentBlob(Base):
+    """A long text stored once and referenced by the rows that repeat it
+    (content_blobs.py, migration 209): the exact body under the SHA-256 of
+    its UTF-8 bytes. Never updated; deleted by ``content_blobs.sweep_orphans``
+    once no row references it."""
+
+    __tablename__ = "content_blobs"
+    __table_args__ = (
+        CheckConstraint(content_blobs.SHA_OF_BODY_CHECK, name="ck_content_blobs_sha256_of_body"),
+    )
+
+    sha256 = Column(String(64), primary_key=True)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    def __repr__(self):
+        return f"<ContentBlob(sha256={self.sha256})>"
+
+
 class Generation(Base):
     """Individual LLM generated response content database model"""
 
@@ -2358,9 +2384,16 @@ class Generation(Base):
             "run_index",
             unique=True,
         ),
+        # Rows still holding their case data inline (migration 210), the
+        # work list of the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[1][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[1][2]),
+        ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     generation_id = Column(
         String, ForeignKey("response_generations.id", ondelete="CASCADE"), nullable=False
     )  # Parent generation job
@@ -2371,7 +2404,23 @@ class Generation(Base):
     model_id = Column(String, nullable=False)  # Model used for generation
     # prompt_id removed - prompts table dropped in issue #759
     # Prompt functionality now in generation_structure field
-    case_data = Column(Text, nullable=False)  # Input case data
+    # Input case data: the task fields the prompt was built from, stored once
+    # in content_blobs (migration 209) and referenced here; ``case_data`` reads
+    # and sets it (content_blobs.content_attribute). A query loads the text
+    # only when it asks for it (content_blobs.undefer_texts). The inline
+    # column only holds values of rows the backfill (migration 210) has not
+    # reached yet and goes with the cleanup migration.
+    case_data_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_generations_case_data_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    _case_data_inline = Column("case_data", Text, nullable=True)
+    _case_data_text = content_blobs.text_property(_case_data_inline, case_data_sha256)
+    case_data = content_blobs.content_attribute(content_blobs.GENERATION_FIELDS[0])
     response_content = Column(Text, nullable=False)  # Generated response
     # Reasoning text the provider returned beside the answer (thinking
     # blocks, thought summaries, reasoning_content; see
@@ -2452,9 +2501,17 @@ class EvaluationRun(Base):
                 "AND (eval_metadata ->> 'evaluation_type') = 'korrektur_falloesung'"
             ),
         ),
+        # The running runs, which the reaper of orphaned runs
+        # (orphaned_evaluation_runs.reap, every 5 minutes) reads; without it
+        # every sweep scanned the table (migration 205).
+        Index(
+            "ix_evaluation_runs_running",
+            "id",
+            postgresql_where=text("status = 'running'"),
+        ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, nullable=True)  # Associated task ID (legacy)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
@@ -2511,7 +2568,7 @@ class EvaluationJudgeRun(Base):
         ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(
         String,
         ForeignKey("evaluation_runs.id", ondelete="CASCADE"),
@@ -2545,7 +2602,7 @@ class EvaluationRunMetric(Base):
 
     __tablename__ = "evaluation_run_metrics"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(String, ForeignKey("evaluation_runs.id"), nullable=False)
     evaluation_type_id = Column(String, ForeignKey("evaluation_types.id"), nullable=False)
     value = Column(Float, nullable=False)  # The metric value
@@ -2567,8 +2624,23 @@ class TaskEvaluation(Base):
     """
 
     __tablename__ = "task_evaluations"
+    __table_args__ = (
+        # Rows still holding a text inline (migration 210), the work list of
+        # the background move; empty once it is done.
+        Index(
+            content_blobs.INLINE_INDEXES[0][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[0][2]),
+        ),
+        # The same for the judge prompts (migration 213).
+        Index(
+            content_blobs.INLINE_INDEXES[2][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[2][2]),
+        ),
+    )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     evaluation_id = Column(
         String, ForeignKey("evaluation_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -2598,9 +2670,37 @@ class TaskEvaluation(Base):
     evaluation_config_id = Column(String, nullable=True, index=True)
     answer_type = Column(String, nullable=False)
 
-    # Ground truth and prediction (stored as JSON for flexibility)
-    ground_truth = Column(JSON, nullable=False)
-    prediction = Column(JSON, nullable=False)
+    # Ground truth and prediction: JSON values, each stored once in
+    # content_blobs (migration 209) as its JSON text and referenced here;
+    # ``ground_truth`` and ``prediction`` read and set them
+    # (content_blobs.content_attribute). A query loads the texts only when it
+    # asks for them (content_blobs.undefer_texts). The inline columns only
+    # hold values of rows the backfill (migration 210) has not reached yet
+    # and go with the cleanup migration.
+    ground_truth_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_ground_truth_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    prediction_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_prediction_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    # none_as_null: clearing an inline value must write SQL NULL, not JSON
+    # null, which the move trigger would store as the row's text.
+    _ground_truth_inline = Column("ground_truth", JSON(none_as_null=True), nullable=True)
+    _prediction_inline = Column("prediction", JSON(none_as_null=True), nullable=True)
+    _ground_truth_text = content_blobs.text_property(_ground_truth_inline, ground_truth_sha256)
+    _prediction_text = content_blobs.text_property(_prediction_inline, prediction_sha256)
+    ground_truth = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[0])
+    prediction = content_blobs.content_attribute(content_blobs.TASK_EVALUATION_FIELDS[1])
 
     # Computed metrics for this sample. Native JSONB (migration 087): the
     # score readers filter with has_key and slim the blob via jsonb_each on
@@ -2614,12 +2714,36 @@ class TaskEvaluation(Base):
     # Metadata
     error_message = Column(Text, nullable=True)
     processing_time_ms = Column(Integer, nullable=True)
-    # Prompt provenance for LLM judge evaluations
-    judge_prompts_used = Column(JSON, nullable=True)
+    # Prompt provenance for LLM judge evaluations: a JSON value or None,
+    # stored once in content_blobs (migration 213) and referenced here;
+    # ``judge_prompts_used`` reads and sets it. The inline column, renamed
+    # ``judge_prompts_used_inline`` so that raw SQL naming
+    # ``te.judge_prompts_used`` reads the function of that name, only holds
+    # values of rows the background move has not reached yet. Unlike the
+    # other texts it is not deferred: it loads with the entity, as the
+    # inline column did, because platform and overlay readers (the Korrektur
+    # grader lookups) read it from entities their plain queries load.
+    judge_prompts_used_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_judge_prompts_used_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    _judge_prompts_used_inline = Column(
+        "judge_prompts_used_inline", JSON(none_as_null=True), nullable=True
+    )
+    _judge_prompts_used_text = content_blobs.text_property(
+        _judge_prompts_used_inline, judge_prompts_used_sha256, deferred=False
+    )
+    judge_prompts_used = content_blobs.content_attribute(content_blobs.JUDGE_PROMPTS_FIELD)
     # Phase 6.6: academic-rigor metadata for the per-call judge invocation,
-    # promoted to discrete columns for SQL slicing (migration 040). The
-    # same keys still live under metrics[criterion].details.call_metadata
-    # in JSON for the long tail.
+    # promoted to discrete columns for SQL slicing (migration 040). These
+    # columns and raw_output are the only copy (migration 203): the call
+    # keys no column holds (temperature, retries, provider, billing ids,
+    # error_type) stay under metrics[criterion].details.call_metadata, or
+    # metrics["<criterion>_response"]._call_metadata for a single-score judge.
     seed = Column(Integer, nullable=True)
     finish_reason = Column(String(64), nullable=True)
     truncated = Column(Boolean, nullable=False, server_default=text("false"))
@@ -2973,6 +3097,17 @@ for _statement in TASK_EVALUATION_METRIC_KEYS_DDL:
 del _statement
 
 
+# Migration 209's trigger and read functions (content_blobs.DDL), on the
+# metadata: they need task_evaluations, generations and content_blobs.
+for _statement in content_blobs.DDL:
+    sa_event.listen(
+        Base.metadata,
+        "after_create",
+        sa.DDL(_statement).execute_if(dialect="postgresql"),
+    )
+del _statement
+
+
 class GradingReviewEvent(Base):
     """One entry of the review history of a grading (a ``task_evaluations``
     row, AI or human): who drafted, edited, checked, released or took back
@@ -3316,7 +3451,7 @@ class LLMModel(Base):
 
     __tablename__ = "llm_models"
 
-    id = Column(String, primary_key=True, index=True)  # e.g., "gpt-4", "claude-3-sonnet"
+    id = Column(String, primary_key=True)  # e.g., "gpt-4", "claude-3-sonnet"
     name = Column(String, nullable=False)  # Human-readable name
     description = Column(Text, nullable=True)  # Description of the model
     provider = Column(String, nullable=False)  # e.g., "openai", "anthropic", "huggingface"
@@ -3331,6 +3466,11 @@ class LLMModel(Base):
     # Pricing per million tokens (USD)
     input_cost_per_million = Column(Float, nullable=True)
     output_cost_per_million = Column(Float, nullable=True)
+    # Prices beside the base ones (migration 207): cached-input and
+    # cache-write prices per million tokens and the long-context tier, as in
+    # the YAML's ``pricing`` (provider_capabilities.ModelCost). NULL bills
+    # every input token at input_cost_per_million.
+    pricing = Column(JSON, nullable=True)
     # Model-specific parameter constraints (temperature, max_tokens, etc.)
     parameter_constraints = Column(JSON, nullable=True)
     # Provider-recommended parameter values (migration 046). Shape:
@@ -3466,7 +3606,7 @@ class ModelOrganization(Base):
 
     __tablename__ = "model_organizations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     model_id = Column(
         String,
         ForeignKey("llm_models.id", ondelete="CASCADE"),
@@ -3509,7 +3649,7 @@ class CustomModelCredential(Base):
 
     __tablename__ = "custom_model_credentials"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -3547,7 +3687,7 @@ class CustomModelOrgCredential(Base):
 
     __tablename__ = "custom_model_org_credentials"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     organization_id = Column(
         String,
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -3588,7 +3728,7 @@ class UserColumnPreferences(Base):
 
     __tablename__ = "user_column_preferences"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     task_id = Column(String, nullable=True)
     # JSON object with column visibility settings
@@ -3692,7 +3832,7 @@ class Notification(Base):
 
     __tablename__ = "notifications"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     organization_id = Column(String, ForeignKey("organizations.id"), nullable=True)
     type = Column(
@@ -3710,6 +3850,20 @@ class Notification(Base):
     user = relationship("User")
     organization = relationship("Organization")
 
+    __table_args__ = (
+        # A user's unread notifications: the unread count and list, the
+        # per-type de-duplication of a fan-out and the stats (migration 205).
+        # ix_notifications_user_created_id (migration 056) serves the
+        # stream cursor over all of them.
+        Index(
+            "ix_notifications_unread_user",
+            "user_id",
+            "type",
+            "created_at",
+            postgresql_where=text("is_read = false"),
+        ),
+    )
+
     def __repr__(self):
         return f"<Notification(id={self.id}, type={self.type}, user_id={self.user_id}, is_read={self.is_read})>"
 
@@ -3719,7 +3873,7 @@ class UserNotificationPreference(Base):
 
     __tablename__ = "notification_preferences"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     notification_type = Column(String, nullable=False)
     email_enabled = Column(Boolean, nullable=False, default=False)
@@ -3759,7 +3913,7 @@ class HumanEvaluationConfig(Base):
 
     __tablename__ = "human_evaluation_configs"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     task_id = Column(String, nullable=True, unique=True)
     evaluation_project_id = Column(
         String, nullable=True
@@ -3790,7 +3944,7 @@ class HumanEvaluationResult(Base):
 
     __tablename__ = "human_evaluation_results"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     config_id = Column(String, ForeignKey("human_evaluation_configs.id"), nullable=False)
     task_id = Column(String, nullable=True)
     response_id = Column(String, nullable=False)  # Anonymized response identifier
@@ -3832,7 +3986,7 @@ class HumanEvaluationSession(Base):
 
     __tablename__ = "human_evaluation_sessions"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     project_id = Column(
         String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -3862,7 +4016,7 @@ class PreferenceRanking(Base):
 
     __tablename__ = "preference_rankings"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     session_id = Column(
         String,
         ForeignKey("human_evaluation_sessions.id", ondelete="CASCADE"),
@@ -3890,7 +4044,7 @@ class LikertScaleEvaluation(Base):
 
     __tablename__ = "likert_scale_evaluations"
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     session_id = Column(
         String,
         ForeignKey("human_evaluation_sessions.id", ondelete="CASCADE"),
@@ -3948,7 +4102,7 @@ class FeatureFlag(Base):
         ),
     )
 
-    id = Column(String, primary_key=True, index=True)
+    id = Column(String, primary_key=True)
     name = Column(String, nullable=False, unique=True, index=True)
     description = Column(Text, nullable=True)
     state = Column(String(16), nullable=False, default="off", server_default="off")
@@ -4226,8 +4380,9 @@ class ProjectSummary(Base):
 
     __tablename__ = "project_summaries"
     __table_args__ = (
+        # uq_ps_scope's index serves the (project_id, period) lookups
+        # (migration 204 dropped the duplicate ix_ps_lookup).
         UniqueConstraint("project_id", "period", name="uq_ps_scope"),
-        Index("ix_ps_lookup", "project_id", "period"),
     )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -5166,6 +5321,10 @@ class BugReport(Base):
     - ``status``: ``pending`` (waiting for delivery), ``delivered`` (an
       issue exists, ``issue_url``), ``failed`` (``delivery_error``) or
       ``stored`` (no delivery target configured, the report is only kept).
+    - ``delivery_claimed_at``: set while a worker runs a delivery attempt
+      (migration 202), so a second send of the report retries later instead
+      of running at the same time; a claim older than
+      ``bug_reports.CLAIM_TIMEOUT`` has expired.
 
     Platform owns the table (migration 160); delivery lives in
     ``services/shared/bug_reports.py``.
@@ -5186,6 +5345,7 @@ class BugReport(Base):
     status = Column(String(16), nullable=False, default="pending", server_default="pending")
     delivery_attempts = Column(Integer, nullable=False, default=0, server_default="0")
     delivery_error = Column(Text, nullable=True)
+    delivery_claimed_at = Column(DateTime(timezone=True), nullable=True)
     issue_url = Column(String, nullable=True)
     issue_number = Column(Integer, nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
@@ -5206,3 +5366,104 @@ class BugReport(Base):
 
     def __repr__(self):
         return f"<BugReport(id={self.id}, status={self.status})>"
+
+
+class ProviderBatch(Base):
+    """One job on a provider's Batch API (OpenAI ``/v1/batches``, Anthropic
+    Message Batches) holding the requests of runs in ``execution_mode``
+    ``batch`` (migration 208, ``provider_batches.py``).
+
+    ``id`` is the provider's batch id. ``credential`` is the API key the job
+    was submitted with, encrypted like stored keys and cleared once the job
+    has ended and its results are read.
+    """
+
+    __tablename__ = "provider_batches"
+
+    id = Column(String, primary_key=True)
+    provider = Column(String(32), nullable=False)
+    endpoint = Column(String(64), nullable=False)
+    model = Column(String, nullable=True)
+    status = Column(String(32), nullable=False, default="submitted", server_default="submitted")
+    provider_status = Column(String(32), nullable=True)
+    credential = Column(Text, nullable=True)
+    credential_fingerprint = Column(String(64), nullable=False)
+    request_count = Column(Integer, nullable=False, default=0, server_default="0")
+    input_file_id = Column(String, nullable=True)
+    error = Column(Text, nullable=True)
+    submitted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    checked_at = Column(DateTime(timezone=True), nullable=True)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('submitted', 'ended')", name="ck_provider_batches_status"
+        ),
+        Index("ix_provider_batches_status", "status"),
+    )
+
+
+class ProviderBatchRequest(Base):
+    """One provider call of a run in ``execution_mode`` ``batch``.
+
+    The call's request body waits as ``pending`` until the beat sweep
+    submits it to the provider's Batch API (``submitted``), and holds the
+    answer (``succeeded``) or why there is none (``errored``, ``expired``,
+    ``canceled``) once the job ended. The cell or trial that made the call
+    is then sent again (``redispatch``) and reads the answer instead of
+    calling the provider. ``call_key`` identifies the call within its run:
+    the cell or trial (``scope_key``), the judge it belongs to (``label``),
+    the request and how often the cell sent the same request before.
+    """
+
+    __tablename__ = "provider_batch_requests"
+
+    id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
+    call_key = Column(String(64), nullable=False)
+    run_kind = Column(String(16), nullable=False)
+    run_id = Column(String, nullable=False)
+    scope_key = Column(String, nullable=False)
+    label = Column(String, nullable=False, default="", server_default="")
+    provider = Column(String(32), nullable=False)
+    endpoint = Column(String(64), nullable=False)
+    model = Column(String, nullable=False)
+    body = Column(JSONB, nullable=True)
+    credential = Column(Text, nullable=True)
+    credential_fingerprint = Column(String(64), nullable=False)
+    redispatch = Column(JSONB, nullable=False)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    batch_id = Column(
+        String, ForeignKey("provider_batches.id", ondelete="SET NULL"), nullable=True
+    )
+    result = Column(JSONB, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    # The cell or trial read the stored answer (or its error) itself.
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    # A failure that was raised once; a later call with the same key asks
+    # the provider again.
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    redispatched_at = Column(DateTime(timezone=True), nullable=True)
+    replay_group = Column(String, nullable=True)
+    settled_at = Column(DateTime(timezone=True), nullable=True)
+    # How often a job failed for the provider's capacity and the request went
+    # back to pending, and when it may be submitted again.
+    capacity_retries = Column(Integer, nullable=False, default=0, server_default="0")
+    submit_after = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'submitted', 'succeeded', 'errored', 'expired', 'canceled')",
+            name="ck_provider_batch_requests_status",
+        ),
+        CheckConstraint(
+            "run_kind IN ('evaluation', 'generation')",
+            name="ck_provider_batch_requests_run_kind",
+        ),
+        Index("ix_provider_batch_requests_call_key", "call_key"),
+        Index("ix_provider_batch_requests_run", "run_kind", "run_id"),
+        Index("ix_provider_batch_requests_status", "status"),
+        Index("ix_provider_batch_requests_batch", "batch_id"),
+    )

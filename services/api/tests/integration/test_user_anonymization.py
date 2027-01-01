@@ -23,7 +23,7 @@ from starlette.requests import Request
 
 import extensions
 from auth_module import email_change
-from auth_module.dependencies import get_current_user, require_user
+from auth_module.dependencies import get_current_user_sync, require_user_sync
 from auth_module.service import (
     authenticate_user,
     create_access_token,
@@ -632,9 +632,9 @@ async def test_anonymized_account_cannot_sign_in_or_refresh(async_test_db):
             "headers": [(b"authorization", f"Bearer {access_token}".encode())],
         }
     )
-    assert await db.run_sync(lambda session: get_current_user(request, session)) is None
+    assert await db.run_sync(lambda session: get_current_user_sync(request, session)) is None
     with pytest.raises(HTTPException) as rejected:
-        await db.run_sync(lambda session: require_user(request, session))
+        await db.run_sync(lambda session: require_user_sync(request, session))
     assert rejected.value.status_code == 401
 
 
@@ -651,12 +651,12 @@ async def test_get_current_user_returns_none_for_a_deactivated_account(
         {"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]}
     )
 
-    active = await db.run_sync(lambda session: get_current_user(request, session))
+    active = await db.run_sync(lambda session: get_current_user_sync(request, session))
     assert active is not None and active.id == user.id
 
     user.is_active = False
     await db.commit()
-    assert await db.run_sync(lambda session: get_current_user(request, session)) is None
+    assert await db.run_sync(lambda session: get_current_user_sync(request, session)) is None
 
 
 # --------------------------------------------------------------------------- #

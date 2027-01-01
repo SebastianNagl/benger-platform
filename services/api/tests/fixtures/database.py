@@ -322,6 +322,12 @@ def _create_tables():
                 "last_synced_source VARCHAR(16)",
                 "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
                 "last_checked_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "claimed_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "attempt_at TIMESTAMP WITH TIME ZONE",
+                "ALTER TABLE lti_grade_syncs ADD COLUMN IF NOT EXISTS "
+                "attempt_hash TEXT",
                 "ALTER TABLE project_organizations ADD COLUMN IF NOT EXISTS "
                 "attached_via VARCHAR(16) NOT NULL DEFAULT 'manual' "
                 "CONSTRAINT ck_project_organizations_attached_via "
@@ -570,6 +576,8 @@ def _create_tables():
             # declare); guarded, so a no-op on a fresh DB.
             _run_migration(conn, "173_drop_legacy_questionnaire_columns")
             _run_migration(conn, "188_drop_project_questionnaire_columns")
+            # Migration 202: bug_reports.delivery_claimed_at; guarded.
+            _run_migration(conn, "202_bug_report_delivery_claim")
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "

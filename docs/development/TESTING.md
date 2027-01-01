@@ -68,6 +68,7 @@ Dev and test environments run in parallel on separate Docker networks and ports:
 | API | 8000 | 8002 |
 | Frontend | 3000 | 8090 |
 | Traefik Dashboard | 8080 | 8091 |
+| MinIO | - (internal only) | 9100 |
 
 **Dev network:** `benger-network` (project name: `benger`)
 **Test network:** `benger-test-network` (project name: `benger-test`)
@@ -75,9 +76,17 @@ Dev and test environments run in parallel on separate Docker networks and ports:
 With `COMPOSE_PROJECT_NAME=<name>` set (parallel worktree stacks), the Makefile
 runs the dev stack as project `<name>` and the test stack as `<name>-test`, so
 `make test-prune` never touches the dev stack's volumes. Such a stack's
-PostgreSQL and Redis take a free loopback port instead of 5433 and 6380, so
-several of them run side by side (`make test-status` shows the ports;
-`TEST_DB_PORT` and `TEST_REDIS_PORT` pin them), and `make test-prune` also
+PostgreSQL and Redis take a free loopback port instead of 5433 and 6380
+(`TEST_DB_PORT` and `TEST_REDIS_PORT` pin them). The API, Traefik and MinIO
+cannot take a random port, because the API signs presigned MinIO URLs and
+builds frontend links for their host ports before the containers start;
+they get a fixed block of four ports derived from the project name instead
+(`TEST_PORT_BASE` in the Makefile, between 20000 and 29999), the same on
+every make call (`TEST_API_PORT`, `TEST_TRAEFIK_PORT`,
+`TEST_TRAEFIK_DASHBOARD_PORT` and `TEST_MINIO_PORT` pin them). So several
+full test stacks, E2E included, run side by side, `make test-start` and
+`make test-status` print their URLs, and `make test-e2e` points Playwright at
+the stack's own frontend port. `make test-prune` also
 untags the test images built for it
 (`<name>-test-test-*:latest`), which would otherwise pile up per worktree; the
 default `benger-test` keeps them so the next `make test-start` needs no
@@ -284,12 +293,13 @@ make test-e2e GREP="annotation"
 
 **File:** `.github/workflows/ci.yml`
 
-CI follows benger-extended issue #193: the full suites run locally before a PR is opened, a smoke suite runs on the PR, and the nightly runs everything. `ci.yml` runs the same jobs on every PR into `dev` (day-to-day work) or `main` (releases) and on every push to `main`, where a green run dispatches the `core-updated` event to the private release repository, which builds the images and runs the release. A push to `main` whose git tree the merged release PR's last run already tested (all five gate jobs green) skips the gate and dispatches at once (`release-tree` in `ci.yml`, `scripts/ci_reuse.py`); anything else runs the gate as before.
+CI follows benger-extended issue #193: the full suites run locally before a PR is opened, a smoke suite runs on the PR, and the nightly runs everything. `ci.yml` runs the same jobs on every PR into `dev` (day-to-day work) or `main` (releases) and on every push to `main`, where a green run dispatches the `core-updated` event to the private release repository, which builds the images and runs the release. A push to `main` whose git tree the merged release PR's last run already tested (every job in `REQUIRED_JOBS` of `scripts/ci_reuse.py` green) skips the gate and dispatches at once (`release-tree` in `ci.yml`, `scripts/ci_reuse.py`); anything else runs the gate as before.
 
 - Lint: Prettier, ESLint and the e2e type check for the frontend; ruff, the uv lockfiles, the Celery queue and workers-base contracts, and the Python client and repo script tests for Python
 - API smoke: the tests in `services/api/tests/smoke_manifest.txt`, covering app boot, every migration applied to an empty Postgres up to the one head, login and `/me`, org contexts and org admin scope, project create and list, import job creation, generation and evaluation dispatch, dashboard stats, the extension version handshake and the overlay import surface
 - Workers smoke: the tests in `services/workers/tests/smoke_manifest.txt`, covering the generation loop, the evaluation chord and its resume, project import and export jobs, the Celery queue routing, the overlay import surface and a light `import tasks`
 - Frontend smoke: the Jest files in `services/frontend/smoke_manifest.txt`, covering the API proxy, the auth routes, login, the auth and API client contexts, project creation, data import, the generation and evaluation dialogs and the dashboard
+- Backup job: `infra/helm/benger/test_backup_job.py` runs the rendered backup CronJob's containers, on the image the job builds from `infra/backup-image`, with Docker against PostgreSQL and MinIO, then decrypts and checks what it wrote
 
 Each smoke suite runs in well under a minute of test time, so a job takes about as long as its setup (installing the runner image and dependencies). A test belongs to a smoke suite through its line in the manifest, which is the only definition of the set: the run takes its tests from the manifest, and there is no marker in the code. `scripts/check_smoke.py` runs after each suite and fails the job when a listed test did not run (renamed or deleted), was skipped or failed, and when a test ran that no manifest entry names. To change a suite, edit its manifest and keep it sorted (`LC_ALL=C sort`). Pick tests by critical flow, not by coverage, and keep the suite small: anything else belongs in the nightly.
 

@@ -481,9 +481,11 @@ def test_rubric_path_persists_per_step_evidence_fields():
     assert details["total_score"] == 0.0
     assert set(details) == {
         "scores", "total_score", "total_max", "overall_assessment",
-        "call_metadata", "raw_output", "rubric_id", "grade_points", "passed",
-        "grade_scale_source",
+        "call_metadata", "rubric_id", "grade_points", "passed",
+        "grade_scale_source", "grade_scale_used", "grade_scale_sha256",
     }
+    # The raw answer is stored once, in the row's raw_output column.
+    assert persisted.raw_output == ""
     assert result["total_score"] == 0.0
 
 

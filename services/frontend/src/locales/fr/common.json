@@ -9914,6 +9914,7 @@
     "actionFailed": "Échec de l'action",
     "activate": "Activer",
     "active": "Active",
+    "secondActive": "Seconde active",
     "archive": "Archiver",
     "candidate": "Candidate",
     "dispatchFailed": "Impossible de lancer la génération.",

@@ -39,7 +39,9 @@ kubectl -n <namespace> create job --from=cronjob/<release>-reset reset-$(date +%
 
 A reset scales api/workers/beat to zero, drops and recreates the database,
 restores the dump, and scales back up; the api's startup migration runner then
-brings an older dump to alembic head. A reset that fails mid-way leaves the app
+brings an older dump to alembic head. That is why the api pods of a release with
+`demoReset.enabled` keep migrating on startup even though the migration Job also
+runs on each deploy. A reset that fails mid-way leaves the app
 scaled to zero on purpose: re-run it.
 
 Object storage is not part of the snapshot: nothing deletes objects, the golden

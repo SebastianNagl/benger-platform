@@ -12,7 +12,17 @@ Platform owns the ``task_rubrics`` persistence, the structure contract
   (``source="human"``) and optional penalty lines, optionally activated.
 - ``PUT  …/{rubric_id}`` — edit; a rubric that already scored gradings is
   cloned (response carries ``replaced_rubric_id``).
-- ``POST …/{rubric_id}/activate`` / ``…/archive``.
+- ``POST …/{rubric_id}/activate[?slot=2]`` / ``…/archive``. ``slot=2`` makes
+  the sheet the task's second active sheet (``status = "second_active"``,
+  for two practice grades per submission); it needs the flag
+  ``solution_graphs`` (404 ``feature_disabled`` otherwise).
+- ``GET  …/{rubric_id}/graphs`` / ``…/graphs/{version}``: the solution graph
+  revisions the sheet carries (``task_rubric_graphs``), as summaries and as
+  one revision's document; flag ``solution_graphs``, for those who may see
+  every task's content. Graph revisions are written with their projection
+  by the overlay that owns the graph contract (through
+  ``task_rubric_service``), never through these routes, since only that
+  overlay can check that an outline is the graph's projection.
 
 On a project with ``rubric_review_required`` a sheet is activated only after
 a person confirmed it (``review_state = "confirmed"``, written by the
@@ -25,6 +35,7 @@ Reads need the project-view gate, and a rubric is solution content: it is
 served to those who may see every task's content (editors and contributors,
 on a Safe Exam Browser exam editors only) and, on projects that reveal the
 solution after submitting, to a member for the tasks they have submitted
+(the active and the second active sheet)
 (on projects that reveal only the grading steps, without the step hints,
 section notes and the penalty lines' hints and boundaries).
 Writes use the editor gate (creator / superadmin / org ADMIN+CONTRIBUTOR).
@@ -36,7 +47,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,7 +56,9 @@ from starlette.concurrency import run_in_threadpool
 from app.core.authorization import Permission, auth_service
 from auth_module import User, require_user
 from database import get_async_db
-from project_models import Project, Task, TaskRubric, project_is_deleted
+from feature_flags import SOLUTION_GRAPHS
+from feature_flags.deps import feature_disabled_error, flag_on
+from project_models import Project, Task, TaskRubric, TaskRubricGraph, project_is_deleted
 from services.project_access import (
     can_read_all_task_content_async,
     check_user_can_administer_project_async,
@@ -61,7 +74,9 @@ from rubric_structure import (
     structure_without_guidance,
 )
 from services.rubric_import import MAX_RUBRIC_FILE_BYTES, RubricImportError, parse_rubric_file
+from task_rubric_graphs import GraphRevisionConflict, graph_history, graph_summary
 from task_rubric_service import (
+    ACTIVE_STATUSES,
     UNSET,
     RubricReviewRequired,
     RubricValidationError,
@@ -97,6 +112,8 @@ class TaskRubricResponse(BaseModel):
     prompt_version: Optional[str] = None
     generation_metadata: Optional[Dict[str, Any]] = None
     status: str
+    # The revision id of the sheet's current solution graph, null = none.
+    graph_revision_id: Optional[str] = None
     # Check step: NULL = no check recorded, else "confirmed" / "unusable".
     review_state: Optional[str] = None
     reviewed_at: Optional[datetime] = None
@@ -165,6 +182,25 @@ class RubricStatusResponse(BaseModel):
     status: str
     source: str
     title: Optional[str] = None
+
+
+class GraphRevisionSummary(BaseModel):
+    version: int
+    change: str
+    contract: str
+    scoring_version: Optional[int] = None
+    revision_id: str
+    parent_revision: Optional[str] = None
+    document_sha256: str
+    # The sheet's own Notenschlüssel with this revision row, null = none.
+    grade_scale: Optional[Dict[str, Any]] = None
+    actor_id: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class GraphRevisionResponse(GraphRevisionSummary):
+    rubric_id: str
+    document: Dict[str, Any]
 
 
 async def _get_viewable_project(
@@ -263,11 +299,12 @@ async def _readable_rubric_task_ids(
 def _revealed_view(
     rubric: TaskRubric, *, with_guidance: bool = True
 ) -> Optional[TaskRubricResponse]:
-    """What a member sees of a revealed task's rubric: the active sheet,
-    without how it was made (generator, prompt, author), and without its
-    guidance text unless ``with_guidance``. ``None`` for candidates and
-    archived versions, which are the editors' drafts."""
-    if rubric.status != "active":
+    """What a member sees of a revealed task's rubric: the active sheet (and
+    the second active one), without how it was made (generator, prompt,
+    author), and without its guidance text unless ``with_guidance``.
+    ``None`` for candidates and archived versions, which are the editors'
+    drafts."""
+    if rubric.status not in ACTIVE_STATUSES:
         return None
     update: Dict[str, Any] = {
         "generator_model_id": None,
@@ -293,6 +330,24 @@ def _review_required_error(exc: RubricReviewRequired) -> HTTPException:
             "message": (
                 "This project requires a confirmed check of the grading sheet "
                 "before it becomes active."
+            ),
+        },
+    )
+
+
+def _graph_conflict_error(exc: GraphRevisionConflict) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": exc.code,
+            "rubric_id": exc.rubric_id,
+            "successor_id": exc.successor_id,
+            "current_revision": exc.current_revision,
+            "message": (
+                f"Grading sheet {exc.successor_id} has replaced this one; "
+                "make the change there."
+                if exc.successor_id
+                else "The grading sheet has a newer graph revision in the meantime."
             ),
         },
     )
@@ -366,15 +421,18 @@ async def list_task_rubrics(
     project_id: str,
     task_id: Optional[str] = Query(None, description="Limit to one task"),
     rubric_status: Optional[str] = Query(
-        None, alias="status", description="Filter: candidate | active | archived"
+        None,
+        alias="status",
+        description="Filter: candidate | active | second_active | archived",
     ),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
     """List rubrics for a project, newest first.
 
-    ``?task_id=`` scopes to one task; ``?status=active`` yields at most one
-    row per task (partial unique index). Callers who may not see every
+    ``?task_id=`` scopes to one task; ``?status=active`` (and
+    ``?status=second_active``) yields at most one row per task (partial
+    unique indexes). Callers who may not see every
     task's content get the rubrics of their revealed tasks only.
     """
     project = await _get_viewable_project(project_id, current_user, db)
@@ -505,6 +563,8 @@ async def update_task_rubric_endpoint(
         raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
+    except GraphRevisionConflict as exc:
+        raise _graph_conflict_error(exc)
     await db.commit()
     await db.refresh(result)
     payload = TaskRubricResponse.model_validate(result).model_dump()
@@ -517,15 +577,28 @@ async def update_task_rubric_endpoint(
 async def activate_task_rubric_endpoint(
     project_id: str,
     rubric_id: str,
+    slot: int = Query(
+        1,
+        ge=1,
+        le=2,
+        description="1: the task's active sheet; 2: its second active sheet (flag solution_graphs)",
+    ),
     current_user: User = Depends(require_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """Make this rubric the task's active one (the previous active → candidate)."""
+    """Make this rubric the task's active one (the previous active → candidate),
+    or with ``slot=2`` its second active one (the previous second → candidate)."""
+    if slot == 2 and not await flag_on(db, current_user, SOLUTION_GRAPHS):
+        raise feature_disabled_error(SOLUTION_GRAPHS)
     await _get_editable_project(project_id, current_user, db)
     rubric = await _get_project_rubric(db, project_id, rubric_id)
     task = await _get_project_task(db, project_id, rubric.task_id)
     try:
-        await activate_task_rubric(db, rubric, task, actor_id=str(current_user.id))
+        await activate_task_rubric(
+            db, rubric, task, actor_id=str(current_user.id), slot=slot
+        )
+    except RubricValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid Bewertungsbogen: {exc}")
     except RubricReviewRequired as exc:
         raise _review_required_error(exc)
     await db.commit()
@@ -548,3 +621,63 @@ async def archive_task_rubric_endpoint(
     await db.commit()
     await db.refresh(rubric)
     return _status_response(rubric)
+
+
+# ---------------------------------------------------------------------------
+# Solution graph revisions (read-only)
+# ---------------------------------------------------------------------------
+
+
+async def _graph_readable_rubric(
+    db: AsyncSession, current_user: User, project_id: str, rubric_id: str
+) -> TaskRubric:
+    """The sheet, for a caller with the flag who may see every task's content."""
+    if not await flag_on(db, current_user, SOLUTION_GRAPHS):
+        raise feature_disabled_error(SOLUTION_GRAPHS)
+    project = await _get_viewable_project(project_id, current_user, db)
+    rubric = await _get_project_rubric(db, project_id, rubric_id)
+    if not await can_read_all_task_content_async(db, current_user, project):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have permission to view this rubric's solution graph",
+        )
+    return rubric
+
+
+@router.get("/{rubric_id}/graphs", response_model=List[GraphRevisionSummary])
+async def list_task_rubric_graphs(
+    project_id: str,
+    rubric_id: str,
+    current_user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """The sheet's solution graph revisions, oldest first (the last one is
+    its current graph); empty for a sheet without a graph."""
+    rubric = await _graph_readable_rubric(db, current_user, project_id, rubric_id)
+    return [graph_summary(row) for row in await graph_history(db, rubric.id)]
+
+
+@router.get("/{rubric_id}/graphs/{version}", response_model=GraphRevisionResponse)
+async def get_task_rubric_graph(
+    project_id: str,
+    rubric_id: str,
+    version: int = Path(..., ge=1),
+    current_user: User = Depends(require_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """One graph revision of the sheet with its document."""
+    rubric = await _graph_readable_rubric(db, current_user, project_id, rubric_id)
+    row = (
+        await db.execute(
+            select(TaskRubricGraph).where(
+                TaskRubricGraph.rubric_id == rubric.id, TaskRubricGraph.version == version
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Graph revision not found"
+        )
+    return GraphRevisionResponse(
+        **graph_summary(row), rubric_id=rubric.id, document=row.document
+    )

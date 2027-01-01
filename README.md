@@ -139,7 +139,7 @@ make test-workers    # Workers only
 make test-frontend   # Frontend Jest only
 ```
 
-Test ports (isolated from dev): PostgreSQL 5433, Redis 6380, API 8002, Frontend 8090.
+Test ports (isolated from dev): PostgreSQL 5433, Redis 6380, API 8002, Frontend 8090, MinIO 9100. With `COMPOSE_PROJECT_NAME` set, each test stack gets ports of its own, so several run side by side (see [the testing guide](docs/development/TESTING.md)).
 
 ## Documentation
 

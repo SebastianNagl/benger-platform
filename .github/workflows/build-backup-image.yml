@@ -1,0 +1,108 @@
+name: Build Backup Image
+
+# Builds infra/backup-image (pg_dump 18, age, mc: the image of the backup
+# CronJob, templates/cronjob-backup.yaml) and pushes it to the tag that
+# backup.image in infra/helm/benger/values.yaml names, so the chart default
+# and the published image cannot drift apart. Deployments pin the digest this
+# workflow prints (run summary).
+#
+# A published tag is never overwritten: a deployment that pinned its digest
+# must keep getting the same bytes, and the image's job is too important to
+# change under a tag. When infra/backup-image changes, bump the tag in
+# backup.image (pg18-r1 -> pg18-r2) in the same commit; a push that changes
+# the Dockerfile but keeps a published tag fails here.
+#
+# The package must be readable by the cluster: public on GHCR, or pulled with
+# global.imagePullSecrets (the backup pod uses them).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - infra/backup-image/**
+  workflow_dispatch:
+
+concurrency:
+  group: build-backup-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and push backup image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Read the tag from the chart
+        id: ref
+        run: |
+          pip install pyyaml
+          IMAGE=$(python3 -c "import yaml; print(yaml.safe_load(open('infra/helm/benger/values.yaml'))['backup']['image'])")
+          case "$IMAGE" in
+            *@*)
+              echo "::error::backup.image ($IMAGE) carries a digest; the chart default names the tag this workflow publishes"
+              exit 1 ;;
+            ghcr.io/sebastiannagl/benger-platform/backup:*) ;;
+            *)
+              echo "::error::backup.image ($IMAGE) is not a ghcr.io/sebastiannagl/benger-platform/backup tag"
+              exit 1 ;;
+          esac
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse to overwrite a published tag
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "::error::$IMAGE is already published. Bump the tag of backup.image in infra/helm/benger/values.yaml with the infra/backup-image change."
+            exit 1
+          fi
+
+      - name: Build
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: docker build -t "$IMAGE" infra/backup-image
+
+      # The same end-to-end run as the CI gate, on the exact image about to
+      # be pushed.
+      - name: Test the image with the chart's job
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: python3 infra/helm/benger/test_backup_job.py --image "$IMAGE"
+
+      - name: Push
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: |
+          docker push "$IMAGE"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          DIGEST="${DIGEST#*@}"
+          echo "Pushed $IMAGE@$DIGEST"
+          {
+            echo "Pushed \`$IMAGE\`. Pin it in the deployment values:"
+            echo
+            echo '```yaml'
+            echo "backup:"
+            echo "  image: $IMAGE@$DIGEST"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
