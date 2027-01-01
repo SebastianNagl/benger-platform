@@ -57,9 +57,11 @@ check (.github/workflows/overlay-check.yml) asks the release repository to
 run the overlays' smoke tests against the PR head. That check becomes the
 gate once the release repository's handler and the required "Overlay Smoke"
 status on dev are in place. Before the status can be required, every PR into
-dev has to receive it, also the PRs out of the check's paths and the fork
-and Dependabot PRs, which get no secrets: the handler reports success for
-them, or a neutral status is posted for them (a separate delivery). Until
+dev from a branch of this repository has to receive it, also the PRs out of the check's paths: the handler
+reports success for them, or a neutral status is posted for them (a separate
+delivery). A Dependabot PR gets success with the reason; a fork's PR gets no
+status and waits until a maintainer pushes its branch into this repository,
+where the normal request runs with the overlays. Until
 then the earlier rule still holds: bump ``CORE_API_VERSION`` whenever a
 platform symbol an overlay imports is added, renamed or removed, also
 outside this package, and log it. Once the check is the gate, an import from

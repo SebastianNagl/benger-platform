@@ -18,18 +18,19 @@ name: Overlay Check
 # which starts no build and no release there (those listen for
 # core-updated).
 #
-# Every PR into dev and main carries the status, so it can be a required
-# check without holding up a PR the overlay tests do not apply to:
+# Every PR into dev and main from a branch of this repository carries the
+# status, so it can be a required check without holding up a PR the overlay
+# tests do not apply to:
 #   - a PR that changes nothing under the backend or the extension contract
 #     (the paths in SCOPE below): success, set here;
 #   - a PR opened by Dependabot: success with the reason, set here. Its run
 #     gets no Actions secrets, so it cannot send the request; the release
 #     build tests the update with the overlays before it ships;
-#   - a PR from a fork: success with the reason, set by the job fork (a
-#     pull_request_target run, the only one a fork's PR gets a token for
-#     that can write a status; it checks out nothing and runs none of the
-#     PR's code). It gets no secrets either, and its code must not run next
-#     to the overlays; the reviewer tests it before merging;
+#   - a PR from a fork: no status. Its pull_request run gets no secrets
+#     and a token that cannot write a status, and its code must not run
+#     next to the overlays, so the required check holds it until a
+#     maintainer pushes its branch into this repository and opens the PR
+#     from there, where the job request runs with the overlays;
 #   - any other PR: pending here when the request is sent, then the
 #     handler's result (error here when the request cannot be sent).
 #
@@ -46,15 +47,13 @@ on:
   pull_request:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
-  # Only for the job fork: a pull_request run of a fork's PR gets a token
-  # that cannot write a status.
-  pull_request_target:
-    branches: [main, dev]
-    types: [opened, synchronize, reopened, ready_for_review]
+  # Never pull_request_target: since 2026-12-02 GitHub blocks it in public
+  # repositories that have no Actions policy allowing it, and every such run
+  # ended in startup_failure, a red check on every PR.
 
 # A newer push to the PR replaces the older request.
 concurrency:
-  group: overlay-check-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  group: overlay-check-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -62,9 +61,7 @@ permissions: {}
 jobs:
   request:
     name: Request overlay smoke tests
-    if: >-
-      github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -189,26 +186,3 @@ jobs:
             echo "Requested the overlay smoke tests for $HEAD_SHA against the overlays' $BASE_REF branches."
             echo "The result arrives on this PR as the commit status \"Overlay Smoke\"."
           } >> "$GITHUB_STEP_SUMMARY"
-
-  fork:
-    name: Overlay smoke tests for a fork's PR
-    # No checkout and none of the PR's code: this run has a token that can
-    # write, and the workflow of the base branch.
-    if: >-
-      github.event_name == 'pull_request_target'
-      && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      statuses: write
-    steps:
-      - name: Report a fork's PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          gh api --method POST "repos/$REPOSITORY/statuses/$HEAD_SHA" --silent \
-            -f state=success -f context="Overlay Smoke" -f target_url="$RUN_URL" \
-            -f description="Not run for a fork's PR (no secrets); a maintainer tests it before merging"
