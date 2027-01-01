@@ -4,7 +4,9 @@ Each test runs on a database of its own with just the columns the
 migrations touch, the inline columns typed ``json`` as on production (a
 database built from the migrations has ``jsonb``; a test covers that too).
 Rows are written before the move triggers exist, the way the production rows
-were.
+were. The schema also has migration 213's judge prompts reference, which the
+background move and the orphan sweep of this release expect
+(test_213_content_blobs_judge_prompts.py covers that revision).
 """
 
 import importlib.util
@@ -24,6 +26,7 @@ REVISIONS = {
     209: "209_content_blobs",
     210: "210_content_blobs_backfill",
     211: "211_content_blobs_references",
+    213: "213_content_blobs_judge_prompts",
 }
 
 
@@ -63,12 +66,17 @@ def _engine(url):
     return sa.create_engine(url, isolation_level="AUTOCOMMIT")
 
 
+def _schema(conn, json_type="json"):
+    conn.execute(sa.text(tables_sql(json_type)))
+    migration(209).apply(conn)
+    migration(213).apply(conn)
+
+
 @pytest.fixture
 def engine(empty_database_url):
     engine = _engine(empty_database_url)
     with engine.connect() as conn:
-        conn.execute(sa.text(tables_sql()))
-        migration(209).apply(conn)
+        _schema(conn)
     yield engine
     engine.dispose()
 
@@ -178,7 +186,7 @@ def test_read_functions_return_the_value_wherever_it_is_stored(engine):
         assert conn.execute(sa.text("SELECT case_data(g) FROM generations g WHERE id = 'g0'")).scalar() == CASE
         conn.execute(
             sa.text(
-                "UPDATE task_evaluations SET judge_prompts_used = "
+                "UPDATE task_evaluations SET judge_prompts_used_inline = "
                 "CAST('{\"task_rubric_id\": \"r1\"}' AS json) WHERE id = 'te0'"
             )
         )
@@ -217,8 +225,7 @@ def test_a_jsonb_database_is_moved_too(empty_database_url):
     engine = _engine(empty_database_url)
     try:
         with engine.connect() as conn:
-            conn.execute(sa.text(tables_sql("jsonb")))
-            migration(209).apply(conn)
+            _schema(conn, "jsonb")
             _insert_rows(conn)
             mig = migration(210)
             mig.install(conn)
@@ -237,8 +244,7 @@ def test_downgrade_puts_the_values_back_into_jsonb_columns(empty_database_url):
     engine = _engine(empty_database_url)
     try:
         with engine.connect() as conn:
-            conn.execute(sa.text(tables_sql("jsonb")))
-            migration(209).apply(conn)
+            _schema(conn, "jsonb")
             _insert_rows(conn)
             mig = migration(210)
             mig.install(conn)
@@ -359,6 +365,7 @@ def test_downgrade_puts_every_value_back_inline(engine):
         assert conn.execute(
             sa.text("SELECT count(*) FROM pg_class WHERE relname LIKE 'ix_%_inline_texts'")
         ).scalar() == 0
+        migration(213).revert(conn)
         migration(209).revert(conn)
         assert conn.execute(sa.text("SELECT to_regclass('content_blobs')")).scalar() is None
         assert conn.execute(
@@ -381,7 +388,7 @@ def test_211_indexes_the_references_and_validates_their_keys(engine):
             sa.text(
                 "SELECT c.relname, i.indisvalid FROM pg_index i "
                 "JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'ix_%_sha256' "
-                "ORDER BY 1"
+                "AND c.relname <> 'ix_task_evaluations_judge_prompts_used_sha256' ORDER BY 1"
             )
         ).all()
         assert indexes == [
@@ -390,7 +397,11 @@ def test_211_indexes_the_references_and_validates_their_keys(engine):
             ("ix_task_evaluations_prediction_sha256", True),
         ]
         assert conn.execute(
-            sa.text("SELECT bool_and(convalidated) FROM pg_constraint WHERE conname LIKE 'fk_%_sha256'")
+            sa.text(
+                "SELECT bool_and(convalidated) FROM pg_constraint WHERE conname IN "
+                "('fk_task_evaluations_ground_truth_sha256', "
+                "'fk_task_evaluations_prediction_sha256', 'fk_generations_case_data_sha256')"
+            )
         ).scalar() is True
         with pytest.raises(sa.exc.IntegrityError):
             conn.execute(sa.text("DELETE FROM content_blobs"))

@@ -420,8 +420,13 @@ async def test_an_entity_load_reads_no_blob_unless_the_query_asks(async_test_db)
     event.listen(connection, "before_cursor_execute", listen)
     try:
         row = await _loaded_without_texts(db, task_ids[0])
-        assert not [s for s in seen if content_blobs.TABLE in s]
+        # No lookup of the deferred texts; the judge prompts load with the
+        # entity, as their inline column did (models.TaskEvaluation).
+        assert not [
+            s for s in seen if "ground_truth_sha256 =" in s or "prediction_sha256 =" in s
+        ]
         assert {"_ground_truth_text", "_prediction_text"} <= sa_inspect(row).unloaded
+        assert "_judge_prompts_used_text" not in sa_inspect(row).unloaded
         assert row.metrics == {"score": 1}
 
         db.expunge_all()
@@ -508,8 +513,119 @@ async def test_a_lazy_text_read_on_a_sync_session_works_and_warns_once_per_site(
 
 async def test_undefer_texts_names_fields_and_takes_aliases():
     alias = aliased(TaskEvaluation)
-    assert len(content_blobs.undefer_texts(TaskEvaluation)) == 2
+    # The judge prompts' option is a no-op: they are never deferred.
+    assert len(content_blobs.undefer_texts(TaskEvaluation)) == 3
     assert len(content_blobs.undefer_texts(alias, "prediction")) == 1
     assert len(content_blobs.undefer_texts(Generation)) == 1
     with pytest.raises(ValueError, match="case_data"):
         content_blobs.undefer_texts(TaskEvaluation, "case_data")
+
+
+#: One judge call's prompt provenance (migration 213).
+PROMPTS = {"system_prompt": "Du bist Korrektor.", "evaluation_prompt": "Bewerte.", "task_rubric_id": "r1"}
+
+
+async def test_judge_prompts_are_stored_once_and_none_stores_no_blob(async_test_db, caplog):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=3)
+    first, second, third = (
+        await db.execute(
+            select(TaskEvaluation).where(TaskEvaluation.task_id.in_(task_ids)).order_by(TaskEvaluation.id)
+        )
+    ).scalars().all()
+    first.judge_prompts_used = dict(PROMPTS)
+    second.judge_prompts_used = dict(PROMPTS)
+    third.judge_prompts_used = None
+    await db.commit()
+    ids = [first.id, second.id, third.id]
+
+    stored = (
+        await db.execute(
+            text(
+                "SELECT id, judge_prompts_used_inline, judge_prompts_used_sha256 FROM task_evaluations "
+                "WHERE id = ANY(:ids) ORDER BY id"
+            ),
+            {"ids": ids},
+        )
+    ).all()
+    assert [r.judge_prompts_used_inline for r in stored] == [None] * 3
+    sha = content_blobs.digest(json.dumps(PROMPTS))
+    assert [r.judge_prompts_used_sha256 for r in stored] == [sha, sha, None]
+    assert await _bodies(db, {sha}) == {sha: json.dumps(PROMPTS)}
+
+    db.expunge_all()
+    with caplog.at_level(logging.ERROR, logger="content_blobs"):
+        loaded = {
+            e.id: e.judge_prompts_used
+            for e in (
+                await db.execute(select(TaskEvaluation).where(TaskEvaluation.id.in_(ids)))
+            ).scalars()
+        }
+    assert loaded == {first.id: PROMPTS, second.id: PROMPTS, third.id: None}
+    # A row without judge prompts is no lost text.
+    assert _errors(caplog) == []
+    assert (
+        await db.execute(select(TaskEvaluation.judge_prompts_used).where(TaskEvaluation.id == first.id))
+    ).scalar() == PROMPTS
+    # Raw SQL in attribute notation (the rubric overlay's) reads the function.
+    assert (
+        await db.execute(
+            text("SELECT te.judge_prompts_used::jsonb ->> 'task_rubric_id' FROM task_evaluations te WHERE id = :id"),
+            {"id": first.id},
+        )
+    ).scalar() == "r1"
+
+
+async def test_inline_judge_prompts_read_until_the_background_move_takes_them(async_test_db, caplog):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=2)
+    with_prompts, json_null = await _evaluation_ids(db, task_ids)
+    # Rows as they were before migration 213: the value inline, no reference;
+    # the JSON column stored None as JSON null.
+    for te_id, value in ((with_prompts, json.dumps(PROMPTS)), (json_null, "null")):
+        await db.execute(
+            text("UPDATE task_evaluations SET judge_prompts_used_inline = CAST(:v AS json) WHERE id = :id"),
+            {"v": value, "id": te_id},
+        )
+    db.expunge_all()
+    assert (await db.get(TaskEvaluation, with_prompts)).judge_prompts_used == PROMPTS
+    assert (await db.get(TaskEvaluation, json_null)).judge_prompts_used is None
+
+    with caplog.at_level(logging.ERROR, logger="content_blobs"):
+        moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s, batch=5))
+    assert moved == {"task_evaluations": 2, "generations": 0}
+    assert _errors(caplog) == []
+    rows = dict(
+        (
+            await db.execute(
+                text(
+                    "SELECT id, judge_prompts_used_sha256 FROM task_evaluations "
+                    "WHERE id = ANY(:ids) AND judge_prompts_used_inline IS NULL"
+                ),
+                {"ids": [with_prompts, json_null]},
+            )
+        ).all()
+    )
+    assert rows == {with_prompts: content_blobs.digest(json.dumps(PROMPTS)), json_null: None}
+    db.expunge_all()
+    assert (await db.get(TaskEvaluation, with_prompts)).judge_prompts_used == PROMPTS
+    assert (await db.get(TaskEvaluation, json_null)).judge_prompts_used is None
+
+
+async def test_core_rows_carry_the_judge_prompts_reference(async_test_db):
+    db = async_test_db
+    rows = [
+        {"id": "a", "judge_prompts_used": dict(PROMPTS), "metrics": {}},
+        {"id": "b", "judge_prompts_used": None, "metrics": {}},
+    ]
+
+    def run(session):
+        return content_blobs.externalize_rows(
+            session.connection(), rows, content_blobs.TASK_EVALUATION_FIELDS
+        )
+
+    out = await db.run_sync(run)
+    assert [r["judge_prompts_used_sha256"] for r in out] == [content_blobs.digest(json.dumps(PROMPTS)), None]
+    assert all("judge_prompts_used" not in r for r in out)
