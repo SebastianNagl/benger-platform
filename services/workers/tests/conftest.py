@@ -105,6 +105,22 @@ _shared_dir = (
 if _shared_dir not in sys.path:
     sys.path.insert(0, _shared_dir)
 
+# A content text (content_blobs) read from a row loaded without it is a lazy
+# load: one query per row on a sync session, an error on an async one. Read
+# by product code, it fails the test, so a path that reads texts must load
+# them (content_blobs.undefer_texts); test code may read them lazily.
+import content_blobs  # noqa: E402
+
+_TESTS_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
+
+
+def _raise_on_lazy_text_load(message, site):
+    if not os.path.abspath(site[0]).startswith(_TESTS_DIR):
+        raise content_blobs.LazyTextLoad(f"{message} (at {site[0]}:{site[1]})")
+
+
+content_blobs.lazy_text_load_handler = _raise_on_lazy_text_load
+
 # Remove ALL paths that could resolve to the API's modules.
 # On the self-hosted CI runner, the API directory ends up in sys.path
 # (likely via .pth files or shared Python environment), causing

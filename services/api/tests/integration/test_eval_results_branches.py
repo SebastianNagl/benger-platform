@@ -68,8 +68,9 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
+import content_blobs
 from auth_module.dependencies import require_user
 from auth_module.models import User as AuthUser
 from main import app
@@ -121,6 +122,21 @@ def _as_user(db_user, is_superadmin=None):
 
 def _uid() -> str:
     return str(uuid.uuid4())
+
+
+@contextmanager
+def _statements(connection):
+    """The SQL the session's connection runs inside the block."""
+    seen = []
+
+    def listen(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    event.listen(connection, "before_cursor_execute", listen)
+    try:
+        yield seen
+    finally:
+        event.remove(connection, "before_cursor_execute", listen)
 
 
 async def _make_owner(db, *, name="Test Admin", is_superadmin=True):
@@ -633,6 +649,52 @@ class TestDistributionBranches:
         assert q["q3"] < body["max"]
         assert len(body["histogram"]) == 10
 
+    @pytest.mark.asyncio
+    async def test_distribution_reads_no_text(self, async_test_client, async_test_db):
+        """A score-only view: the rows are loaded without their reference
+        and answer texts (content_blobs), so no blob is read."""
+        owner = await _make_owner(async_test_db)
+        org = await _make_org(async_test_db)
+        p, tasks = await _setup_project(async_test_db, owner, org, num_tasks=3)
+        er = await _make_eval_run(async_test_db, p)
+        for t, v in zip(tasks, [0.2, 0.4, 0.6]):
+            await _make_task_evaluation(async_test_db, er, t, metrics={"score": v})
+        await async_test_db.commit()
+
+        connection = (await async_test_db.connection()).sync_connection
+        with _as_user(owner), _statements(connection) as seen:
+            resp = await async_test_client.get(f"{BASE}/{er.id}/metrics/score/distribution")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["mean"] == pytest.approx(0.4)
+        assert any("FROM task_evaluations" in s for s in seen)
+        assert not [s for s in seen if content_blobs.TABLE in s]
+
+    @pytest.mark.asyncio
+    async def test_samples_page_reads_the_texts_with_the_rows(
+        self, async_test_client, async_test_db
+    ):
+        """A detail view: the page's rows come with their texts in the one
+        query that loads them (no lazy load per row on the async session)."""
+        owner = await _make_owner(async_test_db)
+        org = await _make_org(async_test_db)
+        p, tasks = await _setup_project(async_test_db, owner, org, num_tasks=3)
+        er = await _make_eval_run(async_test_db, p)
+        for i, t in enumerate(tasks):
+            await _make_task_evaluation(
+                async_test_db, er, t, ground_truth=f"Muster {i}", prediction={"value": f"Antwort {i}"}
+            )
+        await async_test_db.commit()
+        async_test_db.expunge_all()
+
+        connection = (await async_test_db.connection()).sync_connection
+        with _as_user(owner), _statements(connection) as seen:
+            resp = await async_test_client.get(f"{BASE}/{er.id}/samples")
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        assert sorted(i["ground_truth"] for i in items) == ["Muster 0", "Muster 1", "Muster 2"]
+        assert sorted(i["prediction"]["value"] for i in items) == ["Antwort 0", "Antwort 1", "Antwort 2"]
+        assert len([s for s in seen if content_blobs.TABLE in s]) == 1
+
 
 # ===========================================================================
 # results — GET /{evaluation_id}/confusion-matrix
@@ -686,7 +748,9 @@ class TestConfusionMatrixBranches:
         # DB-state: rows exist for the field, but no value subkey.
         rows = (
             await async_test_db.execute(
-                select(TaskEvaluation).where(
+                select(TaskEvaluation)
+                .options(*content_blobs.undefer_texts(TaskEvaluation))
+                .where(
                     TaskEvaluation.evaluation_id == er.id,
                     TaskEvaluation.field_name == "answer",
                 )
@@ -701,6 +765,30 @@ class TestConfusionMatrixBranches:
             )
         assert resp.status_code == 400, resp.text
         assert "No valid ground truth/prediction pairs" in resp.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_confusion_matrix_reads_plain_text_values(self, async_test_client, async_test_db):
+        """The workers store the reference and the answer as the text itself,
+        not as ``{"value": ...}``: those rows are classes as well (they used
+        to fail the endpoint with a 500)."""
+        owner = await _make_owner(async_test_db)
+        org = await _make_org(async_test_db)
+        p, tasks = await _setup_project(async_test_db, owner, org, num_tasks=3)
+        er = await _make_eval_run(async_test_db, p)
+        pairs = [("Ja", "ja"), ("Nein", "Ja"), ("Nein", {"value": "nein"})]
+        for t, (gt, pred) in zip(tasks, pairs):
+            await _make_task_evaluation(
+                async_test_db, er, t, field_name="answer", ground_truth=gt, prediction=pred
+            )
+        await async_test_db.commit()
+
+        with _as_user(owner):
+            resp = await async_test_client.get(f"{BASE}/{er.id}/confusion-matrix?field_name=answer")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["labels"] == ["ja", "nein"]
+        assert body["matrix"] == [[1, 0], [1, 1]]
+        assert body["accuracy"] == pytest.approx(2 / 3)
 
     @pytest.mark.asyncio
     async def test_confusion_matrix_perfect_diagonal_accuracy_one(

@@ -9,6 +9,7 @@ means a test that patches `_get_task_data_availability` on this module
 reaches both the handler's direct call and the helper's internal call.
 """
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+import content_blobs
 import current_scores
 from evaluation_run_models import without_moverscore_corpora
 from human_graded_metrics import sql_scored_run
@@ -1487,6 +1488,7 @@ async def get_sample_result_by_task_model(
                     (
                         await db.execute(
                             select(TaskEvaluation)
+                            .options(*content_blobs.undefer_texts(TaskEvaluation))
                             .join(Annotation, TaskEvaluation.annotation_id == Annotation.id)
                             .join(DBEvaluationRun, TaskEvaluation.evaluation_id == DBEvaluationRun.id)
                             .where(
@@ -1506,6 +1508,7 @@ async def get_sample_result_by_task_model(
             # Generation-based evaluation: join on Generation model
             q = (
                 select(TaskEvaluation)
+                .options(*content_blobs.undefer_texts(TaskEvaluation))
                 .join(
                     GenerationModel,
                     TaskEvaluation.generation_id == GenerationModel.id,

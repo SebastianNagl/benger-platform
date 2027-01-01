@@ -85,6 +85,22 @@ os.environ.setdefault("CELERY_RESULT_BACKEND", "cache+memory://")
 # setting it far too late, after the engine was already built.
 os.environ.setdefault("TESTING", "true")
 
+# A content text (content_blobs) read from a row loaded without it is a lazy
+# load: one query per row on a sync session, an error on an async one. Read
+# by product code, it fails the test, so a path that reads texts must load
+# them (content_blobs.undefer_texts); test code may read them lazily.
+import content_blobs  # noqa: E402
+
+_TESTS_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
+
+
+def _raise_on_lazy_text_load(message, site):
+    if not os.path.abspath(site[0]).startswith(_TESTS_DIR):
+        raise content_blobs.LazyTextLoad(f"{message} (at {site[0]}:{site[1]})")
+
+
+content_blobs.lazy_text_load_handler = _raise_on_lazy_text_load
+
 # Register fixture modules — pytest discovers all fixtures from these modules
 pytest_plugins = [
     "tests.fixtures.database",

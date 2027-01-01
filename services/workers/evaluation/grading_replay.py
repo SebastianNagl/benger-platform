@@ -149,9 +149,10 @@ def replay_row(db, row: Any, config: Dict[str, Any], *, user_id: Optional[str],
 
     task_data = _case_facts(db, task.project_id, task.data, config)
     project_config = _project_eval_config(db, task.project_id)
+    prediction = row.prediction  # loaded with the row, read before the commit expires it
     db.commit()  # no transaction stays open during the judge calls
     replayed = inline_judge_row(
-        judge, evaluator=evaluator, task_data=task_data, prediction=row.prediction,
+        judge, evaluator=evaluator, task_data=task_data, prediction=prediction,
         metric_params=params, task_rubric=sheet, row={}, metric=metric,
         project_config=project_config,
         # The mode the grading ran in, whatever the project is set to now.
@@ -180,6 +181,7 @@ def replay_evaluation(db, evaluation_id: str, config_id: str, *, user_id: Option
     ``evaluation_id`` (at most ``limit``) and report per row and in sum.
     ``user_id`` defaults to the project's creator, ``organization_id`` to
     the run's billing organization."""
+    import content_blobs
     from models import EvaluationRun, TaskEvaluation
     from project_models import Project
 
@@ -195,6 +197,7 @@ def replay_evaluation(db, evaluation_id: str, config_id: str, *, user_id: Option
     organization_id = organization_id or meta.get("organization_id")
     query = (
         db.query(TaskEvaluation)
+        .options(*content_blobs.undefer_texts(TaskEvaluation, "prediction"))
         .filter(TaskEvaluation.evaluation_id == evaluation_id,
                 TaskEvaluation.evaluation_config_id == config_id)
         .order_by(TaskEvaluation.created_at, TaskEvaluation.id)

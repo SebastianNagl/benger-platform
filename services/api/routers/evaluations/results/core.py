@@ -2,6 +2,7 @@
 Evaluation results listing, export, and per-sample listing endpoints.
 """
 from ._common import *  # noqa: F401,F403  (binds _common.__all__ — the shared surface)
+import content_blobs  # noqa: E402
 from evaluation_run_models import without_moverscore_corpora  # noqa: E402
 
 
@@ -305,6 +306,7 @@ async def get_evaluation_samples(
             (
                 await db.execute(
                     select(TaskEvaluation)
+                    .options(*content_blobs.undefer_texts(TaskEvaluation))
                     .where(*conditions)
                     .order_by(TaskEvaluation.created_at.desc())
                     .offset(offset)

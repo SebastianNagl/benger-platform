@@ -3,9 +3,11 @@
 ``TaskEvaluation.ground_truth`` / ``prediction`` and ``Generation.case_data``
 keep their names and values for every reader and writer; these tests check
 that a text is stored once, read back unchanged (also through an async
-session, with no lazy load), selectable as a column, replaced by pointing to
-another blob, read from the old inline column while a row has no reference,
-and deleted once no row references it (a purged project leaves no text).
+session, with no lazy load, when the query loads it), selectable as a
+column, replaced by pointing to another blob, read from the old inline
+column while a row has no reference, and deleted once no row references it
+(a purged project leaves no text). An entity load without the texts reads
+no blob, and a later read of a text is reported.
 """
 
 import json
@@ -13,7 +15,10 @@ import logging
 import uuid
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import MissingGreenlet
+from sqlalchemy.orm import aliased
 
 import content_blobs
 from models import ContentBlob, Generation, TaskEvaluation
@@ -21,6 +26,10 @@ from tests.integration.test_project_purge import _seed_generated_project, run_pu
 from tests.integration.test_participant_tier import _user
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+
+#: Loader options of a query that reads the texts.
+TE_TEXTS = content_blobs.undefer_texts(TaskEvaluation)
+GEN_TEXTS = content_blobs.undefer_texts(Generation)
 
 
 async def _refs(db, project_task_ids):
@@ -67,11 +76,15 @@ async def test_equal_texts_are_stored_once_and_read_back_unchanged(async_test_db
 
     db.expunge_all()
     loaded = (
-        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id.in_(task_ids)))
+        await db.execute(
+            select(TaskEvaluation).options(*TE_TEXTS).where(TaskEvaluation.task_id.in_(task_ids))
+        )
     ).scalars().all()
     # Loaded with the entity: reading the attributes needs no further query.
     assert [(e.ground_truth, e.prediction) for e in loaded] == [({"v": "a"}, {"v": "b"})] * 3
-    gens = (await db.execute(select(Generation).where(Generation.task_id.in_(task_ids)))).scalars().all()
+    gens = (
+        await db.execute(select(Generation).options(*GEN_TEXTS).where(Generation.task_id.in_(task_ids)))
+    ).scalars().all()
     assert {g.case_data for g in gens} == {"Fall"}
 
 
@@ -111,7 +124,7 @@ async def test_a_new_text_points_to_another_blob_and_leaves_the_old_one(async_te
     bodies = await _bodies(db, {old_sha, first.prediction_sha256})
     assert bodies == {old_sha: json.dumps({"v": "b"}), first.prediction_sha256: json.dumps({"v": "revised"})}
     db.expunge_all()
-    again = await db.get(TaskEvaluation, first.id)
+    again = await db.get(TaskEvaluation, first.id, options=TE_TEXTS)
     assert again.prediction == {"v": "revised"}
 
 
@@ -133,7 +146,7 @@ async def test_a_row_without_a_reference_reads_its_inline_value_until_it_is_writ
         {"gt": '"inline reference"', "p": '{"value": "inline answer"}', "id": te.id},
     )
     db.expunge_all()
-    legacy = await db.get(TaskEvaluation, te.id)
+    legacy = await db.get(TaskEvaluation, te.id, options=TE_TEXTS)
     assert (legacy.ground_truth, legacy.prediction) == ("inline reference", {"value": "inline answer"})
     assert (
         await db.execute(select(TaskEvaluation.prediction).where(TaskEvaluation.id == te.id))
@@ -166,7 +179,7 @@ async def test_a_row_without_a_reference_reads_its_inline_value_until_it_is_writ
         stored.ground_truth_sha256: '"inline reference"'
     }
     db.expunge_all()
-    again = await db.get(TaskEvaluation, te.id)
+    again = await db.get(TaskEvaluation, te.id, options=TE_TEXTS)
     assert (again.ground_truth, again.prediction) == ("inline reference", {"value": "graded again"})
 
 
@@ -222,7 +235,9 @@ async def test_a_purged_project_leaves_no_text_behind(async_test_db):
     assert only_sha not in present
     assert set(present) == {shared_sha, content_blobs.digest("Fall")}
     kept_row = (
-        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == kept_tasks[0]))
+        await db.execute(
+            select(TaskEvaluation).options(*TE_TEXTS).where(TaskEvaluation.task_id == kept_tasks[0])
+        )
     ).scalar_one()
     assert kept_row.ground_truth == {"v": "a"}
 
@@ -296,8 +311,8 @@ async def test_the_background_move_and_the_trigger_leave_no_inline_text(async_te
     ).all()
     assert {(r.ground_truth, r.prediction) for r in rows} == {(None, None)}
     db.expunge_all()
-    assert (await db.get(TaskEvaluation, first)).prediction == "roh geschrieben"
-    assert (await db.get(TaskEvaluation, second)).ground_truth == "alt"
+    assert (await db.get(TaskEvaluation, first, options=TE_TEXTS)).prediction == "roh geschrieben"
+    assert (await db.get(TaskEvaluation, second, options=TE_TEXTS)).ground_truth == "alt"
 
 
 async def _lose_prediction(db, te_id):
@@ -322,7 +337,7 @@ async def test_a_row_without_text_or_reference_is_logged_when_read(async_test_db
     db.expunge_all()
 
     with caplog.at_level(logging.ERROR, logger="content_blobs"):
-        lost = await db.get(TaskEvaluation, te.id)
+        lost = await db.get(TaskEvaluation, te.id, options=TE_TEXTS)
         assert lost.prediction is None
         assert lost.prediction is None
         assert lost.ground_truth is not None
@@ -383,3 +398,118 @@ async def test_a_move_run_that_moves_nothing_reports_nothing(async_test_db, capl
         moved = await db.run_sync(lambda s: content_blobs.move_inline_texts(s, batch=5))
     assert moved == {"task_evaluations": 0, "generations": 0}
     assert _errors(caplog) == []
+
+
+async def _loaded_without_texts(db, task_id):
+    db.expunge_all()
+    return (
+        await db.execute(select(TaskEvaluation).where(TaskEvaluation.task_id == task_id))
+    ).scalar_one()
+
+
+async def test_an_entity_load_reads_no_blob_unless_the_query_asks(async_test_db):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    connection = (await db.connection()).sync_connection
+    seen = []
+
+    def listen(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    event.listen(connection, "before_cursor_execute", listen)
+    try:
+        row = await _loaded_without_texts(db, task_ids[0])
+        assert not [s for s in seen if content_blobs.TABLE in s]
+        assert {"_ground_truth_text", "_prediction_text"} <= sa_inspect(row).unloaded
+        assert row.metrics == {"score": 1}
+
+        db.expunge_all()
+        seen.clear()
+        row = (
+            await db.execute(
+                select(TaskEvaluation).options(*TE_TEXTS).where(TaskEvaluation.task_id == task_ids[0])
+            )
+        ).scalar_one()
+        assert (row.ground_truth, row.prediction) == ({"v": "a"}, {"v": "b"})
+        # One query, the lookups inside it.
+        assert len(seen) == 1 and content_blobs.TABLE in seen[0]
+
+        seen.clear()
+        gen = (
+            await db.execute(
+                select(Generation)
+                .options(*GEN_TEXTS)
+                .where(Generation.task_id == task_ids[0])
+                .limit(1)
+            )
+        ).scalar_one()
+        assert gen.case_data == "Fall" and len(seen) == 1
+    finally:
+        event.remove(connection, "before_cursor_execute", listen)
+
+
+async def test_a_text_read_lazily_on_an_async_session_is_reported_and_fails(
+    async_test_db, monkeypatch
+):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    row = await _loaded_without_texts(db, task_ids[0])
+    reported = []
+    monkeypatch.setattr(
+        content_blobs, "lazy_text_load_handler", lambda message, site: reported.append((message, site))
+    )
+
+    with pytest.raises(MissingGreenlet):
+        row.prediction
+    assert len(reported) == 1
+    message, (path, _line) = reported[0]
+    assert "TaskEvaluation.prediction" in message and "undefer_texts" in message
+    assert path == __file__
+
+
+async def test_the_test_suite_fails_a_lazy_text_read_in_product_code(async_test_db):
+    """The suite's handler (tests/conftest.py) raises for a read outside the
+    tests, before the load: here the export serializer on a row loaded
+    without its texts."""
+    from serializers import serialize_task_evaluation
+
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=1)
+    row = await _loaded_without_texts(db, task_ids[0])
+
+    with pytest.raises(content_blobs.LazyTextLoad, match="serializers.py"):
+        serialize_task_evaluation(row, mode="full")
+
+
+async def test_a_lazy_text_read_on_a_sync_session_works_and_warns_once_per_site(
+    async_test_db, monkeypatch, caplog
+):
+    db = async_test_db
+    owner = await _user(db)
+    _p, task_ids = await _seed_generated_project(db, owner, tasks=3)
+    monkeypatch.setattr(content_blobs, "lazy_text_load_handler", content_blobs._warn_once_per_site)
+    monkeypatch.setattr(content_blobs, "_warned_sites", set())
+    db.expunge_all()
+
+    def read(session):
+        rows = session.query(TaskEvaluation).filter(TaskEvaluation.task_id.in_(task_ids)).all()
+        return [row.prediction for row in rows]
+
+    with caplog.at_level(logging.WARNING, logger="content_blobs"):
+        values = await db.run_sync(read)
+    assert values == [{"v": "b"}] * 3
+    warnings = [r.getMessage() for r in caplog.records if r.name == "content_blobs"]
+    assert len(warnings) == 1
+    assert "TaskEvaluation.prediction" in warnings[0] and __file__ in warnings[0]
+
+
+async def test_undefer_texts_names_fields_and_takes_aliases():
+    alias = aliased(TaskEvaluation)
+    assert len(content_blobs.undefer_texts(TaskEvaluation)) == 2
+    assert len(content_blobs.undefer_texts(alias, "prediction")) == 1
+    assert len(content_blobs.undefer_texts(Generation)) == 1
+    with pytest.raises(ValueError, match="case_data"):
+        content_blobs.undefer_texts(TaskEvaluation, "case_data")

@@ -1206,7 +1206,11 @@ def stream_comprehensive_project_data_json(
     # --- generations (very heavy: response_content) ---
     yield '"generations": ['
     first = True
-    gen_q = db.query(Generation).filter(Generation.task_id.in_(task_id_subq))
+    gen_q = (
+        db.query(Generation)
+        .options(*content_blobs.undefer_texts(Generation))
+        .filter(Generation.task_id.in_(task_id_subq))
+    )
     for gen in _drain(gen_q):
         yield ("" if first else ",") + json.dumps(
             serialize_generation(gen, mode="full"), ensure_ascii=False
@@ -1301,6 +1305,7 @@ def stream_comprehensive_project_data_json(
         # it the heap order of the IN-query may differ between runs.
         te_q = (
             db.query(TaskEvaluation)
+            .options(*content_blobs.undefer_texts(TaskEvaluation))
             .filter(TaskEvaluation.evaluation_id.in_(eval_run_ids))
             .order_by(TaskEvaluation.id)
         )
@@ -1660,7 +1665,11 @@ def stream_export_ndjson(
         yield _emit("response_generation", serialize_response_generation_row(rg))
 
     # --- generations (very heavy: response_content) ---
-    for gen in _drain(db.query(Generation).filter(Generation.task_id.in_(task_id_subq))):
+    for gen in _drain(
+        db.query(Generation)
+        .options(*content_blobs.undefer_texts(Generation))
+        .filter(Generation.task_id.in_(task_id_subq))
+    ):
         yield _emit("generation", serialize_generation(gen, mode="full"))
         stats["total_generations"] += 1
 
@@ -1698,6 +1707,7 @@ def stream_export_ndjson(
         markers = current_task_evaluation_markers(db, project, eval_run_ids, method_answer)
         for te in _drain(
             db.query(TaskEvaluation)
+            .options(*content_blobs.undefer_texts(TaskEvaluation))
             .filter(TaskEvaluation.evaluation_id.in_(eval_run_ids))
             .order_by(TaskEvaluation.id)
         ):
