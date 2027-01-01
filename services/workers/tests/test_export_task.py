@@ -72,22 +72,29 @@ class _FakeQuery:
 
 
 class _FakeSession:
-    """Minimal Session stand-in: routes query(model) by class to a fixture."""
+    """Minimal Session stand-in: routes query(model) by class to a fixture.
+    Tracks an open transaction the way a real session does: a query begins
+    one, commit/rollback ends it."""
 
     def __init__(self, by_model):
         self._by_model = by_model
         self.commits = 0
         self.rollbacks = 0
         self.closed = False
+        self.expire_on_commit = True
+        self.in_tx = False
 
     def query(self, model):
+        self.in_tx = True
         return _FakeQuery(self._by_model.get(model))
 
     def commit(self):
         self.commits += 1
+        self.in_tx = False
 
     def rollback(self):
         self.rollbacks += 1
+        self.in_tx = False
 
     def close(self):
         self.closed = True
@@ -259,6 +266,40 @@ def test_export_multipart_concatenates_parts(_patched):
     expected = "".join(chunks).encode("utf-8")
     assert job.byte_size == len(expected)
     assert _stored_bytes(storage, job.object_key) == expected
+
+
+def test_export_storage_calls_run_with_no_transaction_open(_patched):
+    """The generator reads over a server-side cursor inside the session's
+    transaction. The storage calls (up to 10 attempts at a 60 s read
+    timeout each) ran between its fetches, so a stalled part upload left
+    the backend idle in transaction past the workers' 60 s timeout and
+    lost the export. The rows are now read first, then uploaded."""
+    workers_tasks, storage, job, project, session, set_generator = _patched
+    block = "B" * (5 * 1024 * 1024)
+
+    def _reading():
+        for chunk in (block, block, block):
+            session.in_tx = True  # a fetch from the server-side cursor
+            yield chunk
+
+    set_generator(_reading)
+    open_during = []
+    for name in ("create_multipart_upload", "upload_part", "complete_multipart_upload"):
+        real = getattr(storage, name)
+
+        def _seen(*args, _real=real, **kwargs):
+            open_during.append(session.in_tx)
+            return _real(*args, **kwargs)
+
+        setattr(storage, name, _seen)
+
+    result = workers_tasks.export_project("job-1")
+
+    assert result["status"] == "completed"
+    # create, an 8MB part, the 7MB tail, complete
+    assert len(open_during) == 4
+    assert not any(open_during), open_during
+    assert _stored_bytes(storage, job.object_key) == (block * 3).encode("utf-8")
 
 
 def test_export_gzip_format_stores_decompressible_blob(_patched):

@@ -114,8 +114,23 @@ def _call_single(db, judge, *, metric_type, **overrides):
             return _evaluate_llm_judge_single(**kwargs)
 
 
+@pytest.fixture
+def written_rows():
+    """The rows the judge hands to its writer
+    (``orchestration.write_grading_row``), which writes them in a short
+    transaction of its own after the judge call."""
+    rows = []
+
+    def _write(db, row):
+        rows.append(row)
+        return "written"
+
+    with patch("evaluation.orchestration.write_grading_row", side_effect=_write):
+        yield rows
+
+
 class TestEvaluateLLMJudgeSingleCriterionArm:
-    def test_one_to_five_scale_is_normalized(self):
+    def test_one_to_five_scale_is_normalized(self, written_rows):
         """score_scale='1-5' → the raw score is mapped to [0,1] via
         ``(raw - 1) / 4`` (4307). A raw 5 → 1.0, persisted + passed."""
         db = MagicMock()
@@ -128,12 +143,13 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
         # Derived criterion from the metric name (not the classic/custom fallback).
         _, ckwargs = judge._evaluate_single_criterion.call_args
         assert ckwargs["criterion"] == "correctness"
-        row = db.add.call_args.args[0]
-        assert row.metrics["llm_judge_correctness"] == pytest.approx(1.0)
-        assert row.passed is True
+        [row] = written_rows
+        assert row["metrics"]["llm_judge_correctness"] == pytest.approx(1.0)
+        assert row["passed"] is True
+        # The read transaction ended before the judge call.
         db.commit.assert_called_once()
 
-    def test_one_to_five_scale_midpoint_below_threshold_not_passed(self):
+    def test_one_to_five_scale_midpoint_below_threshold_not_passed(self, written_rows):
         """Raw 2 on the 1-5 scale → (2-1)/4 = 0.25 < 0.5 → passed=False (4326)."""
         db = MagicMock()
         judge = _single_criterion_judge(score=2, score_scale="1-5")
@@ -141,10 +157,10 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
         result = _call_single(db, judge, metric_type="llm_judge_correctness")
 
         assert result["score"] == pytest.approx(0.25)
-        row = db.add.call_args.args[0]
-        assert row.passed is False
+        [row] = written_rows
+        assert row["passed"] is False
 
-    def test_classic_metric_falls_back_to_first_configured_criterion(self):
+    def test_classic_metric_falls_back_to_first_configured_criterion(self, written_rows):
         """``llm_judge_classic`` carries no single criterion in its name, so the
         helper falls back to ``llm_judge.criteria[0]`` (4283-4285)."""
         db = MagicMock()
@@ -158,7 +174,7 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
         _, ckwargs = judge._evaluate_single_criterion.call_args
         assert ckwargs["criterion"] == "depth"  # criteria[0]
 
-    def test_custom_metric_with_empty_criteria_uses_helpfulness_default(self):
+    def test_custom_metric_with_empty_criteria_uses_helpfulness_default(self, written_rows):
         """``llm_judge_custom`` + no configured criteria → the final
         ``"helpfulness"`` literal default (4285)."""
         db = MagicMock()
@@ -170,7 +186,7 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
         _, ckwargs = judge._evaluate_single_criterion.call_args
         assert ckwargs["criterion"] == "helpfulness"
 
-    def test_no_score_in_result_raises_runtime_error(self):
+    def test_no_score_in_result_raises_runtime_error(self, written_rows):
         """The single-criterion call returns a payload without a ``score`` key
         → the helper raises RuntimeError carrying the error_message (4299-4303)
         instead of persisting a bogus row."""
@@ -207,9 +223,9 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
                         organization_id=None,
                     )
 
-        db.commit.assert_not_called()
+        assert written_rows == []
 
-    def test_none_result_raises_with_default_message(self):
+    def test_none_result_raises_with_default_message(self, written_rows):
         """``_evaluate_single_criterion`` returns None → RuntimeError with the
         synthesized ``"produced no score for <criterion>"`` message (4299-4303,
         the ``raw is None`` arm of the guard)."""
@@ -229,7 +245,7 @@ class TestEvaluateLLMJudgeSingleCriterionArm:
                 with pytest.raises(RuntimeError, match="no score for correctness"):
                     _call_single(db, judge, metric_type="llm_judge_correctness")
 
-        db.commit.assert_not_called()
+        assert written_rows == []
 
 
 # ===========================================================================

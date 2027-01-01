@@ -52,6 +52,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from session_transactions import end_transaction
+
 logger = logging.getLogger(__name__)
 
 REALTIME = "realtime"
@@ -458,20 +460,28 @@ def _fail_requests(db, ids: Iterable[str], message: str) -> None:
 
 
 def _submit_job(
-    provider: str, endpoint: str, api_key: str, requests: Iterable[Tuple[str, Dict[str, Any]]]
+    db, provider: str, endpoint: str, api_key: str, ids: List[str]
 ) -> Tuple[str, Optional[str]]:
-    """Submit ``requests`` (``(id, body)``) as one job; ``(batch id, input
-    file id)``."""
+    """Submit the requests ``ids`` as one job; ``(batch id, input file id)``.
+
+    Their bodies are read first (into the JSONL file for OpenAI, streamed),
+    then the transaction that read ends: the upload of up to
+    ``MAX_JOB_BYTES`` and the job's creation run with none open
+    (``session_transactions``)."""
+    from models import ProviderBatchRequest as R
+
     client = _client(provider, api_key)
+    requests = db.query(R.id, R.body).filter(R.id.in_(ids)).order_by(R.created_at).yield_per(100)
     if provider == "anthropic":
-        job = client.messages.batches.create(
-            requests=[{"custom_id": row_id, "params": body} for row_id, body in requests]
-        )
+        payload = [{"custom_id": row_id, "params": body} for row_id, body in requests]
+        end_transaction(db)
+        job = client.messages.batches.create(requests=payload)
         return job.id, None
     with tempfile.TemporaryFile() as jsonl:
         for row_id, body in requests:
             line = {"custom_id": row_id, "method": "POST", "url": endpoint, "body": body}
             jsonl.write(json.dumps(line, ensure_ascii=False).encode("utf-8") + b"\n")
+        end_transaction(db)
         jsonl.seek(0)
         upload = client.files.create(file=("benger-batch.jsonl", jsonl), purpose="batch")
     job = client.batches.create(
@@ -555,11 +565,8 @@ def submit_pending(db) -> int:
                 _fail_requests(db, ids, "the stored API key could not be read")
                 db.commit()
                 continue
-            requests = (
-                db.query(R.id, R.body).filter(R.id.in_(ids)).order_by(R.created_at).yield_per(100)
-            )
             try:
-                batch_id, input_file_id = _submit_job(provider, endpoint, api_key, requests)
+                batch_id, input_file_id = _submit_job(db, provider, endpoint, api_key, ids)
             except Exception as exc:  # noqa: BLE001 - one job must not stop the sweep
                 db.rollback()
                 if _is_terminal(exc):
@@ -678,6 +685,10 @@ def poll_submitted(db) -> int:
             done, provider_status = True, "unreadable"
             results = {"__job__": ("errored", None, "the stored API key could not be read")}
         else:
+            # The read of the job and the download of its answers run with
+            # no transaction open (session_transactions); ``batch`` stays
+            # loaded across this commit.
+            end_transaction(db)
             try:
                 client = _client(batch.provider, api_key)
                 reader = _anthropic_results if batch.provider == "anthropic" else _openai_results

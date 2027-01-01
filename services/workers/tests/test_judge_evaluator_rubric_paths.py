@@ -22,6 +22,11 @@ from evaluation.cell_evaluator import _NO_RUBRIC_ERROR
 from evaluation.judge_evaluator import _evaluate_llm_judge_single_impl
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 def _impl_kwargs(db):
     return dict(
         db=db,

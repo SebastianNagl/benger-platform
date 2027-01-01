@@ -515,6 +515,64 @@ def patch_ai_service(monkeypatch, fake_ai_service):
 
 
 # ---------------------------------------------------------------------------
+# A short idle-in-transaction timeout: slow calls must run outside one.
+# ---------------------------------------------------------------------------
+
+SHORT_IDLE_TIMEOUT_MS = 1000
+
+
+class ShortIdleTimeout:
+    """The worker sessions of a test, on connections that Postgres ends
+    after ``SHORT_IDLE_TIMEOUT_MS`` idle in a transaction (production:
+    ``WORKER_IDLE_IN_TX_TIMEOUT_MS``, 60 s) and that carry an
+    ``application_name`` of their own, so :meth:`idle_in_transaction`
+    counts exactly them."""
+
+    def __init__(self, engine, application_name):
+        self.engine = engine
+        self.application_name = application_name
+
+    def idle_in_transaction(self) -> int:
+        """How many of these backends sit in an open transaction now."""
+        with database.engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE application_name = :app "
+                    "AND state LIKE 'idle in transaction%'"
+                ),
+                {"app": self.application_name},
+            ).scalar()
+
+
+@pytest.fixture()
+def short_idle_timeout(monkeypatch):
+    """``tasks.SessionLocal`` on a :class:`ShortIdleTimeout` engine. A task
+    that waits on a provider (or storage, or mail) longer than the timeout
+    while its session holds a transaction loses the connection and fails
+    at its next statement, as in production."""
+    from sqlalchemy.orm import sessionmaker
+
+    app = f"benger-workers-idle-{uuid.uuid4().hex[:8]}"
+    options = (
+        f"-c idle_in_transaction_session_timeout={SHORT_IDLE_TIMEOUT_MS} "
+        f"-c lock_timeout={database.LOCK_TIMEOUT_MS}"
+    )
+    engine = create_engine(
+        database.engine.url,
+        pool_pre_ping=True,
+        connect_args={**database.connect_args, "application_name": app, "options": options},
+    )
+    monkeypatch.setattr(
+        tasks, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    )
+    try:
+        yield ShortIdleTimeout(engine, app)
+    finally:
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
 # Factories — local to conftest (do NOT import the API fixtures).
 # ---------------------------------------------------------------------------
 

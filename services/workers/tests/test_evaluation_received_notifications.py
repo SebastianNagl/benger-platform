@@ -100,9 +100,13 @@ class _FakeQuery:
 class _FakeSession:
     def __init__(self, user):
         self._user = user
+        self.expire_on_commit = True
 
     def query(self, model):
         return _FakeQuery(self._user)
+
+    def commit(self):
+        pass
 
     def rollback(self):
         pass

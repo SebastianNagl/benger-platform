@@ -254,6 +254,63 @@ def test_anthropic_jobs_are_submitted_and_read(db_conn, running_run, monkeypatch
     assert batch.status == "ended" and batch.credential is None
 
 
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_the_sweep_calls_the_provider_with_no_transaction_open(
+    db_conn, running_run, monkeypatch, provider
+):
+    """The sweep read the requests (and the jobs) in a transaction that
+    stayed open across the upload, the job's creation and the download of
+    its answers: calls of minutes on bodies of up to 100 MB, after which the
+    connection was gone and an accepted job never got recorded."""
+    db = SessionLocal()
+    open_during = []
+
+    def _seen(value=None):
+        open_during.append(db.in_transaction())
+        return value
+
+    if provider == "anthropic":
+        fake = _AnthropicFake()
+        create, retrieve, results = fake._create, fake._retrieve, fake._results
+        fake.messages.batches.create = lambda requests: _seen(create(requests))
+        fake.messages.batches.retrieve = lambda batch_id: _seen(retrieve(batch_id))
+        fake.messages.batches.results = lambda batch_id: _seen(list(results(batch_id)))
+        endpoint, body = pb.ANTHROPIC_MESSAGES, {"model": "claude-opus-5-5", "messages": []}
+        calls = ("a", "b", "c")
+    else:
+
+        class _OpenAIFake:
+            files = types.SimpleNamespace(
+                create=lambda file, purpose: _seen(types.SimpleNamespace(id="file-1")),
+                content=lambda file_id: _seen(types.SimpleNamespace(text="")),
+            )
+            batches = types.SimpleNamespace(
+                create=lambda **kw: _seen(types.SimpleNamespace(id=f"batch_{uuid.uuid4().hex}")),
+                retrieve=lambda batch_id: _seen(
+                    types.SimpleNamespace(
+                        status="completed", output_file_id="file-out", error_file_id=None
+                    )
+                ),
+            )
+
+        fake = _OpenAIFake()
+        endpoint, body = pb.OPENAI_CHAT, BODY
+        calls = ("a",)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    with pb.batch_scope("evaluation", running_run.id, "gen:1", {"task": "t", "kwargs": {}}):
+        for label in calls:
+            with pb.call_label(label):
+                with pytest.raises(pb.BatchPending):
+                    pb.batch_call(provider, endpoint, body, KEY)
+    try:
+        assert pb.submit_pending(db) == len(calls)
+        assert pb.poll_submitted(db) == len(calls)
+    finally:
+        db.close()
+    assert len(open_during) >= 3
+    assert not any(open_during), open_during
+
+
 def test_the_anthropic_service_reads_a_batch_answer_like_a_live_one(db_conn, run_id):
     """The stored Message comes back through generate() with the cache
     counts, the batch price and the job id."""

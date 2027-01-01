@@ -11,9 +11,12 @@ The public, decorated Celery task wrappers (with their original names, task
 names, and decorator args) remain in ``tasks.py`` and delegate here.
 """
 
+import tempfile
+
 import tasks
 from typing import Any, Dict, List, Optional
 
+from session_transactions import end_transaction
 from storage.upload_policy import IMPORT_UPLOAD_MAX_BYTES
 
 # S3/MinIO require every multipart part EXCEPT the last to be >= 5MB. We buffer
@@ -72,9 +75,14 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
     """Stream a project export into object storage as a multipart upload.
 
     Reads the ExportJob row, picks the streaming generator for its format, and
-    pushes the bytes to storage in ~8MB parts. On success the row is marked
-    completed with the object_key, byte_size, and a 7-day expiry; on failure
-    the in-flight multipart upload is aborted and the row marked failed.
+    spools its bytes (RAM up to one part, then a temporary file). The
+    generator reads over a server-side cursor, which needs its transaction
+    open; storage calls (up to 10 attempts at a 60 s read timeout each) must
+    not run inside it (``session_transactions``). So the rows are read first,
+    the transaction ends, and only then are the bytes pushed to storage in
+    ~8MB parts. On success the row is marked completed with the object_key,
+    byte_size, and a 7-day expiry; on failure the in-flight multipart upload
+    is aborted and the row marked failed.
 
     Idempotent: a job already past `running` (completed/failed) is skipped, so
     an acks_late redelivery of a finished job is a no-op. A job left `running`
@@ -98,6 +106,7 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
     db = tasks.SessionLocal()
     upload_id = None
     file_key = None
+    spool = None
     try:
         job = db.query(ExportJob).filter(ExportJob.id == job_id).first()
         if job is None:
@@ -137,19 +146,9 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
         safe_title = (project.title or "project").replace(" ", "_")
         filename = f"{safe_title}_export.{ext}"
 
-        upload = object_storage.create_multipart_upload(
-            filename=filename,
-            file_type="exports",
-            user_id=job.requested_by,
-            content_type=media_type,
-        )
-        upload_id = upload["upload_id"]
-        file_key = upload["file_key"]
-
-        buffer = bytearray()
-        parts: List[Dict[str, Any]] = []
-        part_number = 1
+        spool = tempfile.SpooledTemporaryFile(max_size=_EXPORT_PART_SIZE)
         total_bytes = 0
+        published_parts = 0
 
         # gzip-compress on the fly for gzipped formats. zlib with wbits
         # 16+MAX_WBITS emits a standard gzip member; .compress() may buffer and
@@ -161,24 +160,13 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
             import zlib
             compressor = zlib.compressobj(6, zlib.DEFLATED, zlib.MAX_WBITS | 16)
 
-        def _flush_part() -> None:
-            nonlocal buffer, part_number
-            if not buffer:
-                return
-            etag = object_storage.upload_part(
-                file_key, upload_id, part_number, bytes(buffer)
-            )
-            parts.append({"PartNumber": part_number, "ETag": etag})
-            part_number += 1
-            buffer = bytearray()
-
         def _consume(data: bytes) -> None:
             nonlocal total_bytes
             if compressor is not None:
                 data = compressor.compress(data)
             if not data:
                 return
-            buffer.extend(data)
+            spool.write(data)
             total_bytes += len(data)
 
         # Throttled, cursor-safe progress persistence. The json generator streams
@@ -249,8 +237,8 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
                     continue
                 raw = chunk.encode("utf-8") if isinstance(chunk, str) else chunk
                 _consume(raw)
-                if len(buffer) >= _EXPORT_PART_SIZE:
-                    _flush_part()
+                if total_bytes // _EXPORT_PART_SIZE > published_parts:
+                    published_parts = total_bytes // _EXPORT_PART_SIZE
                     tasks._publish_progress(
                         channel,
                         {
@@ -265,12 +253,34 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
         if compressor is not None:
             tail = compressor.flush()
             if tail:
-                buffer.extend(tail)
+                spool.write(tail)
                 total_bytes += len(tail)
 
-        # Final flush — the last part may be < 5MB (S3 only constrains
-        # non-final parts), so a small export ends up as a single short part.
-        _flush_part()
+        # Every row is read: no transaction stays open across the storage
+        # calls below. The job row stays loaded for the final write.
+        requested_by = job.requested_by
+        end_transaction(db)
+
+        upload = object_storage.create_multipart_upload(
+            filename=filename,
+            file_type="exports",
+            user_id=requested_by,
+            content_type=media_type,
+        )
+        upload_id = upload["upload_id"]
+        file_key = upload["file_key"]
+
+        # The last part may be < 5MB (S3 only constrains non-final parts), so
+        # a small export ends up as a single short part.
+        parts: List[Dict[str, Any]] = []
+        spool.seek(0)
+        while True:
+            data = spool.read(_EXPORT_PART_SIZE)
+            if not data:
+                break
+            part_number = len(parts) + 1
+            etag = object_storage.upload_part(file_key, upload_id, part_number, data)
+            parts.append({"PartNumber": part_number, "ETag": etag})
 
         result_info = object_storage.complete_multipart_upload(
             file_key, upload_id, parts
@@ -337,6 +347,8 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
             )
         return {"status": "error", "job_id": job_id, "error": str(exc)}
     finally:
+        if spool is not None:
+            spool.close()
         db.close()
 
 def import_project_impl(

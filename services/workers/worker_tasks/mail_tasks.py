@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 import tasks
+from session_transactions import end_transaction
 from worker_celery import app
 
 
@@ -717,6 +718,11 @@ def send_notification_batch_task(notification_data: List[Dict]) -> Dict[str, Any
                     if path:
                         email_context["action_url"] = brand.frontend_url.rstrip("/") + path
 
+                # This recipient's reads are done: the mail provider's call
+                # (up to its HTTP timeout, per recipient) runs with no
+                # transaction open (session_transactions).
+                end_transaction(db)
+
                 # `send_notification_email` is `async` but the underlying
                 # SendGrid call is sync. Run via asyncio.run on the worker
                 # process — Celery doesn't have an event loop by default.
@@ -738,6 +744,9 @@ def send_notification_batch_task(notification_data: List[Dict]) -> Dict[str, Any
                     f"Notification email failed for {notif_dict.get('user_id')}: {e}"
                 )
                 failed += 1
+                # A failed read must not leave the session unusable for the
+                # next recipient.
+                db.rollback()
     finally:
         db.close()
 

@@ -26,6 +26,11 @@ from tasks import _evaluate_llm_judge_single, _pop_judge_reasoning  # noqa: E402
 JUDGE_REASONING = "Die Antwort nennt § 433 BGB; das reicht für Punkte."
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 class TestPopJudgeReasoning:
     def test_moves_reasoning_out_of_result(self):
         result = {"score": 4, "_raw_reasoning": JUDGE_REASONING}

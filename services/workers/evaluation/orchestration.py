@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 import tasks
 from grading_basis import holds_first_grading, stamp_grading_basis
+from session_transactions import end_transaction
 from evaluation.inline_judges import (
     accepts_keyword,
     aggregates_runs,
@@ -204,6 +205,84 @@ def _drop_grade_rows_of_cancelled_run(session, _context, _instances) -> None:
         dropped.extend(rows)
 
 
+def write_grading_row(db, row: Dict[str, Any]) -> str:
+    """Write one row of a grading on submit in a short transaction of its
+    own and say what the row's cell holds afterwards.
+
+    The judge ran with no transaction open (``session_transactions``), so
+    another grading of the same cell may have written it meanwhile: a
+    Celery redelivery, the sweep's retry of a run still in flight, or a
+    concurrent duplicate of the job. The write is therefore the batch
+    cells' upsert (``tasks._bulk_upsert_task_evaluations``) on the cell key
+    (run, judge run, annotation, field): a grade already there stays, a
+    retryable error row an earlier attempt left is replaced, and no second
+    row lands. It starts by locking the run row (``tasks._run_accepts_rows``),
+    which every writer of the run takes before it writes, so two writers of
+    one cell take turns; a cancelled run takes no row (counted for
+    :func:`_drop_rows_once_run_cancelled`).
+
+    Returns ``"written"``, ``"graded"`` (the cell holds a grade another
+    attempt stored), ``"error"`` (it holds an error row that stays) or
+    ``"cancelled"``.
+    """
+    evaluation_id = str(row["evaluation_id"])
+    if not tasks._run_accepts_rows(db, evaluation_id):
+        db.commit()
+        guard = db.info.get(_GRADE_ROWS_OF_RUN)
+        if guard is not None and guard[0] == evaluation_id:
+            guard[1].append(row)
+        return "cancelled"
+    _, _, _, written = tasks._bulk_upsert_task_evaluations(db, [row])
+    outcome = "written" if written else _cell_state(db, row)
+    db.commit()
+    return outcome
+
+
+def _cell_state(db, row: Dict[str, Any]) -> str:
+    """``"graded"`` when the cell of ``row`` holds a row without an error,
+    else ``"error"``."""
+    from models import TaskEvaluation
+
+    existing = (
+        db.query(TaskEvaluation.error_message)
+        .filter(
+            TaskEvaluation.evaluation_id == row["evaluation_id"],
+            TaskEvaluation.judge_run_id == row.get("judge_run_id"),
+            TaskEvaluation.annotation_id.is_(None)
+            if row.get("annotation_id") is None
+            else TaskEvaluation.annotation_id == row["annotation_id"],
+            TaskEvaluation.generation_id.is_(None)
+            if row.get("generation_id") is None
+            else TaskEvaluation.generation_id == row["generation_id"],
+            TaskEvaluation.field_name == row.get("field_name"),
+        )
+        .first()
+    )
+    return "graded" if existing is not None and existing.error_message is None else "error"
+
+
+def written_result(outcome: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """``result`` (the job's result for the row it computed) as the outcome
+    of :func:`write_grading_row` makes it: the grade another attempt stored
+    stands for this job as well, an error row that stays is this job's
+    error."""
+    if outcome == "graded":
+        return {
+            "status": "completed",
+            "record_id": result.get("record_id"),
+            "metric": result.get("metric"),
+            "already_graded": True,
+        }
+    if outcome == "error" and result.get("status") != "error":
+        return {
+            "status": "error",
+            "record_id": result.get("record_id"),
+            "metric": result.get("metric"),
+            "error": "the cell keeps an error row of another attempt",
+        }
+    return result
+
+
 def _with_case_facts(db, project_id, task_data, config, evaluation_id) -> Dict[str, Any]:
     """``task_data`` with the case facts under ``sachverhalt``, the key the
     extension judges (Falllösung, feedback, Bewertungsbogen) read
@@ -296,8 +375,6 @@ def _persist_config_job(
     (or its error row); see :func:`_run_immediate_config_job_impl`."""
     import inspect as _inspect
 
-    from models import TaskEvaluation
-
     metric_type = job["metric_type"]
     metric_params = job["metric_params"]
     field_name = job["field_name"]
@@ -342,6 +419,10 @@ def _persist_config_job(
                 extra["evaluation_config_id"] = evaluation_config_id
             if "org_billing_authorized" in fn_params:
                 extra["org_billing_authorized"] = org_billing_authorized
+            judge_params = _with_judge_max_tokens(db, metric_type, metric_params)
+            # The judge call takes minutes: no transaction of the reads
+            # above stays open meanwhile (session_transactions).
+            end_transaction(db)
             outcome = falloesung_fn(
                 db=db,
                 record_id=record_id,
@@ -353,7 +434,7 @@ def _persist_config_job(
                 field_name=field_name,
                 prediction=str(prediction_value),
                 task_data=judge_task_data,
-                metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
+                metric_params=judge_params,
                 organization_id=organization_id,
                 **extra,
             )
@@ -389,6 +470,7 @@ def _persist_config_job(
                 if task_rubric is None:
                     raise NoUsableRubricError(task_id)
                 extra["task_rubric"] = task_rubric
+            judge_params = _with_judge_max_tokens(db, metric_type, metric_params)
             if aggregating:
                 # A judge that combines several runs is run by the platform
                 # itself (inline_judges.py, "Aggregated runs"), in this lane
@@ -409,7 +491,7 @@ def _persist_config_job(
                     metric_type=metric_type,
                     prediction=str(prediction_value),
                     task_data=judge_task_data,
-                    metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
+                    metric_params=judge_params,
                     organization_id=organization_id,
                     evaluation_config_id=evaluation_config_id,
                     org_billing_authorized=org_billing_authorized,
@@ -417,6 +499,9 @@ def _persist_config_job(
                 )
                 # evaluate_inline_judge_single held the row when it wrote it.
                 return outcome
+            # The judge call takes minutes: no transaction of the reads
+            # above stays open meanwhile (session_transactions).
+            end_transaction(db)
             outcome = inline_judge.evaluate_single(
                 db=db,
                 record_id=record_id,
@@ -428,7 +513,7 @@ def _persist_config_job(
                 field_name=field_name,
                 prediction=str(prediction_value),
                 task_data=judge_task_data,
-                metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
+                metric_params=judge_params,
                 organization_id=organization_id,
                 judge_run_id=judge_run_id,
                 evaluation_config_id=evaluation_config_id,
@@ -476,6 +561,7 @@ def _persist_config_job(
                 {field_name: {metric_type: metric_params}} if metric_params else {}
             )
             evaluator = SampleEvaluator(record_id, field_configs, param_configs)
+            end_transaction(db)
             metric_result = evaluator._compute_metric_with_details(
                 metric_name=metric_type,
                 ground_truth=reference_value,
@@ -486,7 +572,7 @@ def _persist_config_job(
             )
             score_value = extract_value(metric_result) or 0.0
 
-            eval_record = TaskEvaluation(
+            eval_row = dict(
                 id=record_id,
                 evaluation_id=dispatch_eval_id,
                 # This config's own judge_run (judge_model_id=None for
@@ -511,17 +597,18 @@ def _persist_config_job(
                 ),
                 passed=float(score_value) >= 0.5,
             )
-            db.add(eval_record)
-            db.commit()
-            return {
-                "status": "completed",
-                "record_id": record_id,
-                "metric": metric_type,
-                "score": float(score_value),
-                "details": metric_result.get("details")
-                if isinstance(metric_result, dict)
-                else None,
-            }
+            return written_result(
+                write_grading_row(db, eval_row),
+                {
+                    "status": "completed",
+                    "record_id": record_id,
+                    "metric": metric_type,
+                    "score": float(score_value),
+                    "details": metric_result.get("details")
+                    if isinstance(metric_result, dict)
+                    else None,
+                },
+            )
 
     except Exception as e:
         tasks.logger.error(f"[SingleSampleEval] {metric_type} failed: {e}")
@@ -571,27 +658,35 @@ def _persist_config_job(
                     persist_err,
                 )
         else:
+            error_result = {
+                "status": "error",
+                "record_id": record_id,
+                "metric": metric_type,
+                "error": str(e),
+            }
             try:
-                from models import TaskEvaluation
-                db.add(
-                    TaskEvaluation(
-                        id=record_id,
-                        evaluation_id=dispatch_eval_id,
-                        judge_run_id=judge_run_id,
-                        evaluation_config_id=evaluation_config_id,
-                        task_id=task_id,
-                        annotation_id=annotation_id,
-                        generation_id=None,
-                        field_name=field_name,
-                        answer_type="text",
-                        ground_truth=str(reference_value) if reference_value else "",
-                        prediction=str(prediction_value) if prediction_value else "",
-                        **_error_row_fields(e, metric_type),
-                        error_message=str(e),
-                        passed=False,
-                    )
+                return written_result(
+                    write_grading_row(
+                        db,
+                        dict(
+                            id=record_id,
+                            evaluation_id=dispatch_eval_id,
+                            judge_run_id=judge_run_id,
+                            evaluation_config_id=evaluation_config_id,
+                            task_id=task_id,
+                            annotation_id=annotation_id,
+                            generation_id=None,
+                            field_name=field_name,
+                            answer_type="text",
+                            ground_truth=str(reference_value) if reference_value else "",
+                            prediction=str(prediction_value) if prediction_value else "",
+                            **_error_row_fields(e, metric_type),
+                            error_message=str(e),
+                            passed=False,
+                        ),
+                    ),
+                    error_result,
                 )
-                db.commit()
             except Exception as persist_err:
                 tasks.logger.error(
                     "[SingleSampleEval] failed to persist error row for %s: %s",

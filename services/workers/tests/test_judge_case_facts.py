@@ -62,6 +62,11 @@ BENCHATHON_STRUCTURE = {
 # ---------------------------------------------------------------------------
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 def test_context_finds_the_zjs_facts_under_aufgabe():
     from evaluation.cell_evaluator import _build_judge_context
 
