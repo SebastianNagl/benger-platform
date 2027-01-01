@@ -905,8 +905,9 @@ async def start_generation(
     # models aren't blocked by the old global 16k cap. Instead, enforce EACH
     # requested model's OWN declared limit: reject when the requested
     # max_tokens exceeds that model's parameter_constraints.max_tokens.max.
-    # Models that declare no max (all official rows today, and custom rows
-    # without the field) are unaffected and may use up to the schema ceiling.
+    # Models that declare no max (every official row except the Claude 5.5
+    # models, and custom rows without the field) are unaffected and may use up
+    # to the schema ceiling.
     # The requested value per model is the per-model override in model_configs
     # when present, else the global parameters.max_tokens — mirroring the
     # worker's per-model → global resolution order.

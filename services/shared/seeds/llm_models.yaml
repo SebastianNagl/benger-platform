@@ -34,7 +34,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -82,7 +81,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -131,7 +129,6 @@ models:
       # *-pro default rather than the 5.6 family's 8000 so a long German
       # legal Sachverhalt still has room for visible text after reasoning.
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -178,7 +175,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -225,7 +221,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -274,7 +269,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -321,7 +315,6 @@ models:
         reason: OpenAI GPT-6 reasoning models reject sampling parameters while reasoning is on; the worker sends the API default (1.0)
       # Reasoning tokens bill against max_output_tokens (see gpt-6-astra).
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -362,7 +355,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -400,7 +392,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -438,7 +429,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -487,7 +477,6 @@ models:
       # finish_reason=max_output_tokens, content=""). Matched to o3-pro's
       # default for parity across Pro reasoning tiers.
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -530,7 +519,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -564,7 +552,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -611,7 +598,6 @@ models:
       # budget than mini/non-reasoning models. Matched to o3-pro for
       # parity across the Pro reasoning family.
       max_tokens:
-        max: 128000
         default: 32000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -652,7 +638,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -686,7 +671,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -720,7 +704,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -754,7 +737,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -788,7 +770,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -822,7 +803,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -856,7 +836,6 @@ models:
         required_value: 1.0
         reason: OpenAI GPT-5 series enforces temperature=1.0 via API
       max_tokens:
-        max: 128000
         default: 8000
       unsupported_params: [top_p, presence_penalty, frequency_penalty, logprobs, top_logprobs, logit_bias]
       reproducibility_impact: CRITICAL
@@ -884,9 +863,6 @@ models:
       cached_input_cost_per_million: 0.5
       source: https://developers.openai.com/api/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 32768
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -911,9 +887,6 @@ models:
       cached_input_cost_per_million: 0.1
       source: https://developers.openai.com/api/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 32768
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -938,9 +911,6 @@ models:
       cached_input_cost_per_million: 0.025
       source: https://developers.openai.com/api/docs/models/gpt-4.1-nano
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 32768
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -977,7 +947,6 @@ models:
       reproducibility_impact: CRITICAL
       benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic.
       max_tokens:
-        max: 100000
         default: 32000
     recommended_parameters:
       default:
@@ -1016,7 +985,6 @@ models:
       reproducibility_impact: CRITICAL
       benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic.
       max_tokens:
-        max: 100000
         default: 16000
     recommended_parameters:
       default:
@@ -1055,7 +1023,6 @@ models:
       reproducibility_impact: CRITICAL
       benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic.
       max_tokens:
-        max: 100000
         default: 8000
     recommended_parameters:
       default:
@@ -1094,7 +1061,6 @@ models:
       reproducibility_impact: CRITICAL
       benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic.
       max_tokens:
-        max: 100000
         default: 8000
     recommended_parameters:
       default:
@@ -1133,7 +1099,6 @@ models:
       reproducibility_impact: CRITICAL
       benchmark_notes: Run multiple iterations (n>=5) and report variance. Results cannot be deterministic.
       max_tokens:
-        max: 100000
         default: 16000
 
   - id: gpt-4o
@@ -1149,9 +1114,6 @@ models:
       cached_input_cost_per_million: 1.25
       source: https://developers.openai.com/api/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 16384
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -1176,9 +1138,6 @@ models:
       cached_input_cost_per_million: 0.075
       source: https://developers.openai.com/api/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 16384
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -1199,9 +1158,6 @@ models:
     is_active: false
     input_cost_per_million: 0.5
     output_cost_per_million: 1.5
-    constraints:
-      max_tokens:
-        max: 4096
     recommended_parameters:
       default:
         max_tokens: 2000
@@ -1239,7 +1195,6 @@ models:
         reason: Claude Fable 5.2 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
       reproducibility_impact: CRITICAL
       benchmark_notes: >-
@@ -1392,7 +1347,6 @@ models:
         reason: Claude Fable 5.1 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
       reproducibility_impact: CRITICAL
       benchmark_notes: >-
@@ -1435,7 +1389,6 @@ models:
         reason: Claude Fable 5 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
       reproducibility_impact: CRITICAL
       benchmark_notes: >-
@@ -1474,7 +1427,6 @@ models:
         reason: Claude Opus 5 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
       benchmark_notes: >-
         Fast mode (2.5x speed) bills at $10/$50 per million — the flat cost
@@ -1515,7 +1467,6 @@ models:
         reason: Claude Sonnet 5 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
     recommended_parameters:
       default:
@@ -1548,7 +1499,6 @@ models:
         reason: Claude Opus 4.8 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
     recommended_parameters:
       default:
@@ -1586,7 +1536,6 @@ models:
         reason: Claude Opus 4.7 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 128000
         default: 16000
     recommended_parameters:
       default:
@@ -1624,7 +1573,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 128000
         default: 16000
     recommended_parameters:
       default:
@@ -1666,7 +1614,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 128000
         default: 8000
     recommended_parameters:
       default:
@@ -1708,7 +1655,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 64000
         default: 16000
     recommended_parameters:
       default:
@@ -1750,7 +1696,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 64000
         default: 8000
     recommended_parameters:
       default:
@@ -1777,9 +1722,6 @@ models:
       cache_write_cost_per_million: 1.25
       source: https://platform.claude.com/docs/en/about-claude/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 64000
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -1824,7 +1766,6 @@ models:
         supported: true
         conflicts_with: [temperature]
       max_tokens:
-        max: 32000
         default: 16000
       reproducibility_impact: LOW
       benchmark_notes: Use temperature=0.0 only, omit top_p parameter.
@@ -1868,7 +1809,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 32000
         default: 16000
     recommended_parameters:
       default:
@@ -1910,7 +1850,6 @@ models:
         min: 0.0
         max: 1.0
       max_tokens:
-        max: 64000
         default: 8000
     recommended_parameters:
       default:
@@ -1991,7 +1930,6 @@ models:
         reason: Gemini 4 ignores temperature, top_p and top_k (Google's migration notes say to remove them); the worker sends the API default (1.0)
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 65536
         default: 32000
       benchmark_notes: Thinking runs at the API default level and cannot be lowered from the picker yet; reasoning tokens count against max_tokens and are billed as output.
     recommended_parameters:
@@ -2027,7 +1965,6 @@ models:
         reason: Gemini 4 ignores temperature, top_p and top_k (Google's migration notes say to remove them); the worker sends the API default (1.0)
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 65536
         default: 32000
       benchmark_notes: Thinking runs at the API default level and cannot be lowered from the picker yet; reasoning tokens count against max_tokens and are billed as output.
     recommended_parameters:
@@ -2061,7 +1998,6 @@ models:
         reason: Gemini 4 ignores temperature, top_p and top_k (Google's migration notes say to remove them); the worker sends the API default (1.0)
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 65536
         default: 32000
       benchmark_notes: Thinking runs at the API default level and cannot be lowered from the picker yet; reasoning tokens count against max_tokens and are billed as output.
     recommended_parameters:
@@ -2097,7 +2033,6 @@ models:
         reason: Gemini 4 ignores temperature, top_p and top_k (Google's migration notes say to remove them); the worker sends the API default (1.0)
       unsupported_params: [top_p, top_k]
       max_tokens:
-        max: 65536
         default: 32000
       benchmark_notes: Thinking runs at the API default level and cannot be lowered from the picker yet; reasoning tokens count against max_tokens and are billed as output.
     recommended_parameters:
@@ -2132,9 +2067,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2168,9 +2100,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2200,9 +2129,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2235,9 +2161,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2269,9 +2192,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2304,9 +2224,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2339,9 +2256,6 @@ models:
         max: 24576
         default: 1024
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2366,9 +2280,6 @@ models:
       cached_input_cost_per_million: 0.025
       source: https://aistudio.google.com/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2391,9 +2302,6 @@ models:
     output_cost_per_million: 1.5
     # Mirrors the DB row so the drift checker stays green — the upsert never
     # nulls a field the YAML omits, so this deactivated row kept its params.
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2430,7 +2338,6 @@ models:
         min: 0.0
         max: 2.0
       max_tokens:
-        max: 65536
         default: 8000
     recommended_parameters:
       default:
@@ -2467,7 +2374,6 @@ models:
         min: 0.0
         max: 2.0
       max_tokens:
-        max: 65536
         default: 8000
     recommended_parameters:
       default:
@@ -2493,9 +2399,6 @@ models:
       cached_input_cost_per_million: 0.01
       source: https://aistudio.google.com/docs/pricing
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -2516,9 +2419,6 @@ models:
     is_active: false
     input_cost_per_million: 0.1
     output_cost_per_million: 0.4
-    constraints:
-      max_tokens:
-        max: 8192
 
   - id: deepseek-ai/DeepSeek-V4.1-Flash-1017
     name: DeepSeek V4.1 Flash 1017
@@ -2533,9 +2433,6 @@ models:
       cached_input_cost_per_million: 0.0029
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash-1017
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 393216
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2560,9 +2457,6 @@ models:
       cached_input_cost_per_million: 0.0042
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4.1-Flash
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 393216
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2587,9 +2481,6 @@ models:
       cached_input_cost_per_million: 0.1
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Pro-0813
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 393216
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2614,9 +2505,6 @@ models:
       cached_input_cost_per_million: 0.1
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Pro
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 393216
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2641,9 +2529,6 @@ models:
       cached_input_cost_per_million: 0.015
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Flash-0731
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 384000
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2668,9 +2553,6 @@ models:
       cached_input_cost_per_million: 0.018
       source: https://deepinfra.com/deepseek-ai/DeepSeek-V4-Flash
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 393216
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2761,7 +2643,6 @@ models:
         max: 2.0
         reason: Works at 0.0 but optimal performance at 0.5-0.7
       max_tokens:
-        max: 32768
         default: 8000
       reproducibility_impact: LOW
       benchmark_notes: 'For reproducibility: use 0.0. For quality benchmarks: use 0.6.'
@@ -2887,9 +2768,6 @@ models:
       cached_input_cost_per_million: 0.0141
       source: https://deepinfra.com/Qwen/Qwen3.8-Flash
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 131072
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2967,9 +2845,6 @@ models:
     is_active: true
     input_cost_per_million: 0.32
     output_cost_per_million: 3.2
-    constraints:
-      max_tokens:
-        max: 81920
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -2994,9 +2869,6 @@ models:
       cached_input_cost_per_million: 0.1
       source: https://deepinfra.com/Qwen/Qwen3.6-35B-A3B
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3021,9 +2893,6 @@ models:
       cached_input_cost_per_million: 0.22
       source: https://deepinfra.com/Qwen/Qwen3.5-397B-A17B
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 81920
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3180,9 +3049,6 @@ models:
       cached_input_cost_per_million: 0.1
       source: https://deepinfra.com/Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 65536
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3283,8 +3149,6 @@ models:
         default: high
         label: Thinking/Reasoning Level
     constraints:
-      max_tokens:
-        max: 943718
       seed:
         supported: false  # Kimi backend (Phase 6.6 #7).
     recommended_parameters:
@@ -3445,9 +3309,6 @@ models:
       cached_input_cost_per_million: 0.125
       source: https://deepinfra.com/zai-org/GLM-5.3
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 131072
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3496,9 +3357,6 @@ models:
       cached_input_cost_per_million: 0.105
       source: https://deepinfra.com/zai-org/GLM-5.2
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 163840
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3563,9 +3421,6 @@ models:
       cached_input_cost_per_million: 0.08
       source: https://deepinfra.com/zai-org/GLM-4.7
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 131072
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3611,8 +3466,6 @@ models:
       source: https://deepinfra.com/MiniMaxAI/MiniMax-M3
       retrieved: '2026-12-31'
     constraints:
-      max_tokens:
-        max: 131072
       seed:
         supported: false  # MiniMax backend (Phase 6.6 #7).
     recommended_parameters:
@@ -3758,9 +3611,6 @@ models:
       cached_input_cost_per_million: 0.042
       source: https://deepinfra.com/tencent/Hy4
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 131072
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3785,9 +3635,6 @@ models:
       cached_input_cost_per_million: 0.003
       source: https://deepinfra.com/tencent/Hy4-flash
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 131072
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -3896,9 +3743,6 @@ models:
     is_active: true
     input_cost_per_million: 0.1
     output_cost_per_million: 0.32
-    constraints:
-      max_tokens:
-        max: 16384
 
   - id: meta-llama/Meta-Llama-3.1-70B-Instruct
     name: Llama 3.1 70B
@@ -3989,9 +3833,6 @@ models:
         values: ['off', 'on']
         default: 'off'
         label: Thinking
-    constraints:
-      max_tokens:
-        max: 32768
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -4100,9 +3941,6 @@ models:
       cached_input_cost_per_million: 0.05
       source: https://deepinfra.com/google/gemma-4-31B-it-turbo
       retrieved: '2026-12-31'
-    constraints:
-      max_tokens:
-        max: 16384
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -4609,9 +4447,6 @@ models:
         max: 16000
         default:
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 32000
     recommended_parameters:
       default:
         max_tokens: 8000
@@ -4632,9 +4467,6 @@ models:
     is_active: true
     input_cost_per_million: 2.5
     output_cost_per_million: 10.0
-    constraints:
-      max_tokens:
-        max: 8000
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -4663,9 +4495,6 @@ models:
         max: 16000
         default:
         label: Thinking/Reasoning Budget (tokens)
-    constraints:
-      max_tokens:
-        max: 8000
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -4686,9 +4515,6 @@ models:
     is_active: true
     input_cost_per_million: 0.0375
     output_cost_per_million: 0.15
-    constraints:
-      max_tokens:
-        max: 4000
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -4709,9 +4535,6 @@ models:
     is_active: true
     input_cost_per_million: 2.5
     output_cost_per_million: 10.0
-    constraints:
-      max_tokens:
-        max: 4000
     recommended_parameters:
       default:
         max_tokens: 4000
@@ -4732,9 +4555,6 @@ models:
     is_active: true
     input_cost_per_million: 0.15
     output_cost_per_million: 0.6
-    constraints:
-      max_tokens:
-        max: 4000
     recommended_parameters:
       default:
         max_tokens: 4000

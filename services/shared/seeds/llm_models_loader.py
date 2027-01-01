@@ -164,7 +164,7 @@ def _output_limit_errors(model: Dict[str, Any]) -> List[str]:
     output tokens per request. The generation API refuses a request above it,
     the judges clamp to it and the rubric generator raises a truncated answer
     up to it, so it must be a positive integer, and the entry's own
-    ``max_tokens`` defaults must fit under it.
+    ``max_tokens`` defaults and recommendations for every mode must fit under it.
     """
     max_tokens = model["constraints"].get("max_tokens")
     if not isinstance(max_tokens, dict) or max_tokens.get("max") is None:
@@ -175,9 +175,10 @@ def _output_limit_errors(model: Dict[str, Any]) -> List[str]:
     errors: List[str] = []
     defaults = [("constraints.max_tokens.default", max_tokens.get("default"))]
     recommended = model.get("recommended_parameters")
-    recommended = recommended.get("default") if isinstance(recommended, dict) else None
     if isinstance(recommended, dict):
-        defaults.append(("recommended_parameters.default.max_tokens", recommended.get("max_tokens")))
+        for mode, params in recommended.items():
+            if mode != "provenance" and isinstance(params, dict):
+                defaults.append((f"recommended_parameters.{mode}.max_tokens", params.get("max_tokens")))
     for name, value in defaults:
         if _is_number(value) and value > limit:
             errors.append(f"'{name}' ({value}) exceeds 'constraints.max_tokens.max' ({limit})")

@@ -115,6 +115,8 @@ class TestEntryErrors:
             ({"max_tokens": {"max": True}}, None, "'constraints.max_tokens.max' must be an integer > 0"),
             ({"max_tokens": {"max": 8000, "default": 16000}}, None, "'constraints.max_tokens.default' (16000) exceeds"),
             ({"max_tokens": {"max": 8000}}, {"default": {"max_tokens": 16000}}, "'recommended_parameters.default.max_tokens' (16000) exceeds"),
+            ({"max_tokens": {"max": 8000}}, {"generation": {"max_tokens": 16000}}, "'recommended_parameters.generation.max_tokens' (16000) exceeds"),
+            ({"max_tokens": {"max": 8000}}, {"evaluation": {"max_tokens": 16000}}, "'recommended_parameters.evaluation.max_tokens' (16000) exceeds"),
         ],
     )
     def test_invalid_output_limits(self, constraints, recommended, fragment):
@@ -127,7 +129,12 @@ class TestEntryErrors:
     def test_output_limit_with_fitting_defaults_is_valid(self):
         entry = _entry(
             constraints={"max_tokens": {"max": 128000, "default": 16000}},
-            recommended_parameters={"default": {"max_tokens": 16000}},
+            recommended_parameters={
+                "default": {"max_tokens": 16000},
+                "generation": {"max_tokens": None},
+                "evaluation": {"max_tokens": 128000},
+                "provenance": {"source": "vendor"},
+            },
         )
         assert entry_errors(entry) == []
 
