@@ -43,6 +43,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import hashlib
+import io
 import json
 import logging
 import tempfile
@@ -99,10 +100,14 @@ RETENTION = timedelta(days=7)
 
 #: A job's requests are claimed (``submitted`` with a ``submission_key`` and
 #: no ``batch_id``) before the provider is called and recorded once it
-#: accepted the job (:func:`submit_pending`). The upload and create calls of
-#: one submission get :data:`SUBMISSION_DEADLINE` in total, so a claim still
-#: unrecorded after :data:`SUBMISSION_GRACE` (clearly longer) is no longer
-#: being submitted and is looked up at the provider (:func:`reconcile_claimed`).
+#: accepted the job (:func:`submit_pending`). A claim still unrecorded after
+#: :data:`SUBMISSION_GRACE` is looked up at the provider
+#: (:func:`reconcile_claimed`). The OpenAI upload stops once
+#: :data:`SUBMISSION_DEADLINE` (clearly shorter) has passed since the
+#: submission began, and no creation call is made after it; the creation call
+#: itself only gets the time left as its per-operation timeout, so one that
+#: is still sending when the claim is looked up can create a job after all,
+#: which :func:`_record_job` then cancels.
 SUBMISSION_DEADLINE = timedelta(minutes=10)
 SUBMISSION_GRACE = timedelta(minutes=15)
 #: A claim whose job the provider shows neither clearly nor not at all after
@@ -483,6 +488,38 @@ def _answered(exc: BaseException) -> bool:
     return getattr(exc, "status_code", None) is not None
 
 
+class _DeadlinePassed(TimeoutError):
+    """The submission passed :data:`SUBMISSION_DEADLINE` before the job's
+    creation was requested."""
+
+
+class _DeadlineReader(io.IOBase):
+    """The JSONL file as the upload reads it, raising :class:`_DeadlinePassed`
+    once ``deadline`` (``time.monotonic``) has passed, so the upload as a
+    whole ends by then."""
+
+    def __init__(self, file, deadline: float):
+        self._file = file
+        self._deadline = deadline
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        if time.monotonic() >= self._deadline:
+            raise _DeadlinePassed("the batch upload passed the submission deadline")
+        return self._file.read(size)
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        return self._file.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self._file.tell()
+
+
 class _NotCreated(Exception):
     """The submission failed before the job's creation was requested, so the
     provider holds no job of it (the cause is ``__cause__``)."""
@@ -500,9 +537,11 @@ def _submit_job(
     its metadata, so :func:`reconcile_claimed` can find it. A failure before
     the creation call is raised as :class:`_NotCreated`.
 
-    The provider calls share :data:`SUBMISSION_DEADLINE`: each gets the time
-    left as its timeout, and a deadline passed before the creation call is a
-    failure before it."""
+    :data:`SUBMISSION_DEADLINE` runs from the start: the OpenAI upload reads
+    its file through :class:`_DeadlineReader`, and a deadline passed before
+    the creation call is a failure before it. The creation calls send their
+    body in one request the SDK cannot interrupt: the time left is their
+    timeout, which bounds each socket operation, not the whole request."""
     from models import ProviderBatchRequest as R
 
     deadline = time.monotonic() + SUBMISSION_DEADLINE.total_seconds()
@@ -510,7 +549,7 @@ def _submit_job(
     def _time_left() -> float:
         left = deadline - time.monotonic()
         if left <= 0:
-            raise TimeoutError("the batch submission passed its deadline")
+            raise _DeadlinePassed("the batch submission passed its deadline")
         return left
 
     try:
@@ -530,7 +569,9 @@ def _submit_job(
                 end_transaction(db)
                 jsonl.seek(0)
                 upload = client.files.create(
-                    file=("benger-batch.jsonl", jsonl), purpose="batch", timeout=_time_left()
+                    file=("benger-batch.jsonl", _DeadlineReader(jsonl, deadline)),
+                    purpose="batch",
+                    timeout=_time_left(),
                 )
             finally:
                 jsonl.close()
@@ -794,7 +835,7 @@ def reconcile_claimed(db) -> int:
         else:
             batch_id, input_file_id = found
             known.add(batch_id)
-            recorded += _record_job(
+            marked = _record_job(
                 db,
                 submission_key=key,
                 batch_id=batch_id,
@@ -806,7 +847,9 @@ def reconcile_claimed(db) -> int:
                 fingerprint=claim["fingerprint"],
                 api_key=api_key,
             )
-            logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
+            recorded += marked
+            if marked:
+                logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
     return recorded
 
 
@@ -927,7 +970,7 @@ def submit_pending(db) -> int:
                     )
                 continue
             try:
-                submitted += _record_job(
+                marked = _record_job(
                     db,
                     submission_key=key,
                     batch_id=batch_id,
@@ -946,7 +989,9 @@ def submit_pending(db) -> int:
                     provider, batch_id, key,
                 )
                 continue
-            logger.info("Submitted %d %s requests as batch %s", len(claimed), provider, batch_id)
+            submitted += marked
+            if marked:
+                logger.info("Submitted %d %s requests as batch %s", marked, provider, batch_id)
     return submitted
 
 

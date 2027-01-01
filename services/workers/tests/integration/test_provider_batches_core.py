@@ -907,12 +907,12 @@ class _ListingFake:
     """A provider with a Batch API that lists its jobs newest first, as both
     SDKs do. ``slow`` seconds per call (sampling ``probe`` halfway);
     ``drop_after_create``: the creation call creates the job but its answer
-    is lost (the connection drops); ``create_takes``: seconds the creation
-    needs, past the call's timeout the job is created but the call times out
-    like the SDK's; ``on_create``: called when a job is created."""
+    is lost (the connection drops); ``chunk_delay``: seconds per chunk the
+    upload reads, as httpx streams a file; ``on_create``: called when a job
+    is created."""
 
     def __init__(
-        self, provider, *, probe=None, slow=0.0, drop_after_create=False, create_takes=0.0,
+        self, provider, *, probe=None, slow=0.0, drop_after_create=False, chunk_delay=0.0,
         on_create=None,
     ):
         import datetime as _dt
@@ -922,9 +922,9 @@ class _ListingFake:
         self.probe = probe
         self.slow = slow
         self.drop_after_create = drop_after_create
-        self.create_takes = create_takes
+        self.chunk_delay = chunk_delay
+        self.uploaded = []
         self.on_create = on_create
-        self.timeouts = []
         self.canceled = []
         self.jobs = []  # newest last
         self.creates = 0
@@ -952,9 +952,8 @@ class _ListingFake:
                 self.idle_in_tx.append(self.probe())
             time.sleep(self.slow / 2)
 
-    def _new(self, custom_ids, timeout, **extra):
+    def _new(self, custom_ids, **extra):
         self.creates += 1
-        self.timeouts.append(timeout)
         now = self._dt.datetime.now(self._dt.timezone.utc)
         job = types.SimpleNamespace(
             id=f"job_{uuid.uuid4().hex[:8]}", custom_ids=custom_ids, **extra,
@@ -973,19 +972,24 @@ class _ListingFake:
             import openai
 
             raise openai.APIConnectionError(request=None)
-        if timeout is not None and self.create_takes > timeout:
-            import openai
-
-            raise openai.APITimeoutError(request=None)
         return job
 
     def _cancel(self, batch_id):
         self.canceled.append(batch_id)
 
     def _upload(self, file, purpose, timeout=None):
-        self.timeouts.append(timeout)
         self._wait()
-        self._lines = [json.loads(line) for line in file[1].read().decode().splitlines()]
+        if self.chunk_delay:
+            import time
+
+            data = b""
+            while chunk := file[1].read(16):
+                data += chunk
+                self.uploaded.append(len(chunk))
+                time.sleep(self.chunk_delay)
+        else:
+            data = file[1].read()
+        self._lines = [json.loads(line) for line in data.decode().splitlines()]
         return types.SimpleNamespace(id=f"file-{uuid.uuid4().hex[:6]}")
 
     def _openai_create(
@@ -993,13 +997,13 @@ class _ListingFake:
     ):
         self._wait()
         return self._new(
-            [line["custom_id"] for line in self._lines], timeout,
+            [line["custom_id"] for line in self._lines],
             metadata=metadata or {}, input_file_id=input_file_id,
         )
 
     def _anthropic_create(self, requests, timeout=None):
         self._wait()
-        return self._new([r["custom_id"] for r in requests], timeout)
+        return self._new([r["custom_id"] for r in requests])
 
     def _job(self, batch_id):
         return next(job for job in self.jobs if job.id == batch_id)
@@ -1195,16 +1199,17 @@ def test_an_anthropic_claim_that_cannot_be_told_apart_waits_then_fails(
     assert "could not tell which batch job" in row.error
 
 
-def test_an_upload_past_the_submission_deadline_puts_the_claim_back(
+def test_an_upload_past_the_submission_deadline_is_stopped_and_the_claim_put_back(
     db_conn, running_run, monkeypatch, short_idle_timeout
 ):
-    """The upload used up the submission's deadline: the job's creation is
-    not requested (the claim could be looked up and submitted again while it
-    runs), and the claimed call goes back to pending for the next sweep."""
+    """An upload whose every read is quick but which as a whole outlasts
+    SUBMISSION_DEADLINE (a slow but steady link, where a per-operation
+    timeout never fires) is stopped mid-file: no job is created, and the
+    claimed call goes back to pending for the next sweep."""
     import tasks
 
     monkeypatch.setattr(pb, "SUBMISSION_DEADLINE", timedelta(seconds=0.5))
-    fake = _ListingFake("openai", slow=1.0)
+    fake = _ListingFake("openai", chunk_delay=0.1)
     monkeypatch.setattr(pb, "_client", lambda p, key: fake)
     _pending_call(running_run.id, "openai")
     db = tasks.SessionLocal()
@@ -1213,38 +1218,10 @@ def test_an_upload_past_the_submission_deadline_puts_the_claim_back(
     finally:
         db.close()
     assert fake.creates == 0
-    assert 0 < fake.timeouts[0] <= 0.5
+    assert 0 < len(fake.uploaded) <= 7
+    assert fake._lines == []
     [row] = _rows(db_conn, running_run.id)
     assert (row.status, row.submission_key, row.batch_id) == ("pending", None, None)
-
-
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
-def test_a_creation_past_the_submission_deadline_is_looked_up_not_repeated(
-    db_conn, running_run, monkeypatch, short_idle_timeout, provider
-):
-    """The creation call gets only the time left of the deadline, far less
-    than the SDK's default of 600 s: one that needs longer times out (the
-    provider may hold the job), so the claim waits for reconcile_claimed,
-    which records the job instead of submitting the call a second time."""
-    import tasks
-
-    monkeypatch.setattr(pb, "SUBMISSION_DEADLINE", timedelta(seconds=2))
-    fake = _ListingFake(provider, create_takes=5.0)
-    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
-    _pending_call(running_run.id, provider)
-    db = tasks.SessionLocal()
-    try:
-        assert pb.submit_pending(db) == 0
-        assert 0 < fake.timeouts[-1] <= 2
-        [row] = _rows(db_conn, running_run.id)
-        assert (row.status, row.batch_id) == ("submitted", None)
-        _age_claims(db_conn, running_run.id, fake)
-        assert pb.submit_pending(db) == 1
-    finally:
-        db.close()
-    assert fake.creates == 1
-    [row] = _rows(db_conn, running_run.id)
-    assert (row.status, row.batch_id) == ("submitted", fake.jobs[0].id)
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
