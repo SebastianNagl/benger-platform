@@ -46,6 +46,7 @@ import hashlib
 import json
 import logging
 import tempfile
+import time
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -98,9 +99,11 @@ RETENTION = timedelta(days=7)
 
 #: A job's requests are claimed (``submitted`` with a ``submission_key`` and
 #: no ``batch_id``) before the provider is called and recorded once it
-#: accepted the job (:func:`submit_pending`). A claim still unrecorded after
-#: this long (longer than the upload and create calls can take under the SDK
-#: timeout) is looked up at the provider (:func:`reconcile_claimed`).
+#: accepted the job (:func:`submit_pending`). The upload and create calls of
+#: one submission get :data:`SUBMISSION_DEADLINE` in total, so a claim still
+#: unrecorded after :data:`SUBMISSION_GRACE` (clearly longer) is no longer
+#: being submitted and is looked up at the provider (:func:`reconcile_claimed`).
+SUBMISSION_DEADLINE = timedelta(minutes=10)
 SUBMISSION_GRACE = timedelta(minutes=15)
 #: A claim whose job the provider shows neither clearly nor not at all after
 #: this long fails its requests instead of waiting for ever.
@@ -495,8 +498,20 @@ def _submit_job(
     ``MAX_JOB_BYTES`` and the job's creation run with none open
     (``session_transactions``). An OpenAI job carries ``submission_key`` in
     its metadata, so :func:`reconcile_claimed` can find it. A failure before
-    the creation call is raised as :class:`_NotCreated`."""
+    the creation call is raised as :class:`_NotCreated`.
+
+    The provider calls share :data:`SUBMISSION_DEADLINE`: each gets the time
+    left as its timeout, and a deadline passed before the creation call is a
+    failure before it."""
     from models import ProviderBatchRequest as R
+
+    deadline = time.monotonic() + SUBMISSION_DEADLINE.total_seconds()
+
+    def _time_left() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the batch submission passed its deadline")
+        return left
 
     try:
         client = _client(provider, api_key)
@@ -514,19 +529,23 @@ def _submit_job(
                     jsonl.write(json.dumps(line, ensure_ascii=False).encode("utf-8") + b"\n")
                 end_transaction(db)
                 jsonl.seek(0)
-                upload = client.files.create(file=("benger-batch.jsonl", jsonl), purpose="batch")
+                upload = client.files.create(
+                    file=("benger-batch.jsonl", jsonl), purpose="batch", timeout=_time_left()
+                )
             finally:
                 jsonl.close()
+        timeout = _time_left()
     except Exception as exc:  # noqa: BLE001 - re-raised with the stage it failed in
         raise _NotCreated(str(exc)) from exc
     if provider == "anthropic":
-        job = client.messages.batches.create(requests=payload)
+        job = client.messages.batches.create(requests=payload, timeout=timeout)
         return job.id, None
     job = client.batches.create(
         input_file_id=upload.id,
         endpoint=endpoint,
         completion_window="24h",
         metadata={SUBMISSION_METADATA_KEY: submission_key},
+        timeout=timeout,
     )
     return job.id, upload.id
 
@@ -579,10 +598,14 @@ def _record_job(
     model: str,
     credential: Optional[str],
     fingerprint: str,
+    api_key: str,
 ) -> int:
     """Record the job ``batch_id`` the provider accepted for the claim
     ``submission_key`` and mark its requests submitted to it, in one short
     transaction. Idempotent: a job recorded before is not added again.
+    A job not recorded before whose claim holds no request any more (it was
+    settled meanwhile, e.g. put back to pending and submitted again) is not
+    recorded but canceled at the provider, so it is not paid for.
     Returns how many requests it marked."""
     from models import ProviderBatch, ProviderBatchRequest as R
 
@@ -591,7 +614,23 @@ def _record_job(
         .filter(R.submission_key == submission_key, R.status == "submitted", R.batch_id.is_(None))
         .count()
     )
-    if db.get(ProviderBatch, batch_id) is None:
+    recorded_before = db.get(ProviderBatch, batch_id) is not None
+    if not count and not recorded_before:
+        end_transaction(db)
+        logger.error(
+            "%s batch %s was accepted for claim %s, which was settled meanwhile; canceling it",
+            provider, batch_id, submission_key,
+        )
+        try:
+            client = _client(provider, api_key)
+            if provider == "anthropic":
+                client.messages.batches.cancel(batch_id)
+            else:
+                client.batches.cancel(batch_id)
+        except Exception:  # noqa: BLE001 - best effort, the job only costs what it answers
+            logger.exception("%s batch %s could not be canceled", provider, batch_id)
+        return 0
+    if not recorded_before:
         db.add(
             ProviderBatch(
                 id=batch_id,
@@ -765,6 +804,7 @@ def reconcile_claimed(db) -> int:
                 model=claim["model"],
                 credential=claim["credential"],
                 fingerprint=claim["fingerprint"],
+                api_key=api_key,
             )
             logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
     return recorded
@@ -897,6 +937,7 @@ def submit_pending(db) -> int:
                     model=model,
                     credential=credential,
                     fingerprint=fingerprint,
+                    api_key=api_key,
                 )
             except Exception:  # noqa: BLE001 - reconcile_claimed records it later
                 db.rollback()

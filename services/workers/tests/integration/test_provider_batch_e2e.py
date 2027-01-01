@@ -50,14 +50,14 @@ class FakeOpenAIBatches:
         self.keys.append(api_key)
         return self
 
-    def _upload(self, file, purpose):
+    def _upload(self, file, purpose, timeout=None):
         assert purpose == "batch"
         name, data = file
         file_id = f"file-{uuid.uuid4().hex[:8]}"
         self.uploads[file_id] = [json.loads(line) for line in data.read().decode().splitlines()]
         return types.SimpleNamespace(id=file_id)
 
-    def _create(self, input_file_id, endpoint, completion_window, metadata=None):
+    def _create(self, input_file_id, endpoint, completion_window, metadata=None, timeout=None):
         assert completion_window == "24h"
         job_id = f"batch_{uuid.uuid4().hex[:8]}"
         self.jobs[job_id] = {
