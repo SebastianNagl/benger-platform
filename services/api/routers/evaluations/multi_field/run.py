@@ -121,6 +121,7 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
         validate_evaluation_config_write,
     )
     from grade_scale_history import apply_grade_scale_write
+    from live_grading_mode import apply_live_grading_mode_write
     from task_rubric_service import sheet_default_grade_scale_sync
     from task_rubric_service import remirror_project_rubrics_sync, rubric_mirrors_changed
 
@@ -160,6 +161,7 @@ def _store_configs_if_unconfigured(db, user, project_id: str, evaluation_configs
             sheet_default_grade_scale_sync(db, project.id, stored, merged, body),
             actor_id=str(user.id),
         )
+        merged = apply_live_grading_mode_write(stored, merged, actor_id=str(user.id))
         merged["label_config_version"] = project.label_config_version
         project.evaluation_config = merged
         # As PUT .../evaluation-config does after a save.

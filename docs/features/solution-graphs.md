@@ -186,11 +186,56 @@ several times per answer:
   own seed. Three runs, aggregated with at least two usable, give a live
   practice grade.
 
+## Live grading operations
+
+- Load test. The registered load is 50 concurrent submissions with the 95th
+  percentile of submit-to-stored-grading under 45 s
+  (`evaluation.grading_load`). In CI
+  (`services/workers/tests/integration/test_live_grading_load_e2e.py`) 50
+  gradings on submit run through the worker task on Postgres, with a stub
+  judge endpoint answering every call after a fixed delay, on a pool of the
+  production quick lane's size (pool `fast` of the Helm values: 2 replicas of
+  2 forks, 4 slots); `LOAD_SLOTS` and `LOAD_CALL_LATENCY_S` change both. For
+  the rehearsal against a deployment, synthetic students submit in a burst
+  (`scripts/load_test_annotation.py`) and
+  `services/workers/scripts/load_test_live_grading.py --project-id ...
+  --since ...` reads each answer's time from submission to its grading on
+  submit from the database, prints p50, p95 and max and how many worker
+  slots one measured grading time needs for the budget (`required_slots`).
+  On `s` slots the `k`-th of answers that arrive at once ends after
+  `ceil(k / s)` gradings, so a grading of `j` seconds meets the budget only
+  with `ceil(48 / floor(45 / j))` slots: 4 slots hold it only while one
+  grading, both practice grades of an answer included, takes at most
+  3.75 s.
+- Replay. `services/workers/scripts/replay_gradings.py --evaluation-id ...
+  --config-id ...` (`evaluation.grading_replay`) grades every stored row of a
+  sheet-judge config again under its replay pin, the sheet, graph revision,
+  key table and live grading mode its row recorded, and reports per row
+  whether the result is identical or what changed. It writes nothing. A row
+  without a revision or a recorded key cannot be replayed losslessly and is
+  reported with its reason.
+- Fallback per project. `evaluation_config.live_grading_mode` is `two_pass`
+  (the default) or `one_pass`, the registered fallback on the one-layer
+  projection of the same graph (`shared/live_grading_mode.py`). The platform
+  validates it, records every switch with who and when in
+  `live_grading_mode_history` (server-owned, like the key's trail), hands it
+  to a sheet judge that takes `grading_mode` and records it on every row
+  (`details.grading_mode`), so the exposure to the fallback is logged per
+  grading. The judge implements both modes.
+
+- Penalties across runs. `rubric_penalties.decisions_from_runs` turns the
+  penalty triggers of the runs (`{line key: {triggered, quote,
+  quote_valid}}` per run, from the judge's pass 2 and the platform's quote
+  check) into decisions for `apply_penalties`: a line counts when at least
+  two of the three requested runs trigger it with a verified quote, a failed
+  run never lowering that bar. A counted `fixed` line that a person approved
+  in advance for automatic practice grades (the signed commission
+  penalties) is confirmed in the approver's name and deducts; any other
+  counted line, an `up_to` line included, stays a proposal that deducts
+  nothing until a person confirms it, as every AI decision does.
+
 ## Not yet here
 
-The application of approved penalties across runs, the student view of a
-graph grading, the one-pass fallback on the projection per campaign, the
-load test and the replay tool build on this storage, the selector and the
-aggregated runs and follow separately. The export and import of graph
+The student view of a graph grading follows separately. The export and import of graph
 revisions follow too: until then an exported sheet imports without its graph (see
 [project-migration.md](../project-migration.md)).

@@ -3844,3 +3844,32 @@ event loop.
   `resolve_inline_judge` asks every active package's `get_inline_judge` in
   load order and takes the first judge that is not None, so several
   overlays can ship inline judges for different metrics.
+- 2.143: the operations of live grading on a solution graph. An inline
+  sheet judge (`evaluation/inline_judges.py`) now gets the key table the
+  platform grades it with (`grade_scale`, `sheet_grade_scale`: the exam's key
+  over the sheet's, or on a replay the recorded table) and the project's live
+  grading mode (`grading_mode`), when its `compute` takes them, and its row
+  records the sheet, graph revision, key table, key hash and mode in the
+  metric's `details` (`rubric_id`, `graph_revision_id`, `grade_scale_used`,
+  `grade_scale_sha256`, `grading_mode`), so it can be replayed;
+  `inline_judge_row` takes `metric`, `project_config` and `grading_mode`. New
+  shared module `live_grading_mode`: `evaluation_config.live_grading_mode`
+  (`two_pass`, the default, or `one_pass`, the registered fallback on the
+  graph's one-layer projection), validated by both writers and recorded in
+  the server-owned `live_grading_mode_history`. New worker modules
+  `evaluation.grading_load` (the load-test harness: nearest-rank percentiles,
+  a worker-slot pool, the submit-to-grade latencies of a project, and
+  `required_slots`) and `evaluation.grading_replay` (regrade stored
+  sheet-judge rows under their replay pins and compare, writing nothing),
+  with the scripts `services/workers/scripts/load_test_live_grading.py` and
+  `replay_gradings.py`. Also: the workers stored naive local times into
+  timestamp columns (`completed_at`, `started_at`, `created_at` of
+  evaluation runs, judge runs and generations), off by the host's UTC offset
+  on a worker not running on UTC; they store UTC now. And
+  `rubric_penalties.decisions_from_runs`: penalty decisions from the
+  triggers of repeated runs (`{line key: {triggered, quote, quote_valid}}`
+  per run, None for a failed run): a line counts when at least two of the
+  requested runs trigger it with a verified quote; a counted `fixed` line a
+  person approved in advance for automatic practice grades is confirmed in
+  the approver's name, every other one stays a proposal that deducts
+  nothing.

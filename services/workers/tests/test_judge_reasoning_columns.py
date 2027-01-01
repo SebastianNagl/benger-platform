@@ -87,7 +87,9 @@ class TestEvaluatorCopiesProviderReasoning:
 
 class TestInlineJudgeRow:
     def test_reasoning_moved_to_column(self):
-        judge = MagicMock()
+        # A judge without aggregate (an overlay's one-call judge): a bare
+        # MagicMock would answer every attribute, aggregate included.
+        judge = MagicMock(spec=["compute", "build_row"])
         judge.compute.return_value = {
             "feedback_markdown": "ok",
             "_judge_prompts_used": {"system": "s"},

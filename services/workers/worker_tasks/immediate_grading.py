@@ -66,13 +66,13 @@ def _complete_immediate_run(
         db.rollback()
         return False
     if eval_run:
-        from datetime import datetime as _dt_now
+        from datetime import datetime as _dt_now, timezone as _timezone
 
         if graded:
             tasks._settle_run_outcome(db, eval_run, any_child_completed, child_runs)
         else:
             eval_run.status = "completed"
-        eval_run.completed_at = _dt_now.now()
+        eval_run.completed_at = _dt_now.now(_timezone.utc)
 
         if not graded:
             # Nothing to grade: no config found an answer (empty
@@ -897,7 +897,7 @@ def _run_single_sample_evaluation(
                     existing.status = "running"
                     existing.error_message = None
                     existing.completed_at = None
-                    existing.started_at = datetime.now()
+                    existing.started_at = datetime.now(timezone.utc)
                     db.commit()
                 _judge_run_by_idx[idx] = existing.id
                 return existing.id
@@ -957,7 +957,7 @@ def _run_single_sample_evaluation(
                 judge_model_id=judge_model,  # None for deterministic metrics
                 run_index=idx,
                 status="running",
-                started_at=datetime.now(),
+                started_at=datetime.now(timezone.utc),
                 metric_parameters_snapshot=snapshot,
             )
             db.add(jr)

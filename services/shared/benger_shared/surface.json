@@ -1,5 +1,5 @@
 {
-  "core_api_version": "2.142",
+  "core_api_version": "2.143",
   "exports": {
     "AnnotationWriteRejected": "extensions:AnnotationWriteRejected api",
     "Base": "database:Base both",

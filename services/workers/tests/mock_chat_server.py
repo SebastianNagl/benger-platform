@@ -24,6 +24,8 @@ class MockChatServer:
         #: Called with each request's body before the reply goes out, to act
         #: while the client waits for the answer.
         self.on_request: Optional[Callable[[dict], None]] = None
+        #: The reply to every request once the queue is empty (``always``).
+        self.default_reply: Optional[dict] = None
         self._server: Optional[http.server.HTTPServer] = None
 
     @property
@@ -59,6 +61,12 @@ class MockChatServer:
             }
         )
 
+    def always(self, content: str, *, prompt_tokens: int = 10, completion_tokens: int = 5) -> None:
+        """Answer every request without a queued reply with ``content`` (a
+        load test sends many requests at once, in no fixed order)."""
+        self.reply(content, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens)
+        self.default_reply = self.replies.pop()
+
     def fail(self, status: int, message: str, *, code: Optional[str] = None) -> None:
         """Answer the next request with an HTTP error and an OpenAI-style body."""
         self.replies.append(
@@ -89,6 +97,8 @@ class MockChatServer:
                 reply = (
                     server.replies.pop(0)
                     if server.replies
+                    else dict(server.default_reply)
+                    if server.default_reply is not None
                     else {
                         "choices": [
                             {"message": {"content": ""}, "finish_reason": "stop"}
