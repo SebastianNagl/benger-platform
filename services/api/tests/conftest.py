@@ -11,7 +11,6 @@ Fixtures are organized in tests/fixtures/:
 
 import os
 import sys
-from typing import Generator
 
 import pytest
 

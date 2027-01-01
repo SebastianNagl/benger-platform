@@ -452,8 +452,9 @@ def _values(instance) -> Dict[str, Tuple[Any, Any, Any]]:
 
 
 def content_attribute(field: ContentField) -> hybrid_property:
-    """The model attribute ``field.name``: reads the field's text (loaded
-    with the entity, see :func:`text_expression`) and returns the value;
+    """The model attribute ``field.name``: reads the field's text (a
+    deferred column, see :func:`text_property` and :func:`undefer_texts`)
+    and returns the value;
     setting it hashes the value, sets the reference and queues the blob for
     the next flush."""
 
