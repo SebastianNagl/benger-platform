@@ -1008,6 +1008,35 @@ class TestRoutesWithTheFlag:
         assert (await _reload_rubric(db, clone.id)).status == "active"
 
     @pytest.mark.asyncio
+    async def test_a_key_change_of_a_replaced_sheet_is_a_conflict(
+        self, async_test_client, async_test_db
+    ):
+        db = async_test_db
+        owner, project, task = await _world(db)
+        sheet = await _graph_sheet(db, project, task, owner, status="active")
+        await _seed_grading(db, project, task, sheet, owner)
+        clone = await edit_task_rubric(db, sheet, task, grade_scale=SCALE_72, actor_id=owner.id)
+        await db.commit()
+        rows = (await db.execute(select(func.count()).select_from(TaskRubric))).scalar_one()
+        with _as_user(owner):
+            resp = await async_test_client.put(
+                f"/api/projects/{project.id}/task-rubrics/{sheet.id}",
+                json={"grade_scale": SCALE_72},
+            )
+        assert resp.status_code == 409, resp.text
+        detail = resp.json()["detail"]
+        assert detail["code"] == "graph_revision_conflict"
+        assert (detail["rubric_id"], detail["successor_id"]) == (sheet.id, clone.id)
+        assert detail["current_revision"] == GRAPH_REVISION_ID
+        assert clone.id in detail["message"]
+        assert (await db.execute(select(func.count()).select_from(TaskRubric))).scalar_one() == rows
+        assert (await _reload_rubric(db, sheet.id)).status == "archived"
+        kept = await _reload_rubric(db, clone.id)
+        assert kept.status == "active"
+        assert kept.grade_scale["thresholds"] == SCALE_72["thresholds"]
+        assert len(await graph_history(db, clone.id)) == 1
+
+    @pytest.mark.asyncio
     async def test_graph_reads_need_the_task_content(self, async_test_client, async_test_db):
         from tests.integration.test_task_rubrics_router import _make_org_exam
 
