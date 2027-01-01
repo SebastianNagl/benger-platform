@@ -3874,3 +3874,24 @@ event loop.
   person approved in advance for automatic practice grades is confirmed in
   the approver's name, every other one stays a proposal that deducts
   nothing.
+- 2.144: three gaps of the solution graph store (`task_rubric_graphs`,
+  migration 214). Each revision row records the sheet's own key
+  (`grade_scale`, NULL for none; filled for the rows written before), and
+  `change` has two new values. `rekeyed`: a key change of a sheet that
+  carries a graph no longer needs a new revision (`edit_task_rubric` no
+  longer raises `GRAPH_BACKED_EDIT` for it) and records the current
+  revision again under the new key, on the clone when the sheet has graded
+  answers, so every grading keeps the sheet and key it was graded with.
+  `reimported`: `record_graph_revision(..., change="reimported")`,
+  `check_graph_base(..., change=...)` and `create_task_rubric` /
+  `edit_task_rubric(..., graph_change="reimported")` record a new base
+  that names no parent after the first revision (the outline changed
+  outside the graph); `task_rubric_graphs.CHANGE_REIMPORTED`,
+  `CHANGE_REKEYED`, `GRAPH_CHANGES` and `WRITER_CHANGES` name them. A
+  revision now names one key among the task's sheets that are not
+  archived (before: all of them). And the projection is enforced: a new
+  revision through `edit_task_rubric` needs `structure` and `penalties`
+  (`None` for none) in the same call, and `create_task_rubric(graph=...)`
+  needs `penalties`, else `RubricValidationError` with
+  `task_rubric_service.GRAPH_PROJECTION_MISSING`. The graph summaries of
+  the platform routes carry `grade_scale`.

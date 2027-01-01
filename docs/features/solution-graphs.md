@@ -18,7 +18,7 @@ a second active sheet keeps grading where a judge config asks for it.
 
 ## Storage
 
-`task_rubric_graphs` (migration 212, `project_models.TaskRubricGraph`) holds
+`task_rubric_graphs` (migrations 212 and 214, `project_models.TaskRubricGraph`) holds
 one row per revision of a sheet's graph, numbered per sheet (`version`). The
 newest row is the sheet's current graph, and an `AFTER INSERT` trigger
 copies its revision id to `task_rubrics.graph_revision_id`, so every writer
@@ -32,17 +32,23 @@ discarded candidate is kept.
 |---|---|
 | `rubric_id`, `task_id`, `project_id` | the sheet, its task and project |
 | `version` | 1, 2, ... per sheet; the newest is current |
-| `change` | `recorded` (a writer stored it) |
+| `change` | `recorded` (a writer stored it), `reimported` (a new base without a parent) or `rekeyed` (the same revision under another sheet key), see below |
 | `contract`, `scoring_version` | the document's `contract` and `scoring_version` |
 | `revision_id` | sha256 of the canonical JSON of everything but the `revision` record |
 | `parent_revision` | the document's `revision.parent_revision` |
 | `document_sha256` | sha256 of the whole canonical document, `revision` record included |
 | `document` | the graph |
+| `grade_scale` | the sheet's own key (Notenschlüssel) with this row, NULL for none |
 | `actor_id`, `created_at` | who wrote it, when |
 
 A sheet's `criteria`, `structure` and `penalties` are the projection of its
-current graph. The platform cannot compute that projection, so the writer
-(the overlay that owns the contract) passes both in one call.
+current graph. The platform cannot compute that projection, since the
+contract is the overlay's, so it enforces the part it can check: a new
+revision is refused unless the same call passes the whole projection
+(`structure` and `penalties`, `null` for none), and an outline or penalty
+edit without a new revision is refused. That the passed outline really is
+the graph's projection stays the writer's responsibility (the overlay that
+owns the contract).
 
 ## The envelope and the base rule
 
@@ -60,31 +66,51 @@ parent, or a revision already recorded for the same task (a revised copy of
 another sheet's graph, such as a scholar-revised graph of a generated one).
 Every later revision names the sheet's current revision as its parent; a
 stale base, for example a concurrent save from a second editor, raises
-`GraphRevisionConflict`. The check locks the sheet row first, so two
+`GraphRevisionConflict`. The one exception is a re-import
+(`change="reimported"`): when a person edited the outline outside the graph
+and the overlay imports it again, the new graph is a new base that names no
+parent, and the store records it after the earlier revisions instead of
+refusing it, so the history keeps them and shows where the line starts
+again. A re-import that names a parent is refused. The check locks the sheet row first, so two
 writers of one sheet take turns, and a sheet that an edit of a graded sheet
 replaced (archived, `superseded_by`) takes no new revision: the conflict
 names the sheet at the end of the `superseded_by` chain (`successor_id`)
 and its current revision, so a stale editor cannot fork the sheet and can
-rebase on the sheet that now carries the edits. A revision also names one
-key (Notenschlüssel) per task: a sheet takes a revision that another sheet
-of the task carries as its current graph only with the same `grade_scale`,
-else the write is refused with a validation error and another key needs a
-new revision. A document with the current revision id changes
-only its `revision` record (approvals, header defaults) and is recorded as a
-new row with the same revision id; an identical document records nothing.
+rebase on the sheet that now carries the edits.
+
+The key (Notenschlüssel) is not part of the graph. Every row records the key
+the sheet has with it (`grade_scale`), and a key change of a sheet that
+carries a graph records its current revision again under the new key, as a
+row with `change = 'rekeyed'`. A sheet that has graded answers is cloned
+for it, as for every content change, so the pair of sheet and revision that
+a grading records (`details.rubric_id`, `details.graph_revision_id`) names
+the key it was graded with for good: the archived sheet keeps the old key,
+the clone carries the same revision with the new one (its first row is
+`rekeyed` against the sheet it was cloned from). Among a task's sheets that
+are not archived a revision names one key: a sheet takes a revision that
+another such sheet carries as its current graph only with the same
+`grade_scale`, else the write is refused with a validation error. A
+document with the current revision id changes only its `revision` record
+(approvals, header defaults) or the key and is recorded as a new row with
+the same revision id; an identical document under the same key records
+nothing.
 
 ## Writing a graph
 
 `task_rubric_service.create_task_rubric(..., graph=document)` records the
-graph as the new sheet's first revision. `edit_task_rubric(..., graph=document)`
-takes the new graph with its projection (`structure`, `penalties`): a graph
-whose revision id differs from the current one is a content change, so a
-sheet that has already graded answers is cloned as for any content change,
-and the clone records the graph. An outline, penalty or key
-(Notenschlüssel) edit of a sheet that carries a graph is refused with a
-validation error unless it comes with a new graph revision: the outline
-would no longer be the graph's projection, and a revision must name one
-sheet key. A title edit stays possible.
+graph as the new sheet's first revision and needs `penalties` too.
+`edit_task_rubric(..., graph=document)` takes the new graph with its
+projection (`structure` and `penalties`, both required for a new revision,
+else the validation error `GRAPH_PROJECTION_MISSING`): a graph whose
+revision id differs from the current one is a content change, so a sheet
+that has already graded answers is cloned as for any content change, and
+the clone records the graph. `graph_change="reimported"` records a
+re-import. An outline or penalty edit of a sheet that carries a graph is
+refused with a validation error (`GRAPH_BACKED_EDIT`) unless it comes with
+a new graph revision, since the outline would no longer be the graph's
+projection. A key edit alone is accepted and records the `rekeyed` row
+(on the clone, when the sheet has graded answers). A title edit stays
+possible.
 
 The platform routes never write graphs, because only the overlay that owns
 the contract can check that an outline is a graph's projection. They read:
@@ -137,8 +163,10 @@ map does not name, or whose named sheet does not carry the revision as its
 current graph, has no sheet (the grading is held as `rubric_missing`),
 never another sheet. A bare revision id instead of the object pins the one
 sheet of the task whose current graph it is; when several sheets carry it,
-the pin is ambiguous and grades nothing rather than guessing. A revision
-names one sheet key per task, but the key a grading applies can be the
+the pin is ambiguous and grades nothing rather than guessing (so after a
+key change of a graded sheet, whose clone carries the same revision, a
+bare pin grades nothing and a pin names the sheet). A sheet and revision
+name one sheet key for good, but the key a grading applies can be the
 exam's own Notenschlüssel, which wins over the sheet's and may change
 later. So every sheet grading records the table it graded with,
 `details.grade_scale_used` (the complete table, projected onto the sheet

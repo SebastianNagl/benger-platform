@@ -23,8 +23,10 @@ Selection (:func:`pick_grading_rubric`, the one rule for every reader):
   task, whatever its status (an archived sheet still grades what it
   graded), when its current solution graph (``task_rubric_graphs``) is
   that immutable revision, so a pinned campaign or a replay grades with
-  exactly the content it names, the sheet's own key included (a revision
-  names one sheet key per task, ``task_rubric_graphs.check_graph_base``).
+  exactly the content it names, the sheet's own key included (a sheet
+  that graded answers never changes its key in place: a key change clones
+  it, so the sheet and revision a grading names keep its key, module doc
+  of ``task_rubric_graphs``).
   The key a grading applies may be the exam's, which can change after it;
   a pin entry marked ``"replay": true`` is a replay of a grading and must
   carry its ``grade_scale_used`` (the ``details.grade_scale_used`` the

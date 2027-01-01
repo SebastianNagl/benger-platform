@@ -2574,8 +2574,9 @@ for _statement in TASK_RUBRIC_VERSIONS_DDL:
 del _statement
 
 
-#: ``task_rubric_graphs.change``: how a graph revision row came to be.
-TASK_RUBRIC_GRAPH_CHANGES = ("recorded",)
+#: ``task_rubric_graphs.change``: how a graph revision row came to be
+#: (``task_rubric_graphs`` module doc; migration 214 added the last two).
+TASK_RUBRIC_GRAPH_CHANGES = ("recorded", "reimported", "rekeyed")
 
 
 class TaskRubricGraph(Base):
@@ -2596,8 +2597,14 @@ class TaskRubricGraph(Base):
       sheet's revisions from 1; the newest is the sheet's current graph, of
       which the row's ``criteria``, ``structure`` and ``penalties`` are the
       projection.
-    - ``change`` is ``"recorded"`` (a writer stored this revision).
+    - ``change`` is ``"recorded"`` (a writer stored this revision),
+      ``"reimported"`` (a new base without a parent after the outline changed
+      outside the graph) or ``"rekeyed"`` (the same revision under another
+      sheet key), :data:`TASK_RUBRIC_GRAPH_CHANGES`.
     - ``parent_revision`` is the document's ``revision.parent_revision``.
+    - ``grade_scale`` is the sheet's own Notenschlüssel with this row (the
+      sheet's ``grade_scale`` when it was written, NULL for none; migration
+      214 filled it for the rows written before).
 
     Append-only: a ``BEFORE UPDATE`` trigger refuses every UPDATE except
     setting ``actor_id`` to NULL (its ``ON DELETE SET NULL``). DELETE stays
@@ -2626,6 +2633,9 @@ class TaskRubricGraph(Base):
     parent_revision = Column(String(64), nullable=True)
     document_sha256 = Column(String(64), nullable=False)
     document = Column(JSONB, nullable=False)
+    # None is stored as SQL NULL (a sheet without its own key), never as a
+    # JSON null, so "no key" has one form.
+    grade_scale = Column(JSONB(none_as_null=True), nullable=True)
     actor_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -2633,7 +2643,8 @@ class TaskRubricGraph(Base):
         sa.UniqueConstraint("rubric_id", "version", name="uq_task_rubric_graphs_rubric_version"),
         sa.Index("ix_task_rubric_graphs_task_revision", "task_id", "revision_id"),
         sa.CheckConstraint(
-            "change IN ('recorded')", name="ck_task_rubric_graphs_change"
+            "change IN ({})".format(", ".join(f"'{c}'" for c in TASK_RUBRIC_GRAPH_CHANGES)),
+            name="ck_task_rubric_graphs_change",
         ),
         sa.CheckConstraint(
             "revision_id ~ '^[0-9a-f]{64}$'", name="ck_task_rubric_graphs_revision_id"

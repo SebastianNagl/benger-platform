@@ -192,6 +192,8 @@ class GraphRevisionSummary(BaseModel):
     revision_id: str
     parent_revision: Optional[str] = None
     document_sha256: str
+    # The sheet's own Notenschlüssel with this revision row, null = none.
+    grade_scale: Optional[Dict[str, Any]] = None
     actor_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
