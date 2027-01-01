@@ -269,17 +269,18 @@ def test_export_multipart_concatenates_parts(_patched):
 
 
 def test_export_storage_calls_run_with_no_transaction_open(_patched):
-    """The generator reads over a server-side cursor inside the session's
-    transaction. The storage calls (up to 10 attempts at a 60 s read
+    """The generator read over a server-side cursor inside the session's
+    transaction, and the storage calls (up to 10 attempts at a 60 s read
     timeout each) ran between its fetches, so a stalled part upload left
-    the backend idle in transaction past the workers' 60 s timeout and
-    lost the export. The rows are now read first, then uploaded."""
+    the backend idle in transaction past the workers' 60 s timeout and lost
+    the export. The generators now read a page at a time, and the
+    transaction ends before every storage call; parts still stream."""
     workers_tasks, storage, job, project, session, set_generator = _patched
     block = "B" * (5 * 1024 * 1024)
 
     def _reading():
         for chunk in (block, block, block):
-            session.in_tx = True  # a fetch from the server-side cursor
+            session.in_tx = True  # a page read
             yield chunk
 
     set_generator(_reading)

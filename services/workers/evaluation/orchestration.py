@@ -115,6 +115,59 @@ def _with_judge_max_tokens(
     return {**params, "max_tokens": value}
 
 
+#: The keyword an overlay judge hook names to receive the judge's AI
+#: service from the platform (core 2.145): the Falllösung compute hook
+#: (``get_falloesung_compute_fn``) and an inline judge's ``evaluate_single``.
+READY_JUDGE_KEYWORD = "ai_service"
+
+
+def takes_ready_judge(fn: Any) -> bool:
+    """Whether the overlay hook ``fn`` names :data:`READY_JUDGE_KEYWORD` as a
+    parameter of its own. A ``**kwargs`` catch-all does not count: such a
+    hook resolves its key itself, as before, and must keep doing so."""
+    import inspect
+
+    try:
+        return READY_JUDGE_KEYWORD in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def ready_judge_service(
+    db,
+    *,
+    metric_type: str,
+    params: Optional[Dict[str, Any]],
+    user_id: Optional[str],
+    organization_id: Optional[str],
+    project_id: Optional[str],
+    org_billing_authorized: bool,
+):
+    """The AI service of the judge ``params`` name, with the caller's key
+    resolved by the platform, for an overlay hook that takes it
+    (:func:`takes_ready_judge`). The same resolution as the platform's own
+    judges (``judge_evaluator.build_immediate_judge``): the judge model row, a
+    retired official judge refused, the user's, the group's or the org's key.
+    Raises :class:`JudgeFailedError` (``auth``) when no key is found, so the
+    config gets the auth error row the platform's judges write."""
+    from evaluation.judge_evaluator import JudgeFailedError, build_immediate_judge
+
+    evaluator, provider = build_immediate_judge(
+        db,
+        metric_type=metric_type,
+        params=params or {},
+        user_id=user_id,
+        organization_id=organization_id,
+        project_id=project_id,
+        org_billing_authorized=org_billing_authorized,
+    )
+    if not evaluator.ai_service:
+        raise JudgeFailedError(
+            f"No AI service available for LLM judge ({provider})", error_type="auth"
+        )
+    return evaluator.ai_service
+
+
 def _error_row_fields(error: Exception, metric_type: str) -> Dict[str, Any]:
     """``metrics`` and the call columns of the error row a failed config of a
     grading on submit writes.
@@ -263,9 +316,22 @@ def _cell_state(db, row: Dict[str, Any]) -> str:
 
 def written_result(outcome: str, result: Dict[str, Any]) -> Dict[str, Any]:
     """``result`` (the job's result for the row it computed) as the outcome
-    of :func:`write_grading_row` makes it: the grade another attempt stored
-    stands for this job as well, an error row that stays is this job's
-    error."""
+    of :func:`write_grading_row` makes it, which is what
+    ``_settle_immediate_grading`` settles the grading on (any ``error``
+    result: no successful grading, no "grade received" notice, the finalize
+    hook voids a metered ledger row):
+
+    * ``written``: ``result`` unchanged, the row landed.
+    * ``graded``: ``completed`` with ``already_graded: True`` and no score,
+      whether this job graded or failed: the cell holds the grade another
+      attempt stored, which stands for this job as well.
+    * ``error``: this job's error, or, when this job graded but the cell
+      keeps a terminal error row of another attempt, an ``error`` result
+      saying so (the stored row, not this job's computation, is what the
+      student sees).
+    * ``cancelled``: ``result`` unchanged here; the caller
+      (:func:`_run_immediate_config_job_impl`) reports ``cancelled``.
+    """
     if outcome == "graded":
         return {
             "status": "completed",
@@ -420,6 +486,18 @@ def _persist_config_job(
             if "org_billing_authorized" in fn_params:
                 extra["org_billing_authorized"] = org_billing_authorized
             judge_params = _with_judge_max_tokens(db, metric_type, metric_params)
+            if takes_ready_judge(falloesung_fn):
+                # The platform resolves the key (inline_judges.py, "Ready
+                # judge"); the hook then makes no read before its call.
+                extra[READY_JUDGE_KEYWORD] = ready_judge_service(
+                    db,
+                    metric_type=metric_type,
+                    params=judge_params,
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    project_id=project_id,
+                    org_billing_authorized=org_billing_authorized,
+                )
             # The judge call takes minutes: no transaction of the reads
             # above stays open meanwhile (session_transactions).
             end_transaction(db)
@@ -499,6 +577,18 @@ def _persist_config_job(
                 )
                 # evaluate_inline_judge_single held the row when it wrote it.
                 return outcome
+            if takes_ready_judge(inline_judge.evaluate_single):
+                # The platform resolves the key (inline_judges.py, "Ready
+                # judge"); the hook then makes no read before its call.
+                extra[READY_JUDGE_KEYWORD] = ready_judge_service(
+                    db,
+                    metric_type=metric_type,
+                    params=judge_params,
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    project_id=project_id,
+                    org_billing_authorized=org_billing_authorized,
+                )
             # The judge call takes minutes: no transaction of the reads
             # above stays open meanwhile (session_transactions).
             end_transaction(db)

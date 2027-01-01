@@ -362,7 +362,9 @@ class TestExtensionLoader:
         # is the gate, so does every platform symbol an overlay starts or
         # stops importing; after that, only it, the hook keys and the
         # registry attributes.
-        assert CORE_API_VERSION == "2.144"
+        # 2.145 hands an overlay judge hook that names ``ai_service`` the
+        # judge's service with the key resolved by the platform.
+        assert CORE_API_VERSION == "2.145"
 
     def test_tasks_with_feedback_for_user_empty_without_package(self):
         """Community edition: no human-feedback workflow -> empty set."""

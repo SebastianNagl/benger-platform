@@ -12,10 +12,13 @@ exported.
 The generators below stream the same JSON tree out chunk-by-chunk. Peak
 memory is bounded by one task batch regardless of project size, and
 `iter_bounded_batches` caps a batch by tasks, evaluations and payload bytes so
-one batch stays small however heavy the tasks are. Within that,
-`yield_per` bounds how many rows the DBAPI cursor buffers, and an explicit
+one batch stays small however heavy the tasks are. Within that, rows are
+read a page at a time (`stream_io.batch_utils.iter_query_pages`: the ids in
+order, then each page by id, with no server-side cursor held between pages,
+so the worker's export can end its transaction before every storage call),
+and an explicit
 `Session.expunge` of each batch's ORM rows keeps the Session identity map
-from growing. The expunge is the load-bearing half — `yield_per` alone does
+from growing. The expunge is the load-bearing half — paging alone does
 NOT release rows: every Task / Annotation / Generation / TaskEvaluation
 object stays strongly referenced by the identity map for the life of the
 Session, so without detaching them peak memory scales with the whole
@@ -104,7 +107,7 @@ from task_rubric_summaries import summaries as task_rubric_summaries
 # helpers, and query builders this module previously duplicated inline (and
 # across its two comprehensive generators). See stream_io/__init__.py for why
 # the package is named stream_io and not io.
-from stream_io.batch_utils import drain_expunge, fetch_batch_children
+from stream_io.batch_utils import drain_expunge, fetch_batch_children, iter_query_pages
 from stream_io.query_builders import (
     build_eval_run_ids,
     build_gen_counts,
@@ -448,7 +451,7 @@ def iter_bounded_batches(
     batch: list = []
     batch_evals = 0
     batch_bytes = 0
-    for task in task_q.yield_per(BATCH_SIZE):
+    for task in iter_query_pages(task_q, BATCH_SIZE):
         t_evals = eval_counts.get(task.id, 0)
         t_bytes = payload.get(task.id, 0)
         if batch and (
@@ -645,8 +648,7 @@ def stream_export_json(
         task_q = task_q.filter(Task.id.in_(list(task_ids)))
 
     # Only pay for the count when a caller actually wants progress. `.count()`
-    # issues its own statement and is fully drained before the streaming
-    # cursor opens, so it doesn't disturb the `yield_per` iteration below.
+    # issues its own statement, like every page the iteration below reads.
     total_tasks = task_q.count() if progress_cb is not None else 0
 
     streamed_task_ids: list = []
@@ -677,18 +679,16 @@ def stream_export_json(
     yield '"korrektur_comments": ['
     first = True
     kc_q = db.query(KorrekturComment).filter(KorrekturComment.project_id == project_id)
-    for kc in kc_q.yield_per(100):
+    for kc in drain_expunge(db, kc_q, 100):
         yield ("" if first else ",") + json.dumps(serialize_korrektur_comment(kc))
         first = False
-        db.expunge(kc)
 
     yield '], "grading_feedback": ['
     first = True
     gf_q = db.query(GradingFeedback).filter(GradingFeedback.project_id == project_id)
-    for fb in gf_q.yield_per(100):
+    for fb in drain_expunge(db, gf_q, 100):
         yield ("" if first else ",") + json.dumps(serialize_grading_feedback(fb))
         first = False
-        db.expunge(fb)
     # `export_complete` is a completeness sentinel, not data. A multi-GB export
     # that gets cut mid-stream by a proxy/connection drop can be saved by the
     # browser as a "successful" but truncated file whose tail (a task object's
@@ -1031,7 +1031,7 @@ def stream_export_label_studio(
             db.expunge(obj)
         return out
 
-    for task in task_q.yield_per(LS_BATCH_SIZE):
+    for task in iter_query_pages(task_q, LS_BATCH_SIZE):
         batch.append(task)
         if len(batch) >= LS_BATCH_SIZE:
             for chunk in _build_ls_objs(batch):
@@ -1102,10 +1102,11 @@ def stream_comprehensive_project_data_json(
     helper finished building its dict.
 
     Heavy sections (tasks / annotations / generations / task_evaluations) are
-    iterated through `_drain`, which pairs `yield_per` (bounds the cursor
-    buffer) with a per-row `Session.expunge` (bounds the identity map). Both
-    halves are required: `yield_per` alone keeps every row alive in the
-    identity map, so peak RAM would scale with the set, not one row. Small
+    iterated through `_drain`, which pairs pages of rows
+    (`stream_io.batch_utils.iter_query_pages`, no cursor held between pages)
+    with a per-row `Session.expunge` (bounds the identity map). Both halves
+    are required: paging alone keeps every row alive in the identity map, so
+    peak RAM would scale with the set, not one page. Small
     sections (configs, sessions, members, etc.) load with `.all()` and
     serialize once — they're tiny in practice. `users` is computed at the end
     from refs collected during the stream, and `statistics` is the running
@@ -1549,8 +1550,8 @@ def stream_export_ndjson(
     exactly (same ``serialize_*`` calls / inline shapes) so the dicts the
     importer's ``_insert_<entity>`` helpers consume are identical whether they
     arrive as a JSON array element (legacy multi-pass) or an NDJSON line. Heavy
-    sections stream through ``_drain`` (``yield_per`` + per-row ``expunge``) so
-    peak memory stays O(batch) regardless of project size.
+    sections stream through ``_drain`` (pages of rows + per-row ``expunge``)
+    so peak memory stays O(batch) regardless of project size.
 
     ``viewer`` masks the ``user`` records like the comprehensive generator.
     """

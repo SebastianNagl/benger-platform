@@ -2,8 +2,8 @@
 stream drivers.
 
 Both drivers stream multi-GB row sets and rely on the same two-part memory
-bound: ``yield_per`` (export) / ``ijson`` element streaming (import) bounds the
-buffer, and an explicit ``Session.expunge`` keeps the SQLAlchemy identity map
+bound: pages of rows (export, :func:`iter_query_pages`) / ``ijson`` element
+streaming (import) bound the buffer, and an explicit ``Session.expunge`` keeps the SQLAlchemy identity map
 from growing for the life of the session. The helpers below are the exact loops
 that were previously inlined / duplicated across the two modules. They are pure
 move/extract — the flush/expunge cadence and ordering are unchanged.
@@ -15,19 +15,53 @@ from models import Generation, TaskEvaluation
 from project_models import Annotation, QuestionnaireResponse
 
 
-def drain_expunge(db, query, batch_size: int) -> Iterator[Any]:
-    """Yield rows under ``yield_per(batch_size)``, detaching each once consumed.
+def iter_query_pages(query, page_size: int) -> Iterator[Any]:
+    """Yield the rows of the entity ``query`` in its order, one page of
+    ``page_size`` rows at a time, with no cursor open between pages.
 
-    ``yield_per`` bounds the cursor buffer; the per-row ``expunge`` bounds the
-    identity map. Both halves are required — ``yield_per`` alone keeps every row
-    strongly referenced by the identity map for the life of the Session, so peak
-    RAM would scale with the whole row set rather than one row (the trap that
-    OOMKilled the API pod on large exports). Extracted from the two identical
-    ``_drain`` closures in ``export_stream.py``.
+    A ``yield_per`` iteration keeps a server-side cursor, and with it the
+    session's transaction, open for as long as the caller takes between rows.
+    The project export uploads a part to object storage between rows, and no
+    worker may wait on storage inside a transaction (``session_transactions``;
+    the workers end a transaction idle for ``WORKER_IDLE_IN_TX_TIMEOUT_MS``).
+    So the primary keys are read first, in the query's own order (one short
+    statement, whatever the ORDER BY, NULLs included), then each page of rows
+    by its keys (one short statement each), put back in that order. Between
+    two pages the caller may end the transaction. A row deleted meanwhile is
+    left out. ``query`` selects one mapped entity with a single-column primary
+    key.
     """
-    for row in query.yield_per(batch_size):
+    entity = query.column_descriptions[0]["entity"]
+    (key,) = entity.__mapper__.primary_key
+    keys = [row[0] for row in query.with_entities(key)]
+    for start in range(0, len(keys), page_size):
+        page = keys[start:start + page_size]
+        found = {
+            getattr(row, key.key): row
+            for row in query.filter(key.in_(set(page))).order_by(None).all()
+        }
+        for k in page:
+            row = found.get(k)
+            if row is not None:
+                yield row
+
+
+def drain_expunge(db, query, batch_size: int) -> Iterator[Any]:
+    """Yield the rows of ``query`` page by page (:func:`iter_query_pages`),
+    detaching each once consumed.
+
+    The pages bound the rows read at once and hold no cursor between them;
+    the per-row ``expunge`` bounds the identity map. Both halves are required:
+    without the expunge every row stays strongly referenced by the identity
+    map for the life of the Session, so peak RAM would scale with the whole
+    row set rather than one page (the trap that OOMKilled the API pod on large
+    exports). Extracted from the two identical ``_drain`` closures in
+    ``export_stream.py``.
+    """
+    for row in iter_query_pages(query, batch_size):
         yield row
-        db.expunge(row)
+        if row in db:
+            db.expunge(row)
 
 
 def fetch_batch_children(db, batch_ids, eval_run_ids):

@@ -96,6 +96,20 @@ CAPACITY_BACKOFF = timedelta(minutes=30)
 #: How long the request rows of an ended run are kept after they ended.
 RETENTION = timedelta(days=7)
 
+#: A job's requests are claimed (``submitted`` with a ``submission_key`` and
+#: no ``batch_id``) before the provider is called and recorded once it
+#: accepted the job (:func:`submit_pending`). A claim still unrecorded after
+#: this long (longer than the upload and create calls can take under the SDK
+#: timeout) is looked up at the provider (:func:`reconcile_claimed`).
+SUBMISSION_GRACE = timedelta(minutes=15)
+#: A claim whose job the provider shows neither clearly nor not at all after
+#: this long fails its requests instead of waiting for ever.
+SUBMISSION_GIVE_UP = timedelta(hours=24)
+#: Clock skew allowed between the sweep and the provider's job timestamps.
+SUBMISSION_CLOCK_SLACK = timedelta(minutes=2)
+#: The OpenAI batch metadata key carrying the claim's ``submission_key``.
+SUBMISSION_METADATA_KEY = "benger_submission_key"
+
 
 class BatchPending(BaseException):
     """The provider call waits for its batch job; the cell defers it."""
@@ -459,45 +473,319 @@ def _fail_requests(db, ids: Iterable[str], message: str) -> None:
     )
 
 
+def _answered(exc: BaseException) -> bool:
+    """Whether the provider answered the call that raised ``exc`` (an HTTP
+    error status), as opposed to no answer at all (a timeout, a dropped
+    connection), after which a job may exist."""
+    return getattr(exc, "status_code", None) is not None
+
+
+class _NotCreated(Exception):
+    """The submission failed before the job's creation was requested, so the
+    provider holds no job of it (the cause is ``__cause__``)."""
+
+
 def _submit_job(
-    db, provider: str, endpoint: str, api_key: str, ids: List[str]
+    db, provider: str, endpoint: str, api_key: str, ids: List[str], submission_key: str
 ) -> Tuple[str, Optional[str]]:
     """Submit the requests ``ids`` as one job; ``(batch id, input file id)``.
 
     Their bodies are read first (into the JSONL file for OpenAI, streamed),
     then the transaction that read ends: the upload of up to
     ``MAX_JOB_BYTES`` and the job's creation run with none open
-    (``session_transactions``)."""
+    (``session_transactions``). An OpenAI job carries ``submission_key`` in
+    its metadata, so :func:`reconcile_claimed` can find it. A failure before
+    the creation call is raised as :class:`_NotCreated`."""
     from models import ProviderBatchRequest as R
 
-    client = _client(provider, api_key)
-    requests = db.query(R.id, R.body).filter(R.id.in_(ids)).order_by(R.created_at).yield_per(100)
+    try:
+        client = _client(provider, api_key)
+        requests = (
+            db.query(R.id, R.body).filter(R.id.in_(ids)).order_by(R.created_at).yield_per(100)
+        )
+        if provider == "anthropic":
+            payload = [{"custom_id": row_id, "params": body} for row_id, body in requests]
+            end_transaction(db)
+        else:
+            jsonl = tempfile.TemporaryFile()
+            try:
+                for row_id, body in requests:
+                    line = {"custom_id": row_id, "method": "POST", "url": endpoint, "body": body}
+                    jsonl.write(json.dumps(line, ensure_ascii=False).encode("utf-8") + b"\n")
+                end_transaction(db)
+                jsonl.seek(0)
+                upload = client.files.create(file=("benger-batch.jsonl", jsonl), purpose="batch")
+            finally:
+                jsonl.close()
+    except Exception as exc:  # noqa: BLE001 - re-raised with the stage it failed in
+        raise _NotCreated(str(exc)) from exc
     if provider == "anthropic":
-        payload = [{"custom_id": row_id, "params": body} for row_id, body in requests]
-        end_transaction(db)
         job = client.messages.batches.create(requests=payload)
         return job.id, None
-    with tempfile.TemporaryFile() as jsonl:
-        for row_id, body in requests:
-            line = {"custom_id": row_id, "method": "POST", "url": endpoint, "body": body}
-            jsonl.write(json.dumps(line, ensure_ascii=False).encode("utf-8") + b"\n")
-        end_transaction(db)
-        jsonl.seek(0)
-        upload = client.files.create(file=("benger-batch.jsonl", jsonl), purpose="batch")
     job = client.batches.create(
-        input_file_id=upload.id, endpoint=endpoint, completion_window="24h"
+        input_file_id=upload.id,
+        endpoint=endpoint,
+        completion_window="24h",
+        metadata={SUBMISSION_METADATA_KEY: submission_key},
     )
     return job.id, upload.id
+
+
+def _claim(db, ids: List[str], submission_key: str) -> List[str]:
+    """Claim the still ``pending`` requests among ``ids`` for one job and
+    commit: ``submitted`` with ``submission_key`` and no ``batch_id``, so no
+    other sweep submits them again while the provider is called. Returns the
+    claimed ids."""
+    from models import ProviderBatchRequest as R
+
+    claimed = [
+        row_id
+        for (row_id,) in db.query(R.id)
+        .filter(R.id.in_(ids), R.status == "pending")
+        .with_for_update(skip_locked=True)
+        .all()
+    ]
+    if claimed:
+        db.query(R).filter(R.id.in_(claimed)).update(
+            {R.status: "submitted", R.submission_key: submission_key, R.submitted_at: _now()},
+            synchronize_session=False,
+        )
+    db.commit()
+    return claimed
+
+
+def _unclaim(db, submission_key: str) -> None:
+    """Put the requests of a claim the provider holds no job of back to
+    ``pending`` (committed), for the next submission."""
+    from models import ProviderBatchRequest as R
+
+    db.query(R).filter(
+        R.submission_key == submission_key, R.status == "submitted", R.batch_id.is_(None)
+    ).update(
+        {R.status: "pending", R.submission_key: None, R.submitted_at: None},
+        synchronize_session=False,
+    )
+    db.commit()
+
+
+def _record_job(
+    db,
+    *,
+    submission_key: str,
+    batch_id: str,
+    input_file_id: Optional[str],
+    provider: str,
+    endpoint: str,
+    model: str,
+    credential: Optional[str],
+    fingerprint: str,
+) -> int:
+    """Record the job ``batch_id`` the provider accepted for the claim
+    ``submission_key`` and mark its requests submitted to it, in one short
+    transaction. Idempotent: a job recorded before is not added again.
+    Returns how many requests it marked."""
+    from models import ProviderBatch, ProviderBatchRequest as R
+
+    count = (
+        db.query(R)
+        .filter(R.submission_key == submission_key, R.status == "submitted", R.batch_id.is_(None))
+        .count()
+    )
+    if db.get(ProviderBatch, batch_id) is None:
+        db.add(
+            ProviderBatch(
+                id=batch_id,
+                provider=provider,
+                endpoint=endpoint,
+                model=model,
+                status="submitted",
+                credential=credential,
+                credential_fingerprint=fingerprint,
+                request_count=count,
+                input_file_id=input_file_id,
+                submitted_at=_now(),
+            )
+        )
+        db.flush()
+    marked = (
+        db.query(R)
+        .filter(R.submission_key == submission_key, R.status == "submitted", R.batch_id.is_(None))
+        .update({R.batch_id: batch_id, R.credential: None}, synchronize_session=False)
+    )
+    db.commit()
+    return marked
+
+
+#: What :func:`_find_job` answers when the provider shows more than one job
+#: that may be the claim's.
+_AMBIGUOUS = object()
+
+
+def _find_job(client, provider: str, submission_key: str, count: int, claimed_at, known: set):
+    """The claim's job at the provider: ``(batch id, input file id)``, None
+    when the provider holds none, or :data:`_AMBIGUOUS`.
+
+    OpenAI: the job whose metadata carries ``submission_key``, among the jobs
+    created since the claim (the listing is newest first). Anthropic's jobs
+    carry no metadata: the one job created between the claim and
+    :data:`SUBMISSION_GRACE` later with exactly ``count`` requests that is
+    not recorded yet (``known``)."""
+    since = claimed_at - SUBMISSION_CLOCK_SLACK
+    if provider == "anthropic":
+        until = claimed_at + SUBMISSION_GRACE
+        candidates = []
+        for job in client.messages.batches.list(limit=100):
+            created = job.created_at
+            if created < since:
+                break
+            counts = job.request_counts
+            total = sum(
+                int(getattr(counts, name, 0) or 0)
+                for name in ("processing", "succeeded", "errored", "canceled", "expired")
+            )
+            if created <= until and total == count and job.id not in known:
+                candidates.append(job.id)
+        if not candidates:
+            return None
+        return (candidates[0], None) if len(candidates) == 1 else _AMBIGUOUS
+    for job in client.batches.list(limit=100):
+        if datetime.fromtimestamp(job.created_at, tz=timezone.utc) < since:
+            break
+        if (getattr(job, "metadata", None) or {}).get(SUBMISSION_METADATA_KEY) == submission_key:
+            return job.id, getattr(job, "input_file_id", None)
+    return None
+
+
+def reconcile_claimed(db) -> int:
+    """Settle the claims still unrecorded after :data:`SUBMISSION_GRACE`: the
+    sweep that claimed them died, or lost its connection, between calling
+    the provider and recording the job, or the provider's answer to the
+    creation did not arrive. Each claim is looked up at the provider
+    (:func:`_find_job`, with no transaction open): a job found is recorded,
+    so its requests are read like any other job's and never submitted a
+    second time; a claim the provider holds no job of goes back to
+    ``pending``; one the provider cannot tell apart stays claimed and fails
+    after :data:`SUBMISSION_GIVE_UP`. Returns how many requests it recorded
+    as submitted."""
+    from models import ProviderBatch, ProviderBatchRequest as R
+
+    now = _now()
+    claims: Dict[str, Dict[str, Any]] = {}
+    for row in (
+        db.query(
+            R.id, R.submission_key, R.provider, R.endpoint, R.model,
+            R.credential_fingerprint, R.credential, R.submitted_at,
+        )
+        .filter(
+            R.status == "submitted",
+            R.batch_id.is_(None),
+            R.submission_key.isnot(None),
+            R.submitted_at < now - SUBMISSION_GRACE,
+        )
+        .all()
+    ):
+        claim = claims.setdefault(
+            row.submission_key,
+            {
+                "provider": row.provider, "endpoint": row.endpoint, "model": row.model,
+                "fingerprint": row.credential_fingerprint, "credential": row.credential,
+                "claimed_at": row.submitted_at, "count": 0,
+            },
+        )
+        claim["count"] += 1
+        claim["credential"] = claim["credential"] or row.credential
+        claim["claimed_at"] = min(claim["claimed_at"], row.submitted_at)
+    if not claims:
+        db.commit()
+        return 0
+    known = {
+        batch_id
+        for (batch_id,) in db.query(ProviderBatch.id).filter(
+            ProviderBatch.submitted_at >= min(c["claimed_at"] for c in claims.values())
+            - SUBMISSION_CLOCK_SLACK
+        )
+    }
+    end_transaction(db)
+
+    recorded = 0
+    for key, claim in claims.items():
+        api_key = _decrypt(claim["credential"])
+        if not api_key:
+            db.query(R).filter(R.submission_key == key, R.batch_id.is_(None)).update(
+                {
+                    R.status: "errored",
+                    R.error: "the stored API key could not be read",
+                    R.completed_at: _now(),
+                    R.credential: None,
+                    R.body: None,
+                },
+                synchronize_session=False,
+            )
+            db.commit()
+            continue
+        try:
+            found = _find_job(
+                _client(claim["provider"], api_key),
+                claim["provider"],
+                key,
+                claim["count"],
+                claim["claimed_at"],
+                known,
+            )
+        except Exception as exc:  # noqa: BLE001 - looked up again on the next sweep
+            logger.warning("%s claim %s could not be looked up: %s", claim["provider"], key, exc)
+            continue
+        if found is None:
+            logger.warning("%s claim %s has no job at the provider; resubmitting", claim["provider"], key)
+            _unclaim(db, key)
+        elif found is _AMBIGUOUS:
+            if claim["claimed_at"] < now - SUBMISSION_GIVE_UP:
+                db.query(R).filter(R.submission_key == key, R.batch_id.is_(None)).update(
+                    {
+                        R.status: "errored",
+                        R.error: "could not tell which batch job the provider accepted for "
+                        "the request",
+                        R.completed_at: _now(),
+                        R.credential: None,
+                        R.body: None,
+                    },
+                    synchronize_session=False,
+                )
+                db.commit()
+        else:
+            batch_id, input_file_id = found
+            known.add(batch_id)
+            recorded += _record_job(
+                db,
+                submission_key=key,
+                batch_id=batch_id,
+                input_file_id=input_file_id,
+                provider=claim["provider"],
+                endpoint=claim["endpoint"],
+                model=claim["model"],
+                credential=claim["credential"],
+                fingerprint=claim["fingerprint"],
+            )
+            logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
+    return recorded
 
 
 def submit_pending(db) -> int:
     """Submit the pending requests of running runs, one job per provider,
     endpoint, key and model. Requests of ended runs are canceled; those of
     paused runs wait. A job the provider refuses for good (:func:`_is_terminal`)
-    or whose key cannot be read fails its requests."""
-    from models import ProviderBatch, ProviderBatchRequest as R
+    or whose key cannot be read fails its requests.
+
+    Each job's requests are claimed in a committed transaction first
+    (:func:`_claim`), the provider is called with no transaction open, and
+    the accepted job is recorded in a short transaction afterwards
+    (:func:`_record_job`). A failure before the creation call puts the claim
+    back to pending; a lost record or a creation call without an answer
+    leaves the claim to :func:`reconcile_claimed`, which runs first."""
+    from models import ProviderBatchRequest as R
     from sqlalchemy import Integer, Text, cast, func, or_
 
+    recorded = reconcile_claimed(db)
     pending = (
         db.query(
             R.id,
@@ -556,7 +844,7 @@ def submit_pending(db) -> int:
         credentials.setdefault(group, credential)
     db.commit()
 
-    submitted = 0
+    submitted = recorded
     for (provider, endpoint, fingerprint, model), items in groups.items():
         credential = credentials[(provider, endpoint, fingerprint, model)]
         api_key = _decrypt(credential)
@@ -565,44 +853,59 @@ def submit_pending(db) -> int:
                 _fail_requests(db, ids, "the stored API key could not be read")
                 db.commit()
                 continue
+            # Claimed before the provider is called, recorded once it
+            # accepted the job: a job whose recording is lost is found again
+            # by reconcile_claimed instead of being submitted (and paid) twice.
+            key = uuid.uuid4().hex
+            claimed = _claim(db, ids, key)
+            if not claimed:
+                continue
             try:
-                batch_id, input_file_id = _submit_job(db, provider, endpoint, api_key, ids)
+                batch_id, input_file_id = _submit_job(
+                    db, provider, endpoint, api_key, claimed, key
+                )
             except Exception as exc:  # noqa: BLE001 - one job must not stop the sweep
                 db.rollback()
-                if _is_terminal(exc):
-                    logger.warning("%s batch submission refused: %s", provider, exc)
-                    _fail_requests(db, ids, f"the provider refused the batch job: {exc}")
+                cause = exc.__cause__ if isinstance(exc, _NotCreated) else exc
+                if _is_terminal(cause):
+                    logger.warning("%s batch submission refused: %s", provider, cause)
+                    _fail_requests(db, claimed, f"the provider refused the batch job: {cause}")
                     db.commit()
+                elif isinstance(exc, _NotCreated) or _answered(cause):
+                    # No creation call was made, or the provider answered it
+                    # with an error: it holds no job of this claim.
+                    logger.warning("%s batch submission failed: %s", provider, cause)
+                    _unclaim(db, key)
                 else:
-                    logger.warning("%s batch submission failed: %s", provider, exc)
+                    # No answer to the creation call (a timeout, a dropped
+                    # connection): the provider may have created the job.
+                    # reconcile_claimed looks it up once the claim is
+                    # SUBMISSION_GRACE old.
+                    logger.warning(
+                        "%s batch creation failed, claim %s is looked up later: %s",
+                        provider, key, cause,
+                    )
                 continue
-            db.add(
-                ProviderBatch(
-                    id=batch_id,
+            try:
+                submitted += _record_job(
+                    db,
+                    submission_key=key,
+                    batch_id=batch_id,
+                    input_file_id=input_file_id,
                     provider=provider,
                     endpoint=endpoint,
                     model=model,
-                    status="submitted",
                     credential=credential,
-                    credential_fingerprint=fingerprint,
-                    request_count=len(ids),
-                    input_file_id=input_file_id,
-                    submitted_at=_now(),
+                    fingerprint=fingerprint,
                 )
-            )
-            db.flush()
-            db.query(R).filter(R.id.in_(ids)).update(
-                {
-                    R.status: "submitted",
-                    R.batch_id: batch_id,
-                    R.submitted_at: _now(),
-                    R.credential: None,
-                },
-                synchronize_session=False,
-            )
-            db.commit()
-            submitted += len(ids)
-            logger.info("Submitted %d %s requests as batch %s", len(ids), provider, batch_id)
+            except Exception:  # noqa: BLE001 - reconcile_claimed records it later
+                db.rollback()
+                logger.exception(
+                    "%s batch %s was accepted but not recorded; claim %s is looked up later",
+                    provider, batch_id, key,
+                )
+                continue
+            logger.info("Submitted %d %s requests as batch %s", len(claimed), provider, batch_id)
     return submitted
 
 

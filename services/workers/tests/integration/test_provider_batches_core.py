@@ -500,7 +500,15 @@ def test_a_submission_that_fails_for_now_waits_for_the_next_sweep(
     finally:
         db.close()
     [row] = _rows(db_conn, running_run.id)
-    assert row.status == "pending" and row.credential is not None and row.body == BODY
+    if provider == "anthropic" and status is None:
+        # The creation call got no answer: the provider may hold the job, so
+        # the claim stays until a later sweep looks it up
+        # (pb.reconcile_claimed) instead of submitting the calls again.
+        assert (row.status, row.batch_id) == ("submitted", None)
+        assert row.submission_key and row.credential is not None and row.body == BODY
+    else:
+        assert row.status == "pending" and row.credential is not None and row.body == BODY
+        assert row.submission_key is None
 
 
 def test_a_key_that_cannot_be_decrypted_fails_the_calls(db_conn, running_run, monkeypatch):
@@ -655,7 +663,7 @@ class _CountingFake:
         self.lines = [json.loads(line) for line in file[1].read().decode().splitlines()]
         return types.SimpleNamespace(id="file-1")
 
-    def _openai(self, input_file_id, endpoint, completion_window):
+    def _openai(self, input_file_id, endpoint, completion_window, metadata=None):
         return self._new(self.lines)
 
     def _retrieve(self, batch_id):
@@ -887,3 +895,278 @@ def test_a_job_over_the_org_token_limit_succeeds_in_smaller_jobs(
     rows = _rows(db_conn, running_run.id)
     assert [r.status for r in rows] == ["succeeded"] * 4
     assert all(r.result["choices"][0]["message"]["content"] == "ok" for r in rows)
+
+
+# ---------------------------------------------------------------------------
+# The sweep under a short idle-in-transaction timeout, and a submission whose
+# outcome the sweep did not record (pb.reconcile_claimed).
+# ---------------------------------------------------------------------------
+
+
+class _ListingFake:
+    """A provider with a Batch API that lists its jobs newest first, as both
+    SDKs do. ``slow`` seconds per call (sampling ``probe`` halfway);
+    ``drop_after_create``: the creation call creates the job but its answer
+    is lost (the connection drops)."""
+
+    def __init__(self, provider, *, probe=None, slow=0.0, drop_after_create=False):
+        import datetime as _dt
+
+        self._dt = _dt
+        self.provider = provider
+        self.probe = probe
+        self.slow = slow
+        self.drop_after_create = drop_after_create
+        self.jobs = []  # newest last
+        self.creates = 0
+        self.idle_in_tx = []
+        self._lines = []
+        if provider == "anthropic":
+            batches = types.SimpleNamespace(
+                create=self._anthropic_create, retrieve=self._retrieve,
+                results=self._results, list=self._list,
+            )
+            self.messages = types.SimpleNamespace(batches=batches)
+        else:
+            self.files = types.SimpleNamespace(create=self._upload, content=self._content)
+            self.batches = types.SimpleNamespace(
+                create=self._openai_create, retrieve=self._retrieve, list=self._list,
+            )
+
+    def _wait(self):
+        if self.slow:
+            import time
+
+            time.sleep(self.slow / 2)
+            if self.probe is not None:
+                self.idle_in_tx.append(self.probe())
+            time.sleep(self.slow / 2)
+
+    def _new(self, custom_ids, **extra):
+        self.creates += 1
+        now = self._dt.datetime.now(self._dt.timezone.utc)
+        job = types.SimpleNamespace(
+            id=f"job_{uuid.uuid4().hex[:8]}", custom_ids=custom_ids, **extra,
+        )
+        if self.provider == "anthropic":
+            job.created_at = now
+            job.request_counts = types.SimpleNamespace(
+                processing=len(custom_ids), succeeded=0, errored=0, canceled=0, expired=0
+            )
+        else:
+            job.created_at = int(now.timestamp())
+        self.jobs.append(job)
+        if self.drop_after_create:
+            import openai
+
+            raise openai.APIConnectionError(request=None)
+        return job
+
+    def _upload(self, file, purpose):
+        self._wait()
+        self._lines = [json.loads(line) for line in file[1].read().decode().splitlines()]
+        return types.SimpleNamespace(id=f"file-{uuid.uuid4().hex[:6]}")
+
+    def _openai_create(self, input_file_id, endpoint, completion_window, metadata=None):
+        self._wait()
+        return self._new(
+            [line["custom_id"] for line in self._lines],
+            metadata=metadata or {}, input_file_id=input_file_id,
+        )
+
+    def _anthropic_create(self, requests):
+        self._wait()
+        return self._new([r["custom_id"] for r in requests])
+
+    def _job(self, batch_id):
+        return next(job for job in self.jobs if job.id == batch_id)
+
+    def _retrieve(self, batch_id):
+        self._wait()
+        if self.provider == "anthropic":
+            return types.SimpleNamespace(processing_status="ended")
+        return types.SimpleNamespace(
+            status="completed", output_file_id=f"out-{batch_id}", error_file_id=None
+        )
+
+    def _content(self, file_id):
+        self._wait()
+        job = self._job(file_id[len("out-"):])
+        lines = [
+            {"custom_id": cid, "response": {"status_code": 200, "body": {"choices": []}}}
+            for cid in job.custom_ids
+        ]
+        return types.SimpleNamespace(text="\n".join(json.dumps(line) for line in lines))
+
+    def _results(self, batch_id):
+        from anthropic.types import Message
+
+        self._wait()
+        message = Message.model_validate({
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+            "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
+        })
+        return [
+            types.SimpleNamespace(
+                custom_id=cid, result=types.SimpleNamespace(type="succeeded", message=message)
+            )
+            for cid in self._job(batch_id).custom_ids
+        ]
+
+    def _list(self, limit=20):
+        return list(reversed(self.jobs))
+
+
+def _age_claims(db_conn, run_id, fake, by=pb.SUBMISSION_GRACE + timedelta(minutes=1)):
+    """Move the claims of ``run_id`` and the provider's jobs ``by`` into the
+    past, as if that much time had passed since the submission."""
+    rows = _rows(db_conn, run_id)
+    for row in rows:
+        if row.submitted_at is not None:
+            row.submitted_at = row.submitted_at - by
+    db_conn.commit()
+    for job in fake.jobs:
+        if isinstance(job.created_at, int):
+            job.created_at -= int(by.total_seconds())
+        else:
+            job.created_at -= by
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_slow_sweep_submits_and_reads_with_no_transaction_open(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    """Every provider call of the sweep (upload, creation, status, answers)
+    outlasts the one-second idle timeout; none runs inside a transaction."""
+    import tasks
+
+    fake = _ListingFake(provider, probe=short_idle_timeout.idle_in_transaction, slow=1.5)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    for label in ("a", "b"):
+        _pending_call(running_run.id, provider, label)
+    db = tasks.SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 2
+        assert pb.poll_submitted(db) == 2
+    finally:
+        db.close()
+    assert fake.creates == 1
+    assert len(fake.idle_in_tx) >= 3 and set(fake.idle_in_tx) == {0}
+    rows = _rows(db_conn, running_run.id)
+    assert [r.status for r in rows] == ["succeeded", "succeeded"]
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_job_whose_record_was_lost_is_recorded_not_submitted_again(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    """The provider accepted the job but the sweep could not record it (its
+    connection was gone): the claimed calls are not submitted again (a
+    second paid job); a later sweep finds the job and records it."""
+    import tasks
+
+    fake = _ListingFake(provider)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    _pending_call(running_run.id, provider)
+    real_record = pb._record_job
+    monkeypatch.setattr(
+        pb, "_record_job", lambda db, **kw: (_ for _ in ()).throw(ConnectionError("gone"))
+    )
+    db = tasks.SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 0
+        [row] = _rows(db_conn, running_run.id)
+        assert (row.status, row.batch_id) == ("submitted", None) and row.submission_key
+        # Within the grace period nothing happens, and nothing is resubmitted.
+        monkeypatch.setattr(pb, "_record_job", real_record)
+        assert pb.submit_pending(db) == 0
+        assert fake.creates == 1
+        _age_claims(db_conn, running_run.id, fake)
+        assert pb.submit_pending(db) == 1
+        assert pb.poll_submitted(db) == 1
+    finally:
+        db.close()
+    assert fake.creates == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("succeeded", fake.jobs[0].id)
+    assert db_conn.query(ProviderBatch).filter(ProviderBatch.id == fake.jobs[0].id).count() == 1
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_creation_call_without_an_answer_is_looked_up_not_repeated(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    import tasks
+
+    fake = _ListingFake(provider, drop_after_create=True)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    _pending_call(running_run.id, provider)
+    db = tasks.SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 0
+        fake.drop_after_create = False
+        _age_claims(db_conn, running_run.id, fake)
+        assert pb.submit_pending(db) == 1
+    finally:
+        db.close()
+    assert fake.creates == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("submitted", fake.jobs[0].id)
+    assert row.credential is None
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_claim_the_provider_holds_no_job_of_is_submitted_again(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    import tasks
+
+    fake = _ListingFake(provider, drop_after_create=True)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    _pending_call(running_run.id, provider)
+    db = tasks.SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 0
+        # The provider never kept the job.
+        fake.jobs.clear()
+        fake.drop_after_create = False
+        _age_claims(db_conn, running_run.id, fake)
+        assert pb.submit_pending(db) == 1
+    finally:
+        db.close()
+    assert fake.creates == 2
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("submitted", fake.jobs[-1].id)
+
+
+def test_an_anthropic_claim_that_cannot_be_told_apart_waits_then_fails(
+    db_conn, running_run, monkeypatch, short_idle_timeout
+):
+    """Anthropic jobs carry no metadata: two unrecorded jobs of the claim's
+    size and time are not told apart. The claim waits (no second job) and
+    fails after SUBMISSION_GIVE_UP."""
+    import tasks
+
+    fake = _ListingFake("anthropic", drop_after_create=True)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    _pending_call(running_run.id, "anthropic")
+    db = tasks.SessionLocal()
+    try:
+        assert pb.submit_pending(db) == 0
+        twin = types.SimpleNamespace(**vars(fake.jobs[0]))
+        twin.id = "job_twin"
+        fake.jobs.append(twin)
+        fake.drop_after_create = False
+        _age_claims(db_conn, running_run.id, fake)
+        assert pb.submit_pending(db) == 0
+        [row] = _rows(db_conn, running_run.id)
+        assert (row.status, row.batch_id) == ("submitted", None)
+        _age_claims(db_conn, running_run.id, fake, by=pb.SUBMISSION_GIVE_UP)
+        assert pb.submit_pending(db) == 0
+    finally:
+        db.close()
+    assert fake.creates == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert row.status == "errored"
+    assert "could not tell which batch job" in row.error

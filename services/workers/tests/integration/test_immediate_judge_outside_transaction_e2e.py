@@ -428,3 +428,289 @@ def test_an_overlay_judge_gets_the_session_with_no_transaction_open(
     assert judge.seen == [(False, 0)]
     assert [r["status"] for r in out["results"]] == ["completed"], out["results"]
     assert len(_rows(db_conn, run_id)) == 1
+
+
+def _ready_judge_hook(probe, calls):
+    """An overlay hook of the ready-judge contract (core 2.145): it names
+    ``ai_service``, makes no read before its provider call and writes its
+    row afterwards in a short transaction."""
+
+    def hook(*, db, record_id, immediate_eval_id, ai_service, judge_run_id=None, **kwargs):
+        calls.append({"in_transaction": db.in_transaction(), "ai_service": ai_service})
+        answer = ai_service.generate(prompt=kwargs["prediction"])
+        db.add(
+            TaskEvaluation(
+                id=record_id,
+                evaluation_id=immediate_eval_id,
+                judge_run_id=judge_run_id,
+                task_id=kwargs["task_id"],
+                annotation_id=kwargs["annotation_id"],
+                field_name=kwargs["field_name"],
+                evaluation_config_id=kwargs.get("evaluation_config_id"),
+                answer_type="text",
+                prediction=kwargs["prediction"],
+                metrics={"feedback": {"value": None, "text": answer["content"]}},
+                passed=None,
+            )
+        )
+        db.commit()
+        return {"status": "completed", "record_id": record_id, "feedback_only": True}
+
+    return hook
+
+
+def _install_overlay_hook(monkeypatch, metric, hook):
+    if metric == "llm_judge_falloesung":
+        _install_extended(monkeypatch, get_falloesung_compute_fn=hook)
+    else:
+        _install_extended(monkeypatch)
+        judge = types.SimpleNamespace(evaluate_single=hook)
+        monkeypatch.setattr(orchestration, "resolve_inline_judge", lambda m: judge)
+        monkeypatch.setattr(orchestration, "aggregates_runs", lambda j: False)
+
+
+@pytest.mark.parametrize("metric", ["llm_judge_feedback", "llm_judge_falloesung"])
+def test_an_overlay_hook_gets_a_ready_judge_and_calls_it_outside_a_transaction(
+    db_conn, cleanup, exam, provider, short_idle_timeout, monkeypatch, metric
+):
+    """A hook that names ``ai_service`` gets the judge's service with the
+    key the platform resolved, so it reads nothing before its (slow) call:
+    no worker backend sits idle in transaction while the provider works."""
+    slow = provider("Gute Gliederung, Anspruchsgrundlage fehlt.")
+    calls = []
+    _install_overlay_hook(
+        monkeypatch, metric, _ready_judge_hook(short_idle_timeout.idle_in_transaction, calls)
+    )
+    configs = [dict(_judge_config(), metric=metric)]
+    project, task, annotation = exam(configs)
+
+    run_id, out = _grade(cleanup, project, task, annotation, configs)
+
+    assert [c["in_transaction"] for c in calls] == [False]
+    # The platform's resolution (user_aware_ai_service) handed the service.
+    assert calls[0]["ai_service"] is slow
+    assert slow.idle_in_tx_during_call == [0]
+    assert [r["status"] for r in out["results"]] == ["completed"], out["results"]
+    [row] = _rows(db_conn, run_id)
+    assert row.error_message is None
+    assert row.metrics["feedback"]["text"] == "Gute Gliederung, Anspruchsgrundlage fehlt."
+
+
+@pytest.mark.parametrize("metric", ["llm_judge_feedback", "llm_judge_falloesung"])
+def test_a_ready_judge_hook_without_a_key_gets_the_auth_error_row(
+    db_conn, cleanup, exam, short_idle_timeout, monkeypatch, metric
+):
+    monkeypatch.setattr(
+        tasks.user_aware_ai_service, "get_ai_service_for_user", lambda *a, **k: None
+    )
+    calls, overlay_error_rows = [], []
+    _install_overlay_hook(
+        monkeypatch, metric, _ready_judge_hook(short_idle_timeout.idle_in_transaction, calls)
+    )
+    # The Falllösung error row is the overlay's (orchestration hands it to
+    # falloesung_tasks._persist_falloesung_eval_error).
+    falloesung_tasks = types.ModuleType("benger_extended.workers.falloesung_tasks")
+    falloesung_tasks._persist_falloesung_eval_error = (
+        lambda db, record_id, *args, **kwargs: overlay_error_rows.append(args[-1])
+    )
+    monkeypatch.setitem(sys.modules, "benger_extended.workers.falloesung_tasks", falloesung_tasks)
+    configs = [dict(_judge_config(), metric=metric)]
+    project, task, annotation = exam(configs)
+
+    run_id, out = _grade(cleanup, project, task, annotation, configs)
+
+    assert calls == []
+    assert [r["status"] for r in out["results"]] == ["error"], out["results"]
+    if metric == "llm_judge_falloesung":
+        assert ["No AI service available for LLM judge" in e for e in overlay_error_rows] == [True]
+    else:
+        [row] = _rows(db_conn, run_id)
+        assert "No AI service available for LLM judge" in row.error_message
+        assert row.error_type == "auth"
+
+
+# ---------------------------------------------------------------------------
+# Every row of a grading on submit goes through the cell upsert
+# (orchestration.write_grading_row): the deterministic metrics, the
+# aggregating inline judges and the error rows, against the real database.
+# ---------------------------------------------------------------------------
+
+
+def _exact_config(cid="cfg-exact"):
+    return {
+        "id": cid,
+        "metric": "exact_match",
+        "display_name": cid,
+        "enabled": True,
+        "prediction_fields": ["human:loesung"],
+        "reference_fields": ["task.expected"],
+        "metric_parameters": {},
+    }
+
+
+def _only_job(db_conn, run_id, metric_type, metric_params=None):
+    job = _job_for(db_conn, run_id)
+    job["metric_type"] = metric_type
+    job["metric_params"] = metric_params or {}
+    return job
+
+
+def test_a_deterministic_grade_is_written_once_and_kept_by_a_second_attempt(
+    db_conn, cleanup, exam, short_idle_timeout
+):
+    configs = [_exact_config()]
+    project, task, annotation = exam(configs)
+
+    run_id, out = _grade(cleanup, project, task, annotation, configs)
+
+    assert [r["status"] for r in out["results"]] == ["completed"], out["results"]
+    [row] = _rows(db_conn, run_id)
+    assert row.error_message is None
+    assert row.metrics["exact_match"]["value"] == 0.0
+    # Stored through content_blobs like any other row.
+    assert row.prediction == "Der Anspruch besteht."
+    assert row.ground_truth == "ja"
+
+    _reopen(db_conn, run_id)
+    result = _run_job(_only_job(db_conn, run_id, "exact_match"), run_id, project, task, annotation)
+
+    assert result == {
+        "status": "completed",
+        "record_id": result["record_id"],
+        "metric": "exact_match",
+        "already_graded": True,
+    }
+    assert [r.id for r in _rows(db_conn, run_id)] == [row.id]
+
+
+def test_an_error_row_is_written_through_the_upsert_and_never_replaces_a_grade(
+    db_conn, cleanup, exam, short_idle_timeout, monkeypatch
+):
+    from ml_evaluation.sample_evaluator import SampleEvaluator
+
+    configs = [_exact_config()]
+    project, task, annotation = exam(configs)
+    real = SampleEvaluator._compute_metric_with_details
+
+    def _explode(self, **kwargs):
+        raise ValueError("metric input unusable")
+
+    monkeypatch.setattr(SampleEvaluator, "_compute_metric_with_details", _explode)
+    run_id, out = _grade(cleanup, project, task, annotation, configs)
+
+    assert [r["status"] for r in out["results"]] == ["error"], out["results"]
+    [row] = _rows(db_conn, run_id)
+    assert row.error_message == "metric input unusable"
+    assert row.metrics["exact_match"]["error"] == "metric input unusable"
+    assert row.passed is False
+    job = _only_job(db_conn, run_id, "exact_match")
+
+    # A second attempt that fails the same way keeps the one error row.
+    _reopen(db_conn, run_id)
+    again = _run_job(dict(job), run_id, project, task, annotation)
+    assert again["status"] == "error"
+    assert [r.id for r in _rows(db_conn, run_id)] == [row.id]
+
+    # Once the cell holds a grade, a failing attempt adds no error row.
+    monkeypatch.setattr(SampleEvaluator, "_compute_metric_with_details", real)
+    db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run_id).delete()
+    db_conn.commit()
+    _reopen(db_conn, run_id)
+    graded = _run_job(dict(job), run_id, project, task, annotation)
+    assert graded["status"] == "completed"
+    monkeypatch.setattr(SampleEvaluator, "_compute_metric_with_details", _explode)
+    _reopen(db_conn, run_id)
+    failed = _run_job(dict(job), run_id, project, task, annotation)
+
+    assert failed["status"] == "completed" and failed["already_graded"] is True
+    [kept] = _rows(db_conn, run_id)
+    assert kept.error_message is None
+
+
+class _AggregatingJudge:
+    """An inline judge that combines runs (inline_judges.py, "Aggregated
+    runs"), each run one (slow) call to the platform-built judge's service."""
+
+    metric = "llm_judge_graph"
+
+    def __init__(self):
+        self.calls = 0
+
+    def compute(self, *, ai_service, run_index=0, **kwargs):
+        self.calls += 1
+        answer = ai_service.generate(prompt=kwargs["prediction"])
+        return {"score": 0.5 + run_index / 10, "text": answer["content"]}
+
+    def aggregate(self, results, *, requested):
+        scores = sorted(r["score"] for r in results if not r.get("error"))
+        return {"score": scores[len(scores) // 2], "runs": {"requested": requested}}
+
+    def build_row(self, *, result, error_message):
+        if error_message:
+            return {
+                "metrics": {self.metric: {"value": None, "error": error_message}},
+                "passed": False,
+                "error_message": error_message,
+            }
+        return {"metrics": {self.metric: {"value": result["score"]}}, "passed": True}
+
+
+def test_an_aggregating_inline_judge_row_is_written_through_the_upsert(
+    db_conn, cleanup, exam, provider, short_idle_timeout, monkeypatch
+):
+    slow = provider("Vertretbar.")
+    judge = _AggregatingJudge()
+    _install_extended(monkeypatch)
+    monkeypatch.setattr(orchestration, "resolve_inline_judge", lambda m: judge)
+    configs = [
+        dict(_judge_config(aggregated_runs=3), metric="llm_judge_graph"),
+    ]
+    project, task, annotation = exam(configs)
+
+    run_id, out = _grade(cleanup, project, task, annotation, configs)
+
+    assert judge.calls == 3
+    assert set(slow.idle_in_tx_during_call) == {0}
+    assert [r["status"] for r in out["results"]] == ["completed"], out["results"]
+    [row] = _rows(db_conn, run_id)
+    assert row.metrics["llm_judge_graph"]["value"] == pytest.approx(0.6)
+
+    _reopen(db_conn, run_id)
+    job = _only_job(db_conn, run_id, "llm_judge_graph", {"judge_model": JUDGE, "aggregated_runs": 3})
+    again = _run_job(job, run_id, project, task, annotation)
+    assert again["status"] == "completed" and again["already_graded"] is True
+    assert [r.id for r in _rows(db_conn, run_id)] == [row.id]
+
+
+def test_a_run_cancelled_during_the_judge_call_takes_no_row(
+    db_conn, cleanup, exam, provider, short_idle_timeout
+):
+    """The judge runs with no transaction open, so a cancel can land while
+    it works; the write that follows finds the run cancelled and drops the
+    row (the config job's result is ``cancelled``)."""
+    configs = [_judge_config()]
+    project, task, annotation = exam(configs)
+    provider(json.dumps({"score": 0.8, "reasoning": "Gut."}))
+    run_id, _ = _grade(cleanup, project, task, annotation, configs)
+    job = _job_for(db_conn, run_id)
+    db_conn.query(TaskEvaluation).filter(TaskEvaluation.evaluation_id == run_id).delete()
+    db_conn.commit()
+    _reopen(db_conn, run_id)
+    slow = provider(json.dumps({"score": 0.9, "reasoning": "Sehr gut."}))
+    kwargs = _job_kwargs(run_id, project, task, annotation)
+
+    def _cancel_during_call():
+        time.sleep(PROVIDER_SECONDS / 3)
+        db_conn.query(EvaluationRun).filter(EvaluationRun.id == run_id).update(
+            {"status": "cancelled"}
+        )
+        db_conn.commit()
+
+    canceller = threading.Thread(target=_cancel_during_call)
+    canceller.start()
+    result = orchestration._run_immediate_config_job_impl(job=job, **kwargs)
+    canceller.join()
+
+    assert slow.calls == 1
+    assert result["status"] == "cancelled"
+    assert _rows(db_conn, run_id) == []
