@@ -7,6 +7,7 @@ holds a whole section's keys or rows at once). A wrong implementation this
 rejects: one that selects every key up front, or one that reorders tied or
 NULL rows at a page boundary.
 """
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -80,6 +81,45 @@ def test_pages_give_the_unpaged_rows_in_the_unpaged_order(
     assert paged == expected
     assert len(counts) == 5
     assert max(counts) <= 5
+
+
+def test_a_later_page_of_a_key_ordered_section_is_a_key_range_on_the_index(
+    db_conn, tasks_with_ties_and_nulls,
+):
+    """A NOT NULL key continues with a plain ``id > :last``, which the
+    primary-key index bounds. An ``OR id IS NULL`` arm would leave the key
+    only as a Filter, so every page would scan the section from its start
+    (PostgreSQL before 18 does not fold the arm away)."""
+    from project_models import Task
+
+    query = db_conn.query(Task).filter(Task.project_id == tasks_with_ties_and_nulls.id)
+    statements = []
+
+    def _after(conn, cursor, statement, params, context, executemany):
+        statements.append((statement, params))
+
+    engine = db_conn.get_bind()
+    event.listen(engine, "after_cursor_execute", _after)
+    try:
+        pages = iter_query_pages(query, 5)
+        for _ in range(6):
+            next(pages)
+    finally:
+        event.remove(engine, "after_cursor_execute", _after)
+    second_page, params = statements[1]
+
+    conn = db_conn.connection()
+    conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
+    conn.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
+    conn.exec_driver_sql("SET LOCAL enable_sort = off")
+    plan = "\n".join(
+        row[0] for row in conn.exec_driver_sql("EXPLAIN " + second_page, params)
+    )
+    db_conn.rollback()
+
+    assert "tasks_pkey" in plan, plan
+    index_conds = [line for line in plan.splitlines() if "Index Cond" in line]
+    assert any(re.search(r"\(id\)(::text)? >", line) for line in index_conds), plan
 
 
 def test_a_transaction_ended_between_pages_does_not_break_the_next_page(

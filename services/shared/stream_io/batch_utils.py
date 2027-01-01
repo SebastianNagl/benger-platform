@@ -49,8 +49,9 @@ def _keyset_order(query):
 
 def _after(terms, last):
     """The rows strictly after the values ``last`` in the order ``terms``,
-    with PostgreSQL's NULL placement: last when ascending, first when
-    descending."""
+    with PostgreSQL's NULL placement for a nullable column: last when
+    ascending, first when descending. A NOT NULL column gets a plain range
+    comparison, so its index can bound the page."""
     branches = []
     equal = []
     for (_, column, descending), value in zip(terms, last):
@@ -58,9 +59,9 @@ def _after(terms, last):
             later = column.isnot(None) if descending else None
             same = column.is_(None)
         else:
-            later = column < value if descending else or_(
-                column > value, column.is_(None)
-            )
+            later = column < value if descending else column > value
+            if column.nullable and not descending:
+                later = or_(later, column.is_(None))
             same = column == value
         if later is not None:
             branches.append(and_(*equal, later))
@@ -78,18 +79,20 @@ def iter_query_pages(query, page_size: int) -> Iterator[Any]:
     worker may wait on storage inside a transaction (``session_transactions``;
     the workers end a transaction idle for ``WORKER_IDLE_IN_TX_TIMEOUT_MS``).
     So each page is one short statement (keyset pagination): the query's own
-    ORDER BY with the primary key as the last tie-breaker and NULLs placed as
-    PostgreSQL places them by default, the rows strictly after the last row of
-    the previous page, ``LIMIT page_size``. Only one page is held at a time,
-    and between two pages the caller may end the transaction. ``query``
-    selects one mapped entity with a single-column primary key and orders by
-    plain columns of it.
+    ORDER BY with the primary key as the last tie-breaker and the NULLs of a
+    nullable column placed as PostgreSQL places them by default, the rows
+    strictly after the last row of the previous page, ``LIMIT page_size``.
+    Only one page is held at a time, and between two pages the caller may end
+    the transaction. ``query`` selects one mapped entity with a single-column
+    primary key and orders by plain columns of it.
     """
     terms = _keyset_order(query)
-    order = [
-        column.desc().nulls_first() if descending else column.asc().nulls_last()
-        for _, column, descending in terms
-    ]
+    order = []
+    for _, column, descending in terms:
+        term = column.desc() if descending else column.asc()
+        if column.nullable:
+            term = term.nulls_first() if descending else term.nulls_last()
+        order.append(term)
     paged = query.order_by(None).order_by(*order)
     last = None
     while True:
