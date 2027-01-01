@@ -83,16 +83,8 @@ def test_pages_give_the_unpaged_rows_in_the_unpaged_order(
     assert max(counts) <= 5
 
 
-def test_a_later_page_of_a_key_ordered_section_is_a_key_range_on_the_index(
-    db_conn, tasks_with_ties_and_nulls,
-):
-    """A NOT NULL key continues with a plain ``id > :last``, which the
-    primary-key index bounds. An ``OR id IS NULL`` arm would leave the key
-    only as a Filter, so every page would scan the section from its start
-    (PostgreSQL before 18 does not fold the arm away)."""
-    from project_models import Task
-
-    query = db_conn.query(Task).filter(Task.project_id == tasks_with_ties_and_nulls.id)
+def _second_page(db_conn, query):
+    """The statement and parameters of the second page of ``query``."""
     statements = []
 
     def _after(conn, cursor, statement, params, context, executemany):
@@ -106,20 +98,66 @@ def test_a_later_page_of_a_key_ordered_section_is_a_key_range_on_the_index(
             next(pages)
     finally:
         event.remove(engine, "after_cursor_execute", _after)
-    second_page, params = statements[1]
+    db_conn.expunge_all()
+    return statements[1]
 
+
+def _plan(db_conn, statement, params) -> str:
+    """The plan PostgreSQL picks for the statement when an index can serve it
+    (the test tables are too small for the planner to prefer one)."""
     conn = db_conn.connection()
     conn.exec_driver_sql("SET LOCAL enable_seqscan = off")
     conn.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
     conn.exec_driver_sql("SET LOCAL enable_sort = off")
-    plan = "\n".join(
-        row[0] for row in conn.exec_driver_sql("EXPLAIN " + second_page, params)
-    )
+    plan = "\n".join(row[0] for row in conn.exec_driver_sql("EXPLAIN " + statement, params))
     db_conn.rollback()
+    return plan
 
+
+def _index_conds(plan: str) -> list:
+    return [line for line in plan.splitlines() if "Index Cond" in line]
+
+
+def test_a_later_page_of_a_key_ordered_section_is_a_key_range_on_the_index(
+    db_conn, tasks_with_ties_and_nulls,
+):
+    """A NOT NULL key continues with a plain ``id > :last``, which the
+    primary-key index bounds. An ``OR id IS NULL`` arm would leave the key
+    only as a Filter on PostgreSQL before 18, which does not fold the arm
+    away, so every page would scan the section from its start: the emitted
+    statement carries no NULL handling for the key."""
+    from project_models import Task
+
+    query = db_conn.query(Task).filter(Task.project_id == tasks_with_ties_and_nulls.id)
+    statement, params = _second_page(db_conn, query)
+
+    assert "IS NULL" not in statement.upper(), statement
+    assert "NULLS" not in statement.upper(), statement
+    plan = _plan(db_conn, statement, params)
     assert "tasks_pkey" in plan, plan
-    index_conds = [line for line in plan.splitlines() if "Index Cond" in line]
-    assert any(re.search(r"\(id\)(::text)? >", line) for line in index_conds), plan
+    assert any(re.search(r"\(id\)(::text)? >", line) for line in _index_conds(plan)), plan
+
+
+def test_a_later_page_of_the_tasks_is_a_range_on_the_export_order_index(
+    db_conn, tasks_with_ties_and_nulls,
+):
+    """The task section (project, then inner_id, created_at, id, all NOT
+    NULL) continues with one row-value comparison, which the index
+    ``tasks (project_id, inner_id, created_at, id)`` bounds together with the
+    project: each page reads one index range, no Sort over the project's
+    tasks."""
+    import export_stream
+
+    query = export_stream._tasks_in_order(db_conn, tasks_with_ties_and_nulls.id)
+    statement, params = _second_page(db_conn, query)
+
+    assert "IS NULL" not in statement.upper(), statement
+    assert "NULLS" not in statement.upper(), statement
+    plan = _plan(db_conn, statement, params)
+    assert "ix_tasks_project_export_order" in plan, plan
+    assert "Sort" not in plan, plan
+    conds = _index_conds(plan)
+    assert any("project_id" in line and "ROW(" in line for line in conds), plan
 
 
 def test_a_transaction_ended_between_pages_does_not_break_the_next_page(

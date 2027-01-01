@@ -3193,6 +3193,8 @@ class GradingReviewEvent(Base):
     __table_args__ = (
         Index("ix_grading_review_events_project_created", "project_id", "created_at"),
         Index("ix_grading_review_events_evaluation_created", "task_evaluation_id", "created_at"),
+        # The export's keyset pages, migration 216.
+        Index("ix_grading_review_events_project_created_id", "project_id", "created_at", "id"),
     )
 
 

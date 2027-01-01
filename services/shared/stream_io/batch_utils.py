@@ -10,7 +10,7 @@ move/extract — the flush/expunge cadence and ordering are unchanged.
 """
 from typing import Any, Iterator
 
-from sqlalchemy import and_, false, or_
+from sqlalchemy import and_, false, literal, or_, tuple_
 from sqlalchemy.sql import operators
 from sqlalchemy.sql.elements import UnaryExpression
 
@@ -48,10 +48,20 @@ def _keyset_order(query):
 
 
 def _after(terms, last):
-    """The rows strictly after the values ``last`` in the order ``terms``,
-    with PostgreSQL's NULL placement for a nullable column: last when
-    ascending, first when descending. A NOT NULL column gets a plain range
-    comparison, so its index can bound the page."""
+    """The rows strictly after the values ``last`` in the order ``terms``.
+
+    When every term is NOT NULL and ascending this is one row-value
+    comparison ``(a, b, id) > (:a, :b, :id)``, which an index on the
+    section's filter columns followed by the same terms bounds. Otherwise
+    it is the expanded form, with PostgreSQL's NULL placement for a nullable
+    column (last when ascending, first when descending) and a plain range
+    comparison for a NOT NULL one."""
+    if all(not column.nullable and not descending for _, column, descending in terms):
+        if len(terms) == 1:
+            return terms[0][1] > last[0]
+        return tuple_(*(column for _, column, _ in terms)) > tuple_(
+            *(literal(value, column.type) for (_, column, _), value in zip(terms, last))
+        )
     branches = []
     equal = []
     for (_, column, descending), value in zip(terms, last):
