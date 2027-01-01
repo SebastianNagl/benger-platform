@@ -22,6 +22,7 @@ import tasks
 from grading_basis import holds_first_grading, stamp_grading_basis
 from evaluation.inline_judges import (
     accepts_keyword,
+    aggregates_runs,
     feature_disabled_metrics,
     inactive_inline_judge_owner,
     resolve_inline_judge,
@@ -249,6 +250,10 @@ def _run_immediate_config_job_impl(
     ``cancelled``, neither a grade nor an error.
     """
     db = tasks.SessionLocal()
+    # Loaded rows (the task's sheet) stay readable after the commits that end
+    # a read transaction before slow judge calls, without a lazy reload on
+    # this session from another thread (as the bulk cells do).
+    db.expire_on_commit = False
     try:
         run_cancelled = _drop_rows_once_run_cancelled(db, dispatch_eval_id)
         result = _persist_config_job(
@@ -357,16 +362,18 @@ def _persist_config_job(
 
         elif (inline_judge := resolve_inline_judge(metric_type)) is not None:
             # Overlay judge without a score (see evaluation/inline_judges.py):
-            # it persists its own row, like the Falllösung helper above.
-            fn_params = set(
-                _inspect.signature(inline_judge.evaluate_single).parameters.keys()
-            )
+            # it persists its own row, like the Falllösung helper above. A
+            # judge that aggregates runs is run by the platform instead
+            # (below), through its compute.
+            aggregating = aggregates_runs(inline_judge)
+            entry_fn = inline_judge.compute if aggregating else inline_judge.evaluate_single
+            fn_params = set(_inspect.signature(entry_fn).parameters.keys())
             extra = {}
             if "org_billing_authorized" in fn_params:
                 extra["org_billing_authorized"] = org_billing_authorized
             if is_rubric_judge(
                 {"metric": metric_type, "metric_parameters": metric_params}
-            ) and accepts_keyword(inline_judge.evaluate_single, "task_rubric"):
+            ) and accepts_keyword(entry_fn, "task_rubric"):
                 # A sheet judge grades along the task's usable sheet; the
                 # dispatch holds a grading without one, so a missing sheet
                 # here (removed since) is the usual rubric_missing error row.
@@ -382,6 +389,34 @@ def _persist_config_job(
                 if task_rubric is None:
                     raise NoUsableRubricError(task_id)
                 extra["task_rubric"] = task_rubric
+            if aggregating:
+                # A judge that combines several runs is run by the platform
+                # itself (inline_judges.py, "Aggregated runs"), in this lane
+                # as in the bulk cells.
+                from evaluation.judge_evaluator import evaluate_inline_judge_single
+
+                outcome = evaluate_inline_judge_single(
+                    db,
+                    inline_judge,
+                    record_id=record_id,
+                    immediate_eval_id=dispatch_eval_id,
+                    judge_run_id=judge_run_id,
+                    project_id=project_id,
+                    task_id=task_id,
+                    annotation_id=annotation_id,
+                    user_id=user_id,
+                    field_name=field_name,
+                    metric_type=metric_type,
+                    prediction=str(prediction_value),
+                    task_data=judge_task_data,
+                    metric_params=_with_judge_max_tokens(db, metric_type, metric_params),
+                    organization_id=organization_id,
+                    evaluation_config_id=evaluation_config_id,
+                    org_billing_authorized=org_billing_authorized,
+                    task_rubric=extra.get("task_rubric"),
+                )
+                # evaluate_inline_judge_single held the row when it wrote it.
+                return outcome
             outcome = inline_judge.evaluate_single(
                 db=db,
                 record_id=record_id,

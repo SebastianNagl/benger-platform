@@ -40,20 +40,126 @@ is not called; the immediate dispatch holds such a grading until the sheet is
 ready. A judge whose functions take no ``task_rubric`` keyword never
 receives it.
 
+Aggregated runs (core 2.142). An inline judge may also provide
+
+* ``aggregate(results, *, requested) -> dict`` — combine the results of
+  several ``compute`` calls on one answer into the one result the row
+  stores (``build_row`` then reads it as it reads a single result).
+
+Such a judge is run by the platform in both lanes, the immediate one
+included (its ``evaluate_single`` is not called): ``compute`` runs
+:func:`aggregated_runs` times on the same answer, at once, each run in its
+own thread, and ``aggregate`` receives the results in run order, a failed
+run as its error wrapper, with ``requested`` the number of runs asked for.
+``metric_parameters.aggregated_runs`` sets the number (1 by default, at most
+:data:`MAX_AGGREGATED_RUNS`); a ``compute`` that takes ``run_index``
+receives the run's index (0, 1, ...), so it can draw each run with its own
+seed, one that takes ``seed`` the seed the platform resolved for the judge,
+and one that takes ``max_output_tokens`` the judge model's recorded output
+limit (``ml_evaluation.judge_calls.judge_for`` takes both). The
+aggregate's ``_call_metadata`` is what the row meters, so it must cover
+every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
+without ``aggregate`` keeps one ``compute`` per row and its own
+``evaluate_single``.
+
 The platform owns everything around it: judge construction and key
 resolution, the row context (ids, fields, prediction), bulk upsert and the
 run counters. ``llm_judge_falloesung`` keeps its older dedicated hooks.
 """
 
-from typing import Any, Dict, Optional
+import contextvars
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Dict, List, Optional
 
 # The signature check lives with the hook registry (orchestration imports
 # it from here too).
 from extension_registry import accepts_keyword
 
+#: ``metric_parameters`` key: how often an inline judge that aggregates runs
+#: on one answer (see the module doc).
+AGGREGATED_RUNS_PARAM = "aggregated_runs"
+#: Upper bound of :data:`AGGREGATED_RUNS_PARAM`.
+MAX_AGGREGATED_RUNS = 5
+
+
+def aggregates_runs(judge: Any) -> bool:
+    """Whether ``judge`` combines several runs itself (has ``aggregate``)."""
+    return callable(getattr(judge, "aggregate", None))
+
+
+def aggregated_runs(judge: Any, metric_params: Optional[Dict[str, Any]]) -> int:
+    """How many runs of ``judge`` one row combines: 1 for a judge without
+    ``aggregate``, else ``metric_parameters.aggregated_runs`` (an integer,
+    clamped to 1..:data:`MAX_AGGREGATED_RUNS`; anything else counts as 1)."""
+    if not aggregates_runs(judge):
+        return 1
+    value = (metric_params or {}).get(AGGREGATED_RUNS_PARAM)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 1
+    return max(1, min(MAX_AGGREGATED_RUNS, value))
+
+
+def _failed_run(exc: BaseException) -> Dict[str, Any]:
+    return {
+        "error": True,
+        "error_message": f"judge run failed: {type(exc).__name__}: {exc}",
+        "error_type": "exception",
+    }
+
+
+def compute_judgment(judge: Any, *, runs: int, **compute_kwargs: Any) -> Dict[str, Any]:
+    """The result a row stores for ``judge`` on one answer: one ``compute``
+    for a judge without ``aggregate``, else ``runs`` runs combined by its
+    ``aggregate`` (see the module doc). A run that raises is passed to
+    ``aggregate`` as an error wrapper."""
+    if not aggregates_runs(judge):
+        return judge.compute(**compute_kwargs)
+    takes_index = accepts_keyword(judge.compute, "run_index")
+
+    def one(index: int) -> Dict[str, Any]:
+        kwargs = dict(compute_kwargs)
+        if takes_index:
+            kwargs["run_index"] = index
+        try:
+            result = judge.compute(**kwargs)
+        except Exception as exc:  # a run that raises is a failed run
+            logging.getLogger(__name__).exception("inline judge run %s failed", index)
+            return _failed_run(exc)
+        return (
+            result if isinstance(result, dict) else _failed_run(TypeError("no result"))
+        )
+
+    if runs <= 1:
+        results: List[Dict[str, Any]] = [one(0)]
+    else:
+        # Each run in a copy of the caller's context, so context-bound
+        # settings (the batch mode's call label) reach every run.
+        # An exception in this waiting thread (the task's soft time limit)
+        # leaves the pool without joining the runs still calling the provider.
+        pool = ThreadPoolExecutor(
+            max_workers=runs, thread_name_prefix="inline-judge-run"
+        )
+        finished = False
+        try:
+            futures = [
+                pool.submit(contextvars.copy_context().run, one, i) for i in range(runs)
+            ]
+            results = [f.result() for f in futures]
+            finished = True
+        finally:
+            pool.shutdown(wait=finished, cancel_futures=not finished)
+    return judge.aggregate(results, requested=runs)
+
 
 def resolve_inline_judge(metric: str) -> Optional[Any]:
-    """The overlay's inline judge for ``metric``, or None (generic path)."""
+    """The overlay's inline judge for ``metric``, or None (generic path).
+
+    Every active package that provides ``get_inline_judge`` is asked in load
+    order (``BENGER_EXTENSIONS``), and the first judge that is not None wins:
+    several overlays ship inline judges for different metrics (the rubric
+    overlay its graph judge, the extended overlay its feedback judge). A
+    package whose lookup raises is logged and the next one is asked."""
     if not metric or metric == "llm_judge_falloesung":
         return None
     import extension_registry
@@ -61,18 +167,19 @@ def resolve_inline_judge(metric: str) -> Optional[Any]:
     # Through the registry so the judge follows the package's runtime switch
     # (WORKER_ATTR_GATING: gated): while the owning package is off for the
     # task, the metric falls back to the generic path.
-    get_inline_judge = extension_registry.first_worker_attr("get_inline_judge")
-    if get_inline_judge is None:
-        return None
-    try:
-        return get_inline_judge(metric)
-    except Exception:  # pragma: no cover - a broken overlay must not stop grading
-        import logging
-
-        logging.getLogger(__name__).exception(
-            "inline judge lookup failed for %s", metric
-        )
-        return None
+    for package, get_inline_judge in extension_registry.worker_attrs(
+        "get_inline_judge"
+    ):
+        try:
+            judge = get_inline_judge(metric)
+        except Exception:  # pragma: no cover - a broken overlay must not stop grading
+            logging.getLogger(__name__).exception(
+                "inline judge lookup of %s failed for %s", package, metric
+            )
+            continue
+        if judge is not None:
+            return judge
+    return None
 
 
 def inactive_inline_judge_owner(metric: str) -> Optional[str]:
@@ -143,11 +250,22 @@ def inline_judge_row(
     """Run ``judge`` with the bulk-cell evaluator's model settings and return
     the full ``TaskEvaluation`` row dict (``row`` carries the context).
     ``task_rubric`` is the sheet a sheet judge grades along (see the module
-    doc); it reaches ``compute`` only when ``compute`` takes it."""
+    doc); it reaches ``compute`` only when ``compute`` takes it. A judge
+    that aggregates runs is run :func:`aggregated_runs` times
+    (:func:`compute_judgment`)."""
     extra: Dict[str, Any] = {}
     if task_rubric is not None and accepts_keyword(judge.compute, "task_rubric"):
         extra["task_rubric"] = task_rubric
-    result = judge.compute(
+    if accepts_keyword(judge.compute, "max_output_tokens"):
+        # The model's recorded output limit: the ceiling of a raised budget.
+        extra["max_output_tokens"] = getattr(evaluator, "max_output_tokens", None)
+    if accepts_keyword(judge.compute, "seed"):
+        # The seed the platform resolved for the judge (metric parameters,
+        # judge settings, the judge run); a run adds its run_index to it.
+        extra["seed"] = getattr(evaluator, "seed", None)
+    result = compute_judgment(
+        judge,
+        runs=aggregated_runs(judge, metric_params),
         ai_service=evaluator.ai_service,
         judge_model=evaluator.judge_model,
         temperature=evaluator.temperature,
