@@ -107,6 +107,40 @@ class TestEntryErrors:
         }
         assert entry_errors(_entry(pricing=pricing)) == []
 
+    @pytest.mark.parametrize(
+        "constraints,recommended,fragment",
+        [
+            ({"max_tokens": {"max": 0}}, None, "'constraints.max_tokens.max' must be an integer > 0"),
+            ({"max_tokens": {"max": "64k"}}, None, "'constraints.max_tokens.max' must be an integer > 0"),
+            ({"max_tokens": {"max": True}}, None, "'constraints.max_tokens.max' must be an integer > 0"),
+            ({"max_tokens": {"max": 8000, "default": 16000}}, None, "'constraints.max_tokens.default' (16000) exceeds"),
+            ({"max_tokens": {"max": 8000}}, {"default": {"max_tokens": 16000}}, "'recommended_parameters.default.max_tokens' (16000) exceeds"),
+        ],
+    )
+    def test_invalid_output_limits(self, constraints, recommended, fragment):
+        entry = _entry(constraints=constraints)
+        if recommended is not None:
+            entry["recommended_parameters"] = recommended
+        errors = entry_errors(entry)
+        assert any(fragment in e for e in errors), errors
+
+    def test_output_limit_with_fitting_defaults_is_valid(self):
+        entry = _entry(
+            constraints={"max_tokens": {"max": 128000, "default": 16000}},
+            recommended_parameters={"default": {"max_tokens": 16000}},
+        )
+        assert entry_errors(entry) == []
+
+    @pytest.mark.parametrize(
+        "model_id,limit",
+        [("claude-opus-5-5", 128000), ("claude-sonnet-5-5", 128000), ("claude-haiku-5-5", 128000)],
+    )
+    def test_the_claude_5_5_models_record_their_output_limit(self, model_id, limit):
+        # The provider-documented synchronous Messages API limit (models
+        # overview); the rubric generator raises a truncated answer up to it.
+        model = next(m for m in load_catalog().models if m["id"] == model_id)
+        assert model["constraints"]["max_tokens"]["max"] == limit
+
     def test_validate_entry_names_the_source(self):
         with pytest.raises(ValueError, match=r"^src: model 'custom-1': .*custom-"):
             validate_entry(_entry(id="custom-1"), "src")
