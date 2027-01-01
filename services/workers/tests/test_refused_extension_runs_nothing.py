@@ -27,6 +27,11 @@ from core_version import CORE_API_VERSION  # noqa: E402
 FALLOESUNG = "llm_judge_falloesung"
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 def _overlay(monkeypatch, *, compatible):
     """A fake benger_extended with every surface the platform reaches."""
     pkg = types.ModuleType("benger_extended")

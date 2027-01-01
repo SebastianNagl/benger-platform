@@ -62,6 +62,11 @@ from tasks import (  # noqa: E402
 )
 
 
+# The rows go through the grading writer; these fake sessions take them
+# as ORM adds (conftest.orm_grading_writes).
+pytestmark = pytest.mark.usefixtures("orm_grading_writes")
+
+
 @pytest.fixture(autouse=True)
 def _reset_progress_client():
     """Reset the lazily-cached progress redis client so a mock from one test
@@ -529,7 +534,9 @@ class TestRunImmediateConfigJob:
         assert added_row.judge_run_id == "jr-1"
         assert added_row.evaluation_config_id == "cfg-1"
         assert added_row.passed is True
-        db.commit.assert_called_once()
+        # One commit ends the read transaction before the metric runs, one
+        # writes the row.
+        assert db.commit.call_count == 2
         db.close.assert_called_once()
 
     def test_deterministic_metric_mismatch_not_passed(self):
@@ -688,7 +695,9 @@ class TestEvaluateLLMJudgeSingleMultidim:
         assert metric_blob["value"] == pytest.approx(0.7)
         assert metric_blob["details"]["scores"] == {"clarity": 3, "depth": 4}
         assert metric_blob["details"]["overall_assessment"] == "solid"
-        db.commit.assert_called_once()
+        # One commit ends the read transaction before the judge call, one
+        # writes the row.
+        assert db.commit.call_count == 2
 
     def test_multidim_zero_max_normalizes_to_zero_and_not_passed(self):
         db = MagicMock()
@@ -758,8 +767,10 @@ class TestEvaluateLLMJudgeSingleMultidim:
                         organization_id=None,
                     )
 
-        # No row committed when the multi-dim call produced no scores.
-        db.commit.assert_not_called()
+        # No row written when the multi-dim call produced no scores (the
+        # one commit ended the read transaction before the call).
+        db.add.assert_not_called()
+        db.commit.assert_called_once()
 
     @staticmethod
     def _dispatching_db(*, annotation_row=None, generation_row=None, task_row=None):

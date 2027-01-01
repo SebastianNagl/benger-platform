@@ -27,7 +27,9 @@ where an ``InlineJudge`` provides
   call-metadata columns).
 * ``evaluate_single(**kwargs) -> dict`` — the immediate-evaluation lane:
   same keyword arguments as the Falllösung single-sample helper; persists
-  its own row and returns the run-result dict.
+  its own row and returns the run-result dict. With an ``ai_service``
+  parameter it gets the judge's service from the platform ("Ready judge"
+  below).
 
 A config of a metric registered with
 ``task_rubric_resolution.register_sheet_judge_metric`` whose
@@ -61,6 +63,24 @@ aggregate's ``_call_metadata`` is what the row meters, so it must cover
 every run's calls (``ml_evaluation.judge_calls.CallLedger``). A judge
 without ``aggregate`` keeps one ``compute`` per row and its own
 ``evaluate_single``.
+
+Ready judge (core 2.145). A judge call takes minutes, and no worker may wait
+on a provider inside a database transaction (``session_transactions``; the
+workers end a transaction idle for ``WORKER_IDLE_IN_TX_TIMEOUT_MS``). An
+``evaluate_single`` (or the Falllösung compute hook, which takes the same
+keywords) that names an ``ai_service`` parameter receives the judge's AI
+service with the caller's key resolved by the platform, exactly as for the
+platform's own judges (``orchestration.ready_judge_service``: the judge
+model of ``metric_parameters``, a retired official judge refused, the
+user's, the group's or the organization's key), and ``db`` with no
+transaction open. Without a key the config gets the platform's ``auth``
+error row and the hook is not called. Such a hook makes no read on ``db``
+before its provider call, or ends the read with
+``session_transactions.end_transaction`` before the call, and writes its row
+afterwards in a short transaction of its own (``db.add`` + ``db.commit``).
+A hook that takes only ``**kwargs``, or no ``ai_service``, is called as
+before: it resolves its key itself and must end its transaction before the
+call the same way.
 
 The platform owns everything around it: judge construction and key
 resolution, the row context (ids, fields, prediction), bulk upsert and the

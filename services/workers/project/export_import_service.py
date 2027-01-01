@@ -14,6 +14,7 @@ names, and decorator args) remain in ``tasks.py`` and delegate here.
 import tasks
 from typing import Any, Dict, List, Optional
 
+from session_transactions import end_transaction
 from storage.upload_policy import IMPORT_UPLOAD_MAX_BYTES
 
 # S3/MinIO require every multipart part EXCEPT the last to be >= 5MB. We buffer
@@ -72,9 +73,14 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
     """Stream a project export into object storage as a multipart upload.
 
     Reads the ExportJob row, picks the streaming generator for its format, and
-    pushes the bytes to storage in ~8MB parts. On success the row is marked
-    completed with the object_key, byte_size, and a 7-day expiry; on failure
-    the in-flight multipart upload is aborted and the row marked failed.
+    pushes the bytes to storage in ~8MB parts as they are produced. The
+    generators read their rows a page at a time with no cursor held between
+    pages (``stream_io.batch_utils.iter_query_pages``), so the read
+    transaction ends before every storage call (up to 10 attempts at a 60 s
+    read timeout each; ``session_transactions``) and the next page opens a
+    fresh short one. On success the row is marked completed with the
+    object_key, byte_size, and a 7-day expiry; on failure the in-flight
+    multipart upload is aborted and the row marked failed.
 
     Idempotent: a job already past `running` (completed/failed) is skipped, so
     an acks_late redelivery of a finished job is a no-op. A job left `running`
@@ -137,10 +143,14 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
         safe_title = (project.title or "project").replace(" ", "_")
         filename = f"{safe_title}_export.{ext}"
 
+        # No transaction stays open across a storage call (see the docstring);
+        # the job row stays loaded across this commit.
+        requested_by = job.requested_by
+        end_transaction(db)
         upload = object_storage.create_multipart_upload(
             filename=filename,
             file_type="exports",
-            user_id=job.requested_by,
+            user_id=requested_by,
             content_type=media_type,
         )
         upload_id = upload["upload_id"]
@@ -165,6 +175,9 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
             nonlocal buffer, part_number
             if not buffer:
                 return
+            # The generator is between two of its page reads here: end the
+            # read transaction before the part goes to storage.
+            end_transaction(db)
             etag = object_storage.upload_part(
                 file_key, upload_id, part_number, bytes(buffer)
             )
@@ -181,12 +194,11 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
             buffer.extend(data)
             total_bytes += len(data)
 
-        # Throttled, cursor-safe progress persistence. The json generator streams
-        # over a server-side cursor on `db`; committing `db` mid-stream would
-        # invalidate that cursor and sever the export, so the progress UPDATE runs
-        # on its own short-lived session. Capped at 99 (the completion path sets
-        # 100) and written only when the integer percent advances, so a whole
-        # export costs <= 100 small UPDATEs regardless of size.
+        # Throttled progress persistence. The progress UPDATE runs on its own
+        # short-lived session, so it neither ends nor joins the generator's
+        # read transaction. Capped at 99 (the completion path sets 100) and
+        # written only when the integer percent advances, so a whole export
+        # costs <= 100 small UPDATEs regardless of size.
         progress_state = {"last": 0}
 
         def _on_progress(streamed: int, total: int) -> None:
@@ -272,6 +284,7 @@ def export_project_impl(self, job_id: str, method_answer: Any = None) -> Dict[st
         # non-final parts), so a small export ends up as a single short part.
         _flush_part()
 
+        end_transaction(db)
         result_info = object_storage.complete_multipart_upload(
             file_key, upload_id, parts
         )

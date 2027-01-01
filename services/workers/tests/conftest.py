@@ -277,3 +277,21 @@ def fake_http(monkeypatch):
 
     with patched_http(monkeypatch) as serve:
         yield serve
+
+
+@pytest.fixture
+def orm_grading_writes(monkeypatch):
+    """The grading-on-submit writer (``orchestration.write_grading_row``) as
+    a plain ORM ``add`` + ``commit`` on the session, for unit tests whose
+    fake or mock sessions inspect ``db.add`` and cannot run the real write
+    (a Core upsert that stores the texts in ``content_blobs`` and locks the
+    run row). The integration tests run the real writer."""
+    from evaluation import orchestration
+    from models import TaskEvaluation
+
+    def _write(db, row):
+        db.add(TaskEvaluation(**row))
+        db.commit()
+        return "written"
+
+    monkeypatch.setattr(orchestration, "write_grading_row", _write)

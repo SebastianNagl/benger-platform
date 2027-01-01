@@ -512,6 +512,9 @@ class Task(Base):
     assigned_user = relationship("User", foreign_keys=[assigned_to])
 
     __table_args__ = (
+        # The export's keyset pages (export_stream._tasks_in_order,
+        # stream_io.batch_utils.iter_query_pages), migration 216.
+        sa.Index("ix_tasks_project_export_order", "project_id", "inner_id", "created_at", "id"),
         sa.Index(
             "uq_tasks_variant_cell",
             "project_id",
@@ -1399,6 +1402,10 @@ class QuestionnaireResponse(Base):
         ),
         sa.Index("ix_questionnaire_responses_project_trigger", "project_id", "trigger"),
         sa.Index("ix_questionnaire_responses_user_project", "user_id", "project_id"),
+        # The export's keyset pages, migration 216.
+        sa.Index(
+            "ix_questionnaire_responses_project_created_id", "project_id", "created_at", "id"
+        ),
     )
 
     def __repr__(self):
@@ -2095,6 +2102,8 @@ class TaskRubric(Base):
         sa.Index("ix_task_rubrics_task_status", "task_id", "status"),
         sa.Index("ix_task_rubrics_generator", "project_id", "generator_model_id"),
         sa.Index("ix_task_rubrics_project_review_state", "project_id", "review_state"),
+        # The export's keyset pages, migration 216.
+        sa.Index("ix_task_rubrics_project_created_id", "project_id", "created_at", "id"),
     )
 
     def __repr__(self):
@@ -2253,6 +2262,10 @@ class TaskRubricReviewEvent(Base):
 
     __table_args__ = (
         sa.Index("ix_task_rubric_review_events_project_created", "project_id", "created_at"),
+        # The export's keyset pages, migration 216.
+        sa.Index(
+            "ix_task_rubric_review_events_project_created_id", "project_id", "created_at", "id"
+        ),
     )
 
 

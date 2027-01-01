@@ -179,8 +179,8 @@ def evaluate_inline_judge_single(
     the bulk cells do. Raises :class:`JudgeFailedError` (``auth``) when no
     key is found for the judge's provider."""
     from evaluation.inline_judges import inline_judge_row
-    from evaluation.orchestration import held_on_submit
-    from models import TaskEvaluation
+    from evaluation.orchestration import held_on_submit, write_grading_row, written_result
+    from session_transactions import end_transaction
 
     params = metric_params or {}
     submit_config = {"id": evaluation_config_id, "metric": metric_type, "metric_parameters": params}
@@ -206,8 +206,7 @@ def evaluate_inline_judge_single(
     # The runs take minutes: no transaction stays open meanwhile. The sheet
     # stays loaded across the commit, so the concurrent runs read it without
     # a lazy reload on this (not thread-safe) session.
-    db.expire_on_commit = False
-    db.commit()
+    end_transaction(db)
     row = inline_judge_row(
         judge,
         evaluator=evaluator,
@@ -232,17 +231,18 @@ def evaluate_inline_judge_single(
         },
     )
     row["metrics"] = held_on_submit(row.get("metrics") or {}, submit_config)
-    db.add(TaskEvaluation(**row))
-    db.commit()
     blob = (row.get("metrics") or {}).get(metric_type) or {}
     value = blob.get("value") if isinstance(blob, dict) else None
-    return {
-        "status": "error" if row.get("error_message") else "completed",
-        "record_id": record_id,
-        "metric": metric_type,
-        "score": value,
-        "error": row.get("error_message"),
-    }
+    return written_result(
+        write_grading_row(db, row),
+        {
+            "status": "error" if row.get("error_message") else "completed",
+            "record_id": record_id,
+            "metric": metric_type,
+            "score": value,
+            "error": row.get("error_message"),
+        },
+    )
 
 
 def _evaluate_llm_judge_single_impl(
@@ -265,9 +265,9 @@ def _evaluate_llm_judge_single_impl(
             downstream readers don't parse ``field_name``. Optional for
             backward compatibility; older callers leave it NULL.
     """
-    from evaluation.orchestration import held_on_submit
+    from evaluation.orchestration import held_on_submit, write_grading_row, written_result
     from ml_evaluation.judge_notes import judge_notes_enabled
-    from models import TaskEvaluation
+    from session_transactions import end_transaction
 
     params = metric_params or {}
     submit_config = {
@@ -382,7 +382,15 @@ def _evaluate_llm_judge_single_impl(
             parsed = getattr(gen_row, "parsed_annotation", None) if gen_row else None
             if parsed:
                 field_outputs = extract_all_field_values(parsed)
+        # The exam's key for the sheet stamp after the call, read now.
+        project_eval_config = (
+            _project_eval_config(db, project_id) if task_rubric is not None else None
+        )
 
+        # The judge call takes minutes: every input is read, and no
+        # transaction stays open while the provider works
+        # (session_transactions). The row is written in a short one below.
+        end_transaction(db)
         multidim = llm_judge._evaluate_multidim_single_call(
             context=judge_context,
             ground_truth=reference,
@@ -409,7 +417,7 @@ def _evaluate_llm_judge_single_impl(
                 multidim,
                 judge_prompts_used,
                 task_rubric,
-                _project_eval_config(db, project_id),
+                project_eval_config,
                 params,
             )
         # One row shape for bulk and immediate rows (details incl. the
@@ -423,7 +431,7 @@ def _evaluate_llm_judge_single_impl(
         total = multidim_details["total_score"]
         total_max = multidim_details["total_max"]
         row_passed = _multidim_row_passed(row_metrics, metric_type, normalized)
-        eval_record = TaskEvaluation(
+        eval_row = dict(
             id=record_id,
             evaluation_id=immediate_eval_id,
             judge_run_id=judge_run_id,
@@ -442,18 +450,19 @@ def _evaluate_llm_judge_single_impl(
             passed=row_passed,
             **call_columns,
         )
-        db.add(eval_record)
-        db.commit()
-        return {
-            "status": "completed",
-            "record_id": record_id,
-            "metric": metric_type,
-            "score": float(normalized),
-            "total_score": total,
-            "total_max": total_max,
-            "grade_points": multidim_details.get("grade_points"),
-            "passed": row_passed,
-        }
+        return written_result(
+            write_grading_row(db, eval_row),
+            {
+                "status": "completed",
+                "record_id": record_id,
+                "metric": metric_type,
+                "score": float(normalized),
+                "total_score": total,
+                "total_max": total_max,
+                "grade_points": multidim_details.get("grade_points"),
+                "passed": row_passed,
+            },
+        )
 
     # Derive the per-criterion key from the metric name. `llm_judge_helpfulness`
     # → criterion `helpfulness`. `llm_judge_classic` / `llm_judge_custom`
@@ -477,8 +486,13 @@ def _evaluate_llm_judge_single_impl(
     single_task_data = getattr(single_task_row, "data", None)
     if not isinstance(single_task_data, dict):
         single_task_data = {}
+    judge_context = _immediate_judge_context(db, project_id, single_task_data, params)
+    # The judge call takes minutes: every input is read, and no transaction
+    # stays open while the provider works (session_transactions). The row
+    # is written in a short one below.
+    end_transaction(db)
     raw = llm_judge._evaluate_single_criterion(
-        context=_immediate_judge_context(db, project_id, single_task_data, params),
+        context=judge_context,
         ground_truth=reference,
         prediction=prediction,
         criterion=criterion,
@@ -495,7 +509,7 @@ def _evaluate_llm_judge_single_impl(
     raw_score = float(raw["score"])
     # Normalize to 0..1 the same way evaluate() does for the bulk path.
     score = raw_score if llm_judge.score_scale == "0-1" else (raw_score - 1) / 4
-    eval_record = TaskEvaluation(
+    eval_row = dict(
         id=record_id,
         evaluation_id=immediate_eval_id,
         judge_run_id=judge_run_id,
@@ -520,12 +534,12 @@ def _evaluate_llm_judge_single_impl(
         passed=float(score) >= 0.5,
         **call_columns,
     )
-    db.add(eval_record)
-    db.commit()
-
-    return {
-        "status": "completed",
-        "record_id": record_id,
-        "metric": metric_type,
-        "score": float(score),
-    }
+    return written_result(
+        write_grading_row(db, eval_row),
+        {
+            "status": "completed",
+            "record_id": record_id,
+            "metric": metric_type,
+            "score": float(score),
+        },
+    )
