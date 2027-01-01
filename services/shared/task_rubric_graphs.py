@@ -65,7 +65,7 @@ names one sheet key for good, also after a key change made the clone carry
 the same revision under another key. Among the task's sheets that are not
 archived a revision names one key: a sheet takes a revision that another
 such sheet carries as its current graph only with the same ``grade_scale``
-(another key needs a new revision or a key change of that sheet too), and
+(another key needs a new revision, or that sheet archived first), and
 an archived sheet is made live again only under the same condition
 (``task_rubric_service.activate_task_rubric``), so the task's live sheets
 never disagree on what a revision grades with. The
@@ -396,15 +396,36 @@ async def revision_key_conflict(
     return None
 
 
-def revision_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
-    """Why sheet ``rubric_id`` may not carry ``revision_id`` under its key
-    while the live sheet ``other_id`` carries it under another, and what
-    resolves it."""
+def _revision_key_conflict_reason(rubric_id: str, other_id: str, revision_id: str) -> str:
     return (
         f"Bogen {other_id} trägt die Graph-Revision {revision_id} schon mit einem "
         f"anderen Notenschlüssel als Bogen {rubric_id}, und die nicht archivierten "
         "Bögen einer Aufgabe bewerten eine Revision mit demselben Notenschlüssel. "
-        f"Zuerst Bogen {other_id} archivieren oder seinen Notenschlüssel angleichen."
+    )
+
+
+def revision_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why sheet ``rubric_id`` may not carry ``revision_id`` under its key
+    while the live sheet ``other_id`` carries it under another, and what
+    resolves it: archiving the other sheet, or a new graph revision for
+    ``rubric_id`` (a key change of the other sheet is refused the same way
+    while ``rubric_id`` is live)."""
+    return _revision_key_conflict_reason(rubric_id, other_id, revision_id) + (
+        f"Zuerst Bogen {other_id} archivieren oder für Bogen {rubric_id} "
+        "eine neue Graph-Revision aufzeichnen."
+    )
+
+
+def reactivation_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
+    """Why the archived sheet ``rubric_id`` cannot be made live again while
+    the live sheet ``other_id`` carries its revision under another key (the
+    key of a graded sheet is fixed, so the other sheet has to give way:
+    archived, or under the key of ``rubric_id``, which the archived sheet
+    does not block)."""
+    return (
+        f"Bogen {rubric_id} lässt sich nicht wieder aktivieren: "
+        + _revision_key_conflict_reason(rubric_id, other_id, revision_id)
+        + f"Zuerst Bogen {other_id} archivieren oder seinen Notenschlüssel angleichen."
     )
 
 
@@ -574,6 +595,7 @@ __all__ = [
     "check_revision_key",
     "revision_key_conflict",
     "revision_key_conflict_message",
+    "reactivation_key_conflict_message",
     "current_graph",
     "current_graph_sync",
     "graph_history",

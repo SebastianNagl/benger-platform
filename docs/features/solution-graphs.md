@@ -76,7 +76,11 @@ writers of one sheet take turns, and a sheet that an edit of a graded sheet
 replaced (archived, `superseded_by`) takes no new revision: the conflict
 names the sheet at the end of the `superseded_by` chain (`successor_id`)
 and its current revision, so a stale editor cannot fork the sheet and can
-rebase on the sheet that now carries the edits.
+rebase on the sheet that now carries the edits. The sheet update route
+(`PUT /api/projects/{id}/task-rubrics/{rubric_id}`) answers a key
+change of a replaced sheet with 409 and the detail `code`
+(`graph_revision_conflict`), `rubric_id`, `successor_id`,
+`current_revision` and `message`.
 
 The key (Notenschlüssel) is not part of the graph. Every row records the key
 the sheet has with it (`grade_scale`), and a key change of a sheet that
@@ -90,7 +94,9 @@ the clone carries the same revision with the new one (its first row is
 are not archived a revision names one key: a sheet takes a revision that
 another such sheet carries as its current graph only with the same
 `grade_scale`, else the write is refused with a validation error that
-names the live sheet and says to archive it or match its key first.
+names the live sheet and says to archive it first or record a new graph
+revision for this sheet (a key change of the live sheet is refused the same
+way while this one is live).
 Activating an archived sheet again is refused the same way when a live
 sheet carries its revision under another key: the archived sheet's key is
 the one its gradings used, so the message names the live sheet and says to

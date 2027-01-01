@@ -3896,7 +3896,13 @@ event loop.
   (`RubricValidationError` with
   `task_rubric_service.reactivation_key_conflict_message`: it names the
   live sheet and says to archive it or match its key; 422 on the activate
-  route).
+  route); a write refused by the key rule says to archive the live sheet
+  or record a new revision (`revision_key_conflict_message`). A key
+  change of a sheet an edit already replaced answers 409 on
+  `PUT /api/projects/{id}/task-rubrics/{rubric_id}` (before: 422
+  `GRAPH_BACKED_EDIT` for a key change) with the detail `code`
+  (`graph_revision_conflict`), `rubric_id`, `successor_id`,
+  `current_revision` and `message`.
   And the projection is enforced: a new
   revision through `edit_task_rubric` needs `structure` and `penalties`
   (`None` for none) in the same call, else `RubricValidationError` with

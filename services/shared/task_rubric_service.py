@@ -96,8 +96,8 @@ from task_rubric_graphs import (
     GraphDocumentError,
     change_errors,
     check_graph_base,
+    reactivation_key_conflict_message,
     revision_key_conflict,
-    revision_key_conflict_message,
     current_graph,
     record_graph_revision,
     validate_graph_document,
@@ -753,15 +753,6 @@ async def _record_graph(
         )
     except GraphDocumentError as exc:
         raise RubricValidationError(exc.errors) from exc
-
-
-def reactivation_key_conflict_message(rubric_id: str, other_id: str, revision_id: str) -> str:
-    """Why the archived sheet ``rubric_id`` cannot be made live again while
-    the live sheet ``other_id`` carries its revision under another key (the
-    key of a graded sheet is fixed, so the other sheet has to give way)."""
-    return f"Bogen {rubric_id} lässt sich nicht wieder aktivieren: " + (
-        revision_key_conflict_message(rubric_id, other_id, revision_id)
-    )
 
 
 async def activate_task_rubric(

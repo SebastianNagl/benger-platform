@@ -450,7 +450,8 @@ class TestServiceWrites:
             f"Bogen {live} trägt die Graph-Revision {GRAPH_REVISION_ID} schon mit einem "
             f"anderen Notenschlüssel als Bogen {plain.id}, und die nicht archivierten "
             "Bögen einer Aufgabe bewerten eine Revision mit demselben Notenschlüssel. "
-            f"Zuerst Bogen {live} archivieren oder seinen Notenschlüssel angleichen."
+            f"Zuerst Bogen {live} archivieren oder für Bogen {plain.id} "
+            "eine neue Graph-Revision aufzeichnen."
         )
         await archive_task_rubric(db, sheet, task, actor_id=owner.id)
         await archive_task_rubric(db, twin, task, actor_id=owner.id)
