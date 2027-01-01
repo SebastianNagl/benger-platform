@@ -60,8 +60,10 @@ exam form), and the frontend's shared components and helpers.
   once the release repository's handler for it and the required "Overlay
   Smoke" status on dev are in place, which first needs every PR into dev to
   receive that status (success from the handler or a neutral status for PRs
-  out of the check's paths, and for fork and Dependabot PRs, which get no
-  secrets; a separate delivery); until then a platform symbol an overlay
+  out of the check's paths, a separate delivery, and success with the reason
+  for Dependabot PRs; a fork's PR gets no status and waits until a maintainer
+  pushes its branch into this repository, where the normal request runs with
+  the overlays); until then a platform symbol an overlay
   imports that is added, renamed or removed, also outside `benger_shared`,
   still needs a bump logged in the core API changelog. Once it is the gate,
   `CORE_API_VERSION` versions only the `benger_shared` surface, the hook

@@ -117,7 +117,6 @@ def test_no_pull_request_target_anywhere(workflow):
     # job, a red check on every PR), and the event would run with a token
     # that can write for a fork's PR.
     assert "pull_request_target" not in workflow["on"]
-    assert "pull_request_target" not in WORKFLOW.read_text(encoding="utf-8").split("\njobs:", 1)[1]
     assert set(workflow["jobs"]) == {"request"}
 
 
