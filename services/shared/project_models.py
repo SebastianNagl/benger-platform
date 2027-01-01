@@ -2581,7 +2581,8 @@ TASK_RUBRIC_GRAPH_CHANGES = ("recorded", "reimported", "rekeyed")
 
 class TaskRubricGraph(Base):
     """One immutable revision of the solution graph a grading sheet carries
-    (migration 212; contract and rules in ``services/shared/task_rubric_graphs.py``).
+    (migrations 212 and 214; contract and rules in
+    ``services/shared/task_rubric_graphs.py``).
 
     The graph is a JSON document of a graph contract (``routes-v1``, the
     rubric overlay's solution graph). Its ``revision.revision_id`` is the
