@@ -3,14 +3,18 @@
 The workflow hands a platform PR's head commit to the private release
 repository, whose handler runs the overlays' smoke tests and reports the
 commit status "Overlay Smoke", and sets that status itself for every PR the
-handler does not test, so every PR into dev and main carries it. The rules
+handler does not test, so every PR into dev and main from a branch of this
+repository carries it. The rules
 checked here keep it safe in a public repository and the status complete:
 
 - it runs on every PR into dev and main; only a PR that changes the backend
   or the extension contract (paths that exist) is sent, every other one is
   reported success here;
-- it never sends a fork's PR, and a fork's PR gets its status from a
-  pull_request_target job that checks out nothing;
+- it never sends a fork's PR, which gets no status until a maintainer
+  opens it from a branch of this repository;
+- it has no pull_request_target trigger: GitHub blocks that event in public
+  repositories without an Actions policy allowing it, and every such run
+  ended in startup_failure, a red check on every PR;
 - without secrets it dispatches nothing: a Dependabot PR is reported
   success with the reason, any other PR an error;
 - the status is pending before the request goes out, and an error when it
@@ -100,12 +104,31 @@ def _field(call: list[str], name: str) -> str:
 
 def test_runs_on_every_pr_into_dev_and_main(workflow):
     trigger = workflow["on"]
-    assert set(trigger) == {"pull_request", "pull_request_target"}
-    for event in trigger.values():
-        assert set(event["branches"]) == {"dev", "main"}
-        # No path filter: a PR it does not send still needs its status.
-        assert "paths" not in event
-    assert "github.event_name" in workflow["concurrency"]["group"]
+    assert set(trigger) == {"pull_request"}
+    event = trigger["pull_request"]
+    assert set(event["branches"]) == {"dev", "main"}
+    # No path filter: a PR it does not send still needs its status.
+    assert "paths" not in event
+    assert "github.event.pull_request.number" in workflow["concurrency"]["group"]
+
+
+def test_no_pull_request_target_anywhere(workflow):
+    # GitHub refuses to start a pull_request_target run in a public
+    # repository without an Actions policy allowing it (startup_failure, no
+    # job, a red check on every PR), and the event would run with a token
+    # that can write for a fork's PR.
+    assert "pull_request_target" not in workflow["on"]
+    assert set(workflow["jobs"]) == {"request"}
+
+
+def test_no_workflow_triggers_on_pull_request_target():
+    # The same block ended every Dependabot Batch run in startup_failure
+    # until it moved to pull_request; no workflow here may bring it back.
+    for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        trigger = data.get(True, data.get("on"))
+        events = [trigger] if isinstance(trigger, str) else list(trigger or [])
+        assert "pull_request_target" not in events, path.name
 
 
 def _scope_pattern(steps) -> re.Pattern:
@@ -162,33 +185,10 @@ def test_a_pr_out_of_scope_is_reported_success(steps, tmp_path):
 
 def test_request_job_never_runs_for_a_fork(workflow):
     job = workflow["jobs"]["request"]
-    assert " ".join(job["if"].split()) == (
-        "github.event_name == 'pull_request' && "
-        "github.event.pull_request.head.repo.full_name == github.repository"
-    )
+    assert " ".join(job["if"].split()) == "github.event.pull_request.head.repo.full_name == github.repository"
     assert workflow["permissions"] == {}
     assert job["permissions"] == {"contents": "read", "pull-requests": "read", "statuses": "write"}
     assert job["timeout-minutes"] <= 10
-
-
-def test_fork_job_runs_no_pr_code(workflow, tmp_path):
-    job = workflow["jobs"]["fork"]
-    assert " ".join(job["if"].split()) == (
-        "github.event_name == 'pull_request_target' && "
-        "github.event.pull_request.head.repo.full_name != github.repository"
-    )
-    assert job["permissions"] == {"statuses": "write"}
-    (step,) = job["steps"]
-    assert "uses" not in step
-    env = {"REPOSITORY": "owner/platform", "HEAD_SHA": "b" * 40, "RUN_URL": "https://example/run"}
-    _, _, call = _run(step, tmp_path, env)
-    assert _field(call, "state") == "success"
-    assert _field(call, "context") == "Overlay Smoke"
-    assert "fork" in _field(call, "description")
-    # The rest of the workflow never sees the pull_request_target event.
-    for name, other in workflow["jobs"].items():
-        if name != "fork":
-            assert "github.event_name == 'pull_request'" in other["if"], name
 
 
 @pytest.mark.parametrize(
