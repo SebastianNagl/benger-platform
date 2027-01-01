@@ -19,7 +19,7 @@ The check becomes the gate once the release repository has a handler for
 the dispatch of the platform PR check (`.github/workflows/overlay-check.yml`),
 which runs the overlays' smoke tests against the PR head, and "Overlay
 Smoke" is a required status on dev. Before it can be required, every PR
-into dev has to receive the status: the release repository's handler
+into dev from a branch of this repository has to receive the status: the release repository's handler
 reports success for the PRs out of the check's paths, or a neutral status is
 posted for them (a separate delivery), and a Dependabot PR gets success
 with the reason. A fork's PR gets no status and waits until a maintainer

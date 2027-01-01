@@ -30,8 +30,8 @@ renamed or removed, also outside ``benger_shared``.
 The overlay smoke check becomes the gate once the release repository has a
 handler for the platform PR check's dispatch
 (.github/workflows/overlay-check.yml) and "Overlay Smoke" is a required
-status on dev. Before it can be required, every PR into dev has to receive
-the status: the handler reports success for the PRs out of the check's
+status on dev. Before it can be required, every PR into dev from a branch
+of this repository has to receive the status: the handler reports success for the PRs out of the check's
 paths, or a neutral status is posted for them (a separate delivery), and a
 Dependabot PR gets success with the reason. A fork's PR gets no status and
 waits until a maintainer pushes its branch into this repository, where the

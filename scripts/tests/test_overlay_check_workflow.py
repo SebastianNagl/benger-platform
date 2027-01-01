@@ -3,7 +3,8 @@
 The workflow hands a platform PR's head commit to the private release
 repository, whose handler runs the overlays' smoke tests and reports the
 commit status "Overlay Smoke", and sets that status itself for every PR the
-handler does not test, so every PR into dev and main carries it. The rules
+handler does not test, so every PR into dev and main from a branch of this
+repository carries it. The rules
 checked here keep it safe in a public repository and the status complete:
 
 - it runs on every PR into dev and main; only a PR that changes the backend

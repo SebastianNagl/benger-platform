@@ -58,8 +58,8 @@ exam form), and the frontend's shared components and helpers.
   `.github/workflows/overlay-check.yml` asks the release repository to run
   the overlays' smoke tests against the PR head. That check becomes the gate
   once the release repository's handler for it and the required "Overlay
-  Smoke" status on dev are in place, which first needs every PR into dev to
-  receive that status (success from the handler or a neutral status for PRs
+  Smoke" status on dev are in place, which first needs every PR into dev from a
+  branch of this repository to receive that status (success from the handler or a neutral status for PRs
   out of the check's paths, a separate delivery, and success with the reason
   for Dependabot PRs; a fork's PR gets no status and waits until a maintainer
   pushes its branch into this repository, where the normal request runs with
