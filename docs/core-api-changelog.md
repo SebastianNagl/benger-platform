@@ -3849,9 +3849,10 @@ event loop.
   platform grades it with (`grade_scale`, `sheet_grade_scale`: the exam's key
   over the sheet's, or on a replay the recorded table) and the project's live
   grading mode (`grading_mode`), when its `compute` takes them, and its row
-  records the sheet, graph revision, key table, key hash and mode in the
-  metric's `details` (`rubric_id`, `graph_revision_id`, `grade_scale_used`,
-  `grade_scale_sha256`, `grading_mode`), so it can be replayed;
+  records the sheet, graph revision and what `compute` received of the key
+  table and (on a graph sheet) the mode in the metric's `details`
+  (`rubric_id`, `graph_revision_id`, `grade_scale_used`, `grading_mode`), so
+  it can be replayed;
   `inline_judge_row` takes `metric`, `project_config` and `grading_mode`. New
   shared module `live_grading_mode`: `evaluation_config.live_grading_mode`
   (`two_pass`, the default, or `one_pass`, the registered fallback on the

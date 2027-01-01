@@ -25,7 +25,7 @@ def _settle_judge_runs_as_noop(db, evaluation_id: str):
     run that did the work), so it would mark them all failed and contradict a
     correct ``completed`` parent.
     """
-    from datetime import datetime
+    from datetime import datetime, timezone
 
     from models import EvaluationJudgeRun
 
@@ -39,7 +39,7 @@ def _settle_judge_runs_as_noop(db, evaluation_id: str):
             {
                 "status": "completed",
                 "samples_evaluated": 0,
-                "completed_at": datetime.now(),
+                "completed_at": datetime.now(timezone.utc),
                 "error_message": None,
             },
             synchronize_session=False,

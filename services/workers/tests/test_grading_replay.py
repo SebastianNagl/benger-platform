@@ -97,7 +97,7 @@ class TestSheetProvenance:
         assert judge.seen == TABLE
         details = row["metrics"][METRIC]["details"]
         assert details["rubric_id"] == "rub-1" and details["graph_revision_id"] == REV
-        assert details["grade_scale_used"] == TABLE and len(details["grade_scale_sha256"]) == 64
+        assert details["grade_scale_used"] == TABLE and "grade_scale_sha256" not in details
         assert "grade_scale_replayed" not in details
         assert details["total_score"] == 60  # the judge's own fields stay
 
@@ -113,6 +113,21 @@ class TestSheetProvenance:
                                    metric_params=params, row={}, task_rubric=SHEET, metric=METRIC)
         assert judge.seen == recorded
         assert row["metrics"][METRIC]["details"]["grade_scale_replayed"] is True
+
+    def test_a_judge_that_takes_no_key_records_none_and_is_not_replayable(self):
+        class KeyBlind(_SheetJudge):
+            def compute(self, *, ai_service, judge_model, temperature, max_tokens, thinking_budget,
+                        reasoning_effort, task_data, prediction, metric_params, task_rubric=None,
+                        run_index=0, seed=None, max_output_tokens=None):
+                return {"score": 0.6}
+
+        with patch("rubric_structure.applied_grade_scale", return_value=TABLE):
+            row = inline_judge_row(KeyBlind(), evaluator=_evaluator(), task_data={}, prediction="P",
+                                   metric_params={}, row={}, task_rubric=SHEET, metric=METRIC)
+        details = row["metrics"][METRIC]["details"]
+        assert details["rubric_id"] == "rub-1" and details["graph_revision_id"] == REV
+        assert "grade_scale_used" not in details and "grade_scale_replayed" not in details
+        assert replay_pin(row["metrics"], METRIC) == (None, "no_recorded_grade_scale")
 
     def test_a_judge_without_a_sheet_gets_no_key_and_no_stamp(self):
         judge = _SheetJudge()

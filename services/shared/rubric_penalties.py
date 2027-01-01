@@ -897,7 +897,6 @@ def decisions_from_runs(
     requested: int,
     approved: Any = (),
     approved_by: Optional[str] = None,
-    agree: int = RUNS_AGREE_AT,
 ) -> Dict[str, Dict[str, Any]]:
     """Penalty decisions (for :func:`apply_penalties`) from the triggers of
     repeated runs of one judge on one answer.
@@ -905,7 +904,7 @@ def decisions_from_runs(
     ``runs`` lists each run's triggers, ``{line key: {"triggered": bool,
     "quote": text, "quote_valid": bool}}`` (the judge's pass-2 penalty
     answer with the platform's quote check), or None for a run that failed.
-    A line counts when at least ``agree`` of the ``requested`` runs
+    A line counts when at least :data:`RUNS_AGREE_AT` of the ``requested`` runs
     triggered it with a verified quote; the agreement bar counts the runs
     asked for, not the usable ones, so a failed run never makes agreement
     easier. A counted line becomes a decision of the AI (``source`` "ai")
@@ -937,7 +936,7 @@ def decisions_from_runs(
                 and _text(entry.get("quote"))
             ):
                 quotes.append(_text(entry.get("quote")))
-        if len(quotes) < agree:
+        if len(quotes) < RUNS_AGREE_AT:
             continue
         reason = (
             f"{len(quotes)} von {requested} Bewertungsläufen stellen den Fehler "

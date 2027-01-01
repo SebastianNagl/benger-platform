@@ -257,11 +257,10 @@ def _stamp_sheet_provenance(metrics: Any, metric: Optional[str], task_rubric: An
                             scale: Optional[Dict[str, Any]], replayed: bool,
                             grading_mode: Optional[str] = None) -> None:
     """Record on the row of a sheet judge what it graded with: the sheet,
-    its graph revision, the key table and the live grading mode (in the
-    metric's ``details``, where ``llm_judge_rubric`` keeps them), unless the
-    judge set them."""
-    from rubric_structure import grade_scale_sha256
-
+    its graph revision, the key table and the live grading mode of a graph
+    sheet (in the metric's ``details``, where ``llm_judge_rubric`` keeps
+    them), unless the judge set them. ``scale`` and ``grading_mode`` are
+    what ``compute`` received, None when it did not take them."""
     blob = metrics.get(metric) if isinstance(metrics, dict) and metric else None
     if not isinstance(blob, dict):
         return
@@ -274,10 +273,9 @@ def _stamp_sheet_provenance(metrics: Any, metric: Optional[str], task_rubric: An
         details.setdefault("graph_revision_id", revision)
     if scale is not None:
         details.setdefault("grade_scale_used", scale)
-        details.setdefault("grade_scale_sha256", grade_scale_sha256(scale))
         if replayed:
             details.setdefault("grade_scale_replayed", True)
-    if grading_mode:
+    if grading_mode and revision:
         details.setdefault("grading_mode", grading_mode)
 
 
@@ -302,7 +300,8 @@ def inline_judge_row(
     :func:`sheet_grade_scale`, from ``project_config``, the project's
     ``evaluation_config``) and its live grading mode (``grading_mode``,
     ``live_grading_mode``; the caller's ``grading_mode`` wins). A successful row of a sheet judge then records
-    the sheet, its graph revision and that table in the ``details`` of
+    the sheet, its graph revision and, when ``compute`` took them, that
+    table and (on a graph sheet) that mode in the ``details`` of
     ``metric`` (the replay of ``evaluation.grading_replay`` reads them). A
     judge that aggregates runs is run :func:`aggregated_runs` times
     (:func:`compute_judgment`)."""
@@ -354,7 +353,8 @@ def inline_judge_row(
         error_msg = (result or {}).get("error_message") or "LLM judge evaluation failed"
     built = judge.build_row(result=result, error_message=error_msg)
     if task_rubric is not None and not error_msg:
-        _stamp_sheet_provenance(built.get("metrics"), metric, task_rubric, scale, replayed, grading_mode)
+        _stamp_sheet_provenance(built.get("metrics"), metric, task_rubric, extra.get("grade_scale"),
+                                replayed, extra.get("grading_mode"))
     return {
         **row,
         "error_message": error_msg,

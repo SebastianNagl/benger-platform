@@ -219,9 +219,9 @@ several times per answer:
   projection of the same graph (`shared/live_grading_mode.py`). The platform
   validates it, records every switch with who and when in
   `live_grading_mode_history` (server-owned, like the key's trail), hands it
-  to a sheet judge that takes `grading_mode` and records it on every row
-  (`details.grading_mode`), so the exposure to the fallback is logged per
-  grading. The judge implements both modes.
+  to a sheet judge that takes `grading_mode` and records it on every row of
+  that judge on a graph sheet (`details.grading_mode`), so the exposure to
+  the fallback is logged per grading. The judge implements both modes.
 
 - Penalties across runs. `rubric_penalties.decisions_from_runs` turns the
   penalty triggers of the runs (`{line key: {triggered, quote,

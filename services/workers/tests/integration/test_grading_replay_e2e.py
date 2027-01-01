@@ -143,7 +143,8 @@ def test_the_row_records_what_it_graded_with(db_conn, graded):
     details = _stored(db_conn, run_id).metrics[METRIC]["details"]
     assert details["rubric_id"] == sheet.id and details["graph_revision_id"] == REVISION
     assert details["grade_scale_used"]["thresholds"][0] < 10  # the lenient exam key, in BE
-    assert len(details["grade_scale_sha256"]) == 64
+    assert "grade_scale_sha256" not in details
+    assert "grading_mode" not in details  # the stub does not take a mode
     assert details["total_score"] == 62.0
 
 
