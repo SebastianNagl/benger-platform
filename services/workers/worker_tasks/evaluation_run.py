@@ -254,7 +254,7 @@ def run_evaluation(
         )
 
     try:
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         db = tasks.SessionLocal()
 
@@ -443,7 +443,7 @@ def run_evaluation(
                         existing.status = "running"
                         existing.error_message = None
                         existing.completed_at = None
-                        existing.started_at = datetime.now()
+                        existing.started_at = datetime.now(timezone.utc)
                         db.commit()
                     _judge_run_cache[cache_key] = existing.id
                     return existing.id
@@ -454,7 +454,7 @@ def run_evaluation(
                     judge_model_id=judge_model_id,
                     run_index=run_index,
                     status="running",
-                    started_at=datetime.now(),
+                    started_at=datetime.now(timezone.utc),
                     metric_parameters_snapshot=params_snapshot or None,
                 )
                 db.add(jr)
@@ -648,7 +648,7 @@ def run_evaluation(
                                 if _jr:
                                     _jr.status = "failed"
                                     _jr.error_message = init_failure
-                                    _jr.completed_at = datetime.now()
+                                    _jr.completed_at = datetime.now(timezone.utc)
                                     db.commit()
 
                             # Stash the construction kwargs alongside the
@@ -945,7 +945,7 @@ def run_evaluation(
                 should_fail, diagnostic = tasks._summarize_config_match(
                     match_records, subject_counts=subject_counts
                 )
-                evaluation.completed_at = datetime.now()
+                evaluation.completed_at = datetime.now(timezone.utc)
                 evaluation.samples_evaluated = 0
                 evaluation.metrics = {}
                 from evaluation_run_models import label_run_from_rows
@@ -1135,7 +1135,7 @@ def run_evaluation(
         # Update evaluation status to failed
         try:
             db = tasks.SessionLocal()
-            from datetime import datetime
+            from datetime import datetime, timezone
 
             from models import EvaluationRun
 
@@ -1143,7 +1143,7 @@ def run_evaluation(
             if evaluation:
                 evaluation.status = "failed"
                 evaluation.error_message = str(e)
-                evaluation.completed_at = datetime.now()
+                evaluation.completed_at = datetime.now(timezone.utc)
                 db.commit()
 
                 tasks._notify_evaluation_failed(db, evaluation, str(e))

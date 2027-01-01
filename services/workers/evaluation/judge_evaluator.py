@@ -197,6 +197,12 @@ def evaluate_inline_judge_single(
         raise JudgeFailedError(
             f"No AI service available for LLM judge ({provider})", error_type="auth"
         )
+    # The exam's key for a sheet judge, read before the transaction ends.
+    project_config = None
+    if task_rubric is not None:
+        from evaluation.cell_evaluator import _project_eval_config
+
+        project_config = _project_eval_config(db, project_id)
     # The runs take minutes: no transaction stays open meanwhile. The sheet
     # stays loaded across the commit, so the concurrent runs read it without
     # a lazy reload on this (not thread-safe) session.
@@ -209,6 +215,8 @@ def evaluate_inline_judge_single(
         prediction=prediction,
         metric_params=params,
         task_rubric=task_rubric,
+        metric=metric_type,
+        project_config=project_config,
         row={
             "id": record_id,
             "evaluation_id": immediate_eval_id,

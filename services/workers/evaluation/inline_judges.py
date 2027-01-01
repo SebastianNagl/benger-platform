@@ -70,7 +70,7 @@ run counters. ``llm_judge_falloesung`` keeps its older dedicated hooks.
 import contextvars
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # The signature check lives with the hook registry (orchestration imports
 # it from here too).
@@ -237,6 +237,48 @@ def feature_disabled_row(
     }
 
 
+def sheet_grade_scale(task_rubric: Any, metric_params: Any, project_config: Any) -> Tuple[Dict[str, Any], bool]:
+    """``(table, replayed)``: the complete key table a sheet judge grades
+    ``task_rubric`` with, the one ``llm_judge_rubric`` applies too
+    (``rubric_structure.applied_grade_scale``: the exam's key over the
+    sheet's over the default, projected onto the sheet total), or on a
+    replay the recorded one (``task_rubric_resolution.replay_grade_scale``)."""
+    from rubric_structure import applied_grade_scale
+    from task_rubric_resolution import replay_grade_scale
+
+    recorded = replay_grade_scale(metric_params, getattr(task_rubric, "task_id", None))
+    if recorded is not None:
+        return recorded, True
+    total = getattr(task_rubric, "total_points", None) or 100.0
+    return applied_grade_scale(task_rubric, float(total), project_config), False
+
+
+def _stamp_sheet_provenance(metrics: Any, metric: Optional[str], task_rubric: Any,
+                            scale: Optional[Dict[str, Any]], replayed: bool,
+                            grading_mode: Optional[str] = None) -> None:
+    """Record on the row of a sheet judge what it graded with: the sheet,
+    its graph revision, the key table and the live grading mode of a graph
+    sheet (in the metric's ``details``, where ``llm_judge_rubric`` keeps
+    them), unless the judge set them. ``scale`` and ``grading_mode`` are
+    what ``compute`` received, None when it did not take them."""
+    blob = metrics.get(metric) if isinstance(metrics, dict) and metric else None
+    if not isinstance(blob, dict):
+        return
+    details = blob.get("details")
+    if not isinstance(details, dict):
+        details = blob["details"] = {}
+    details.setdefault("rubric_id", getattr(task_rubric, "id", None))
+    revision = getattr(task_rubric, "graph_revision_id", None)
+    if revision:
+        details.setdefault("graph_revision_id", revision)
+    if scale is not None:
+        details.setdefault("grade_scale_used", scale)
+        if replayed:
+            details.setdefault("grade_scale_replayed", True)
+    if grading_mode and revision:
+        details.setdefault("grading_mode", grading_mode)
+
+
 def inline_judge_row(
     judge: Any,
     *,
@@ -246,16 +288,41 @@ def inline_judge_row(
     metric_params: Optional[Dict[str, Any]],
     row: Dict[str, Any],
     task_rubric: Any = None,
+    metric: Optional[str] = None,
+    project_config: Any = None,
+    grading_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run ``judge`` with the bulk-cell evaluator's model settings and return
     the full ``TaskEvaluation`` row dict (``row`` carries the context).
     ``task_rubric`` is the sheet a sheet judge grades along (see the module
-    doc); it reaches ``compute`` only when ``compute`` takes it. A judge
-    that aggregates runs is run :func:`aggregated_runs` times
+    doc); it reaches ``compute`` only when ``compute`` takes it, as does
+    the key table the platform grades it with (``grade_scale``,
+    :func:`sheet_grade_scale`, from ``project_config``, the project's
+    ``evaluation_config``) and its live grading mode (``grading_mode``,
+    ``live_grading_mode``; the caller's ``grading_mode`` wins). A successful row of a sheet judge then records
+    the sheet, its graph revision and, when ``compute`` took them, that
+    table and (on a graph sheet) that mode in the ``details`` of
+    ``metric`` (the replay of ``evaluation.grading_replay`` reads them). A
+    judge that aggregates runs is run :func:`aggregated_runs` times
     (:func:`compute_judgment`)."""
     extra: Dict[str, Any] = {}
     if task_rubric is not None and accepts_keyword(judge.compute, "task_rubric"):
         extra["task_rubric"] = task_rubric
+    scale, replayed = (None, False)
+    if task_rubric is not None:
+        # One key for the judge and the record: the platform's rule, or on a
+        # replay the recorded table.
+        scale, replayed = sheet_grade_scale(task_rubric, metric_params, project_config)
+        if accepts_keyword(judge.compute, "grade_scale"):
+            extra["grade_scale"] = scale
+        # The project's live grading mode (two passes, or the one-pass
+        # fallback), unless the caller names one (a replay: the row's).
+        if grading_mode is None:
+            from live_grading_mode import live_grading_mode
+
+            grading_mode = live_grading_mode(project_config)
+        if accepts_keyword(judge.compute, "grading_mode"):
+            extra["grading_mode"] = grading_mode
     if accepts_keyword(judge.compute, "max_output_tokens"):
         # The model's recorded output limit: the ceiling of a raised budget.
         extra["max_output_tokens"] = getattr(evaluator, "max_output_tokens", None)
@@ -284,10 +351,14 @@ def inline_judge_row(
     error_msg = None
     if not result or result.get("error"):
         error_msg = (result or {}).get("error_message") or "LLM judge evaluation failed"
+    built = judge.build_row(result=result, error_message=error_msg)
+    if task_rubric is not None and not error_msg:
+        _stamp_sheet_provenance(built.get("metrics"), metric, task_rubric, extra.get("grade_scale"),
+                                replayed, extra.get("grading_mode"))
     return {
         **row,
         "error_message": error_msg,
         "judge_prompts_used": judge_prompts,
         "raw_reasoning": judge_reasoning,
-        **judge.build_row(result=result, error_message=error_msg),
+        **built,
     }

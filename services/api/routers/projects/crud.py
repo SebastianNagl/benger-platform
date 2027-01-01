@@ -22,6 +22,7 @@ from database import SessionLocal, get_async_db, run_sync_on_session
 from feature_flags.deps import flag_on
 from feature_flags.registry import VARIANT_EXPERIMENTS
 from grade_scale_history import apply_grade_scale_write
+from live_grading_mode import apply_live_grading_mode_write
 from services.analysis_plans import (
     ANALYSIS_PLANS_KEY,
     apply_analysis_plans_write,
@@ -1091,6 +1092,10 @@ async def update_project(
             # Same audit as the eval-config PUT: the key's trail is
             # server-owned and every change of the key is appended.
             eval_config_after = apply_grade_scale_write(
+                eval_config_before, eval_config_after, actor_id=str(current_user.id)
+            )
+            # ... and the live grading mode's trail.
+            eval_config_after = apply_live_grading_mode_write(
                 eval_config_before, eval_config_after, actor_id=str(current_user.id)
             )
             # Analysis plans: spec hash and save stamp are server-owned.

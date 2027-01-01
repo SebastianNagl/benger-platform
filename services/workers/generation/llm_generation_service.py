@@ -548,7 +548,7 @@ def generate_response_impl(
 
     try:
         # Import modules
-        from datetime import datetime
+        from datetime import datetime, timezone
 
         from models import ResponseGeneration as DBResponseGeneration
 
@@ -678,7 +678,7 @@ def generate_response_impl(
             ):
                 generation.status = "failed"
                 generation.error_message = str(e)
-                generation.completed_at = datetime.now()
+                generation.completed_at = datetime.now(timezone.utc)
                 db.commit()
             db.close()
         except Exception as db_error:
@@ -780,7 +780,7 @@ def generate_llm_responses_impl(
             # returned above.)
             if generation.status in ("pending", "running"):
                 generation.status = "running"
-                generation.started_at = datetime.now()
+                generation.started_at = datetime.now(timezone.utc)
                 db.commit()
 
             tasks.logger.info(f"🤖 Starting real LLM generation for model {model_id}")
@@ -1876,7 +1876,7 @@ def generate_llm_responses_impl(
                             label_config_version=project.label_config_version,
                             label_config_snapshot=project.label_config,
                             status=final_status,
-                            created_at=datetime.now(),
+                            created_at=datetime.now(timezone.utc),
                         )
 
                         # Cooperative cancel (issue #198): the parent status may
@@ -2080,7 +2080,7 @@ def generate_llm_responses_impl(
                 generation.runs_completed = _runs_requested
                 generation.runs_failed = 0
                 generation.status = "completed"
-                generation.completed_at = datetime.now()
+                generation.completed_at = datetime.now(timezone.utc)
             elif generation.status == "failed":
                 # FIRST-FAILURE latch — only while still INCOMPLETE. A failed
                 # trial writes no child, so COUNT can't reach runs_requested; a
@@ -2113,7 +2113,7 @@ def generate_llm_responses_impl(
                 generation.failure_reasoning = (
                     _last_failure.reasoning if _last_failure is not None else None
                 )
-                generation.completed_at = datetime.now()
+                generation.completed_at = datetime.now(timezone.utc)
                 _became_failed = True
             else:
                 # This trial succeeded; more trials still pending.
@@ -2434,7 +2434,7 @@ def generate_llm_responses_impl(
                     if generation:
                         generation.status = "failed"
                         generation.error_message = str(e)
-                        generation.completed_at = datetime.now()
+                        generation.completed_at = datetime.now(timezone.utc)
                         db.commit()
                         # Only the trial that flips it; a sibling on an
                         # already-failed parent stays quiet.

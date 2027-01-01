@@ -880,3 +880,81 @@ def regrade_with_penalties(
         ),
     )
     return grade_with_penalties(rubric, gross, fallback_total, project_config, outcome)
+
+
+# ---------------------------------------------------------------------------
+# Penalties across repeated judge runs (core 2.143)
+# ---------------------------------------------------------------------------
+
+#: How many runs must agree before a penalty counts.
+RUNS_AGREE_AT = 2
+
+
+def decisions_from_runs(
+    document: Any,
+    runs: Any,
+    *,
+    requested: int,
+    approved: Any = (),
+    approved_by: Optional[str] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Penalty decisions (for :func:`apply_penalties`) from the triggers of
+    repeated runs of one judge on one answer.
+
+    ``runs`` lists each run's triggers, ``{line key: {"triggered": bool,
+    "quote": text, "quote_valid": bool}}`` (the judge's pass-2 penalty
+    answer with the platform's quote check), or None for a run that failed.
+    A line counts when at least :data:`RUNS_AGREE_AT` of the ``requested`` runs
+    triggered it with a verified quote; the agreement bar counts the runs
+    asked for, not the usable ones, so a failed run never makes agreement
+    easier. A counted line becomes a decision of the AI (``source`` "ai")
+    with the first agreeing run's quote as evidence:
+
+    - a ``fixed`` line whose key is in ``approved`` (the commission
+      penalties a person approved in advance for automatic practice grades)
+      is confirmed in ``approved_by``'s name and deducts;
+    - any other counted line (not approved, or an ``up_to`` line, whose
+      points a person picks) stays "proposed" and deducts nothing until a
+      person confirms it.
+
+    Lines no run agreement reached get no decision. Keys the sheet does not
+    have are ignored, so a judge cannot add a line.
+    """
+    if requested < 1:
+        raise ValueError("requested must be at least 1")
+    approved_keys = {str(k) for k in approved or ()}
+    lines = {line.get("key"): line for line in penalty_lines(document)}
+    decisions: Dict[str, Dict[str, Any]] = {}
+    for key, line in lines.items():
+        quotes = []
+        for run in runs or ():
+            entry = run.get(key) if isinstance(run, Mapping) else None
+            if (
+                isinstance(entry, Mapping)
+                and entry.get("triggered") is True
+                and entry.get("quote_valid") is True
+                and _text(entry.get("quote"))
+            ):
+                quotes.append(_text(entry.get("quote")))
+        if len(quotes) < RUNS_AGREE_AT:
+            continue
+        reason = (
+            f"{len(quotes)} von {requested} Bewertungsläufen stellen den Fehler "
+            "mit belegtem Zitat fest."
+        )
+        decision: Dict[str, Any] = {
+            "applied": True,
+            "reason": reason,
+            "evidence": quotes[0][:MAX_PENALTY_EVIDENCE_LEN],
+            "source": "ai",
+        }
+        if line.get("mode", DEFAULT_PENALTY_MODE) == "up_to":
+            decision["points"] = line.get("points", 0)
+        confirmable = key in approved_keys and line.get("mode", DEFAULT_PENALTY_MODE) == "fixed"
+        if confirmable and approved_by:
+            decision["state"] = "confirmed"
+            decision["confirmed_by"] = str(approved_by)[:MAX_PENALTY_CONFIRMED_BY_LEN]
+        else:
+            decision["state"] = "proposed"
+        decisions[key] = decision
+    return decisions

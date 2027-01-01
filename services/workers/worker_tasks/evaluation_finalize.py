@@ -25,7 +25,7 @@ def _settle_judge_runs_as_noop(db, evaluation_id: str):
     run that did the work), so it would mark them all failed and contradict a
     correct ``completed`` parent.
     """
-    from datetime import datetime
+    from datetime import datetime, timezone
 
     from models import EvaluationJudgeRun
 
@@ -39,7 +39,7 @@ def _settle_judge_runs_as_noop(db, evaluation_id: str):
             {
                 "status": "completed",
                 "samples_evaluated": 0,
-                "completed_at": datetime.now(),
+                "completed_at": datetime.now(timezone.utc),
                 "error_message": None,
             },
             synchronize_session=False,
@@ -148,7 +148,7 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
 
     Commits. Returns (any_completed, any_failed, child_runs).
     """
-    from datetime import datetime as _dt
+    from datetime import datetime as _dt, timezone as _timezone
 
     from models import EvaluationJudgeRun, EvaluationRun, TaskEvaluation
 
@@ -175,7 +175,7 @@ def _finalize_judge_runs_by_rows(db, evaluation_id: str):
             TaskEvaluation.error_message.is_(None),
         ).count()
         child.samples_evaluated = child_rows
-        child.completed_at = _dt.now()
+        child.completed_at = _dt.now(_timezone.utc)
         if graded_rows > 0:
             child.status = "completed"
             child.error_message = None
@@ -232,7 +232,7 @@ def finalize_evaluation_run(
     as another chord into this callback, with ``batch_replay_group``
     naming the calls that chord's cells have read.
     """
-    from datetime import datetime as _dt
+    from datetime import datetime as _dt, timezone as _timezone
     from sqlalchemy import text as _text
 
     db = tasks.SessionLocal()
@@ -322,7 +322,7 @@ def finalize_evaluation_run(
         )
         samples_failed_graded = max(0, samples_failed_total - samples_errored_total)
         samples_graded_total = samples_passed_total + samples_failed_graded
-        evaluation.completed_at = _dt.now()
+        evaluation.completed_at = _dt.now(_timezone.utc)
         evaluation.metrics = final_metrics
         evaluation.has_sample_results = True
 
@@ -487,10 +487,10 @@ def finalize_evaluation_run(
             from models import EvaluationRun
             ev = db.query(EvaluationRun).filter(EvaluationRun.id == evaluation_id).first()
             if ev and ev.status not in ("completed", "failed", "cancelled"):
-                from datetime import datetime as _dt2
+                from datetime import datetime as _dt2, timezone as _timezone
                 ev.status = "failed"
                 ev.error_message = f"finalize_evaluation_run crashed: {str(e)[:500]}"
-                ev.completed_at = _dt2.now()
+                ev.completed_at = _dt2.now(_timezone.utc)
                 db.commit()
                 tasks._notify_evaluation_failed(db, ev)
         except Exception:

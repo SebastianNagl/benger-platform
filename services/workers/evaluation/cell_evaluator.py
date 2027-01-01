@@ -1063,6 +1063,11 @@ def evaluate_generation_cell_impl(
                                             "prediction": str(prediction) if prediction else "",
                                         }
                                         if inline_judge is not None:
+                                            # The exam's key for a sheet judge (short read).
+                                            _inline_project_config = None
+                                            if task_rubric is not None:
+                                                _inline_project_config = _project_eval_config(db, project_id)
+                                                _end_read_transaction(db)
                                             per_judge_results.append(inline_judge_row(
                                                 inline_judge,
                                                 evaluator=jr_evaluator,
@@ -1071,6 +1076,8 @@ def evaluate_generation_cell_impl(
                                                 metric_params=config.get("metric_parameters"),
                                                 task_rubric=task_rubric,
                                                 row=inline_row,
+                                                metric=metric,
+                                                project_config=_inline_project_config,
                                             ))
                                             continue
                                         disabled_owner = inactive_inline_judge_owner(metric)
@@ -1878,6 +1885,11 @@ def evaluate_annotation_cell_impl(
                                         "prediction": str(prediction) if prediction else "",
                                     }
                                     if inline_judge is not None:
+                                        # The exam's key for a sheet judge (short read).
+                                        _inline_project_config = None
+                                        if task_rubric is not None:
+                                            _inline_project_config = _project_eval_config(db, project_id)
+                                            _end_read_transaction(db)
                                         per_judge_results.append(inline_judge_row(
                                             inline_judge,
                                             evaluator=jr_evaluator,
@@ -1886,6 +1898,8 @@ def evaluate_annotation_cell_impl(
                                             metric_params=config.get("metric_parameters"),
                                             task_rubric=task_rubric,
                                             row=inline_row,
+                                            metric=metric,
+                                            project_config=_inline_project_config,
                                         ))
                                         continue
                                     disabled_owner = inactive_inline_judge_owner(metric)
