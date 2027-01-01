@@ -39,7 +39,7 @@ the API, and both go through the same validation
 | `input_cost_per_million`, `output_cost_per_million` | no | USD per million tokens, used by the cost estimate and the cost recorded per generation |
 | `pricing` | no | prices beside the base ones, with `source` and `retrieved`: `cached_input_cost_per_million` (input read from the provider's prompt cache), `cache_write_cost_per_million` (input written to it, Anthropic's 5-minute price), and `long_context` (`threshold_tokens`, `input_multiplier`, `output_multiplier`: above the threshold the provider bills the whole request at the higher rates). Without a price, cache reads and writes bill as plain input. The cost of every call (`provider_capabilities.calculate_cost`) uses them, and the Batch API discount (50 % on OpenAI and Anthropic) on top |
 | `default_config` | no | for example `reasoning_config`, the thinking control of the picker |
-| `constraints` | no | parameter constraints (`temperature`, `max_tokens`, `seed.supported`, `unsupported_params`, ...), see [model-parameter-constraints.md](model-parameter-constraints.md) |
+| `constraints` | no | parameter constraints (`temperature`, `max_tokens`, `seed.supported`, `unsupported_params`, ...), see [model-parameter-constraints.md](model-parameter-constraints.md). `max_tokens.max` is the provider's documented output limit per request: a generation asking for more is refused, judges clamp to it and a cut-off answer is raised at most to it, so it must be a positive integer and the entry's `max_tokens` default and every `recommended_parameters` mode must fit under it; without it the limit is unknown |
 | `recommended_parameters` | no | provider-recommended values with `provenance` |
 
 Any other field is refused.

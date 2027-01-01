@@ -1235,6 +1235,7 @@ models:
         reason: Claude Opus 5.5 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
+        max: 128000
         default: 16000
       benchmark_notes: Thinking cannot be disabled; reasoning tokens count against max_tokens.
     recommended_parameters:
@@ -1268,6 +1269,7 @@ models:
         reason: Claude Sonnet 5.5 rejects any non-default temperature with HTTP 400. Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
+        max: 128000
         default: 16000
       benchmark_notes: Adaptive thinking runs by default; reasoning tokens count against max_tokens.
     recommended_parameters:
@@ -1307,6 +1309,7 @@ models:
         reason: Claude Haiku 5.5 takes no sampling parameters (model page says to omit temperature). Worker coerces to the API default (1.0).
       unsupported_params: [top_p, top_k]
       max_tokens:
+        max: 128000
         default: 16000
       benchmark_notes: Adaptive thinking runs by default; reasoning tokens count against max_tokens. Prompts over 100K tokens bill at $0.50 / $2.50 per 1M tokens for the full request. Uses the newer tokenizer, about 30% more tokens than Haiku 4.5 for the same text.
     recommended_parameters:

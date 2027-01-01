@@ -148,11 +148,41 @@ def entry_errors(model: Any) -> List[str]:
             errors.append(f"'{key}' must be a mapping")
     if isinstance(model.get("pricing"), dict):
         errors.extend(_pricing_errors(model["pricing"]))
+    if isinstance(model.get("constraints"), dict):
+        errors.extend(_output_limit_errors(model))
     return errors
 
 
 def _is_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def _output_limit_errors(model: Dict[str, Any]) -> List[str]:
+    """Why the output limit of an entry is invalid (empty when it is valid).
+
+    ``constraints.max_tokens.max`` is the provider's documented maximum of
+    output tokens per request. The generation API refuses a request above it,
+    the judges clamp to it and the rubric generator raises a truncated answer
+    up to it, so it must be a positive integer, and the entry's own
+    ``max_tokens`` defaults and recommendations for every mode must fit under it.
+    """
+    max_tokens = model["constraints"].get("max_tokens")
+    if not isinstance(max_tokens, dict) or max_tokens.get("max") is None:
+        return []
+    limit = max_tokens["max"]
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+        return ["'constraints.max_tokens.max' must be an integer > 0"]
+    errors: List[str] = []
+    defaults = [("constraints.max_tokens.default", max_tokens.get("default"))]
+    recommended = model.get("recommended_parameters")
+    if isinstance(recommended, dict):
+        for mode, params in recommended.items():
+            if mode != "provenance" and isinstance(params, dict):
+                defaults.append((f"recommended_parameters.{mode}.max_tokens", params.get("max_tokens")))
+    for name, value in defaults:
+        if _is_number(value) and value > limit:
+            errors.append(f"'{name}' ({value}) exceeds 'constraints.max_tokens.max' ({limit})")
+    return errors
 
 
 def _pricing_errors(pricing: Dict[str, Any]) -> List[str]:
