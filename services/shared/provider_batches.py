@@ -54,6 +54,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
 from session_transactions import end_transaction
 
 logger = logging.getLogger(__name__)
@@ -643,7 +645,8 @@ def _record_job(
 ) -> int:
     """Record the job ``batch_id`` the provider accepted for the claim
     ``submission_key`` and mark its requests submitted to it, in one short
-    transaction. Idempotent: a job recorded before is not added again.
+    transaction. Idempotent: a job recorded before, by this sweep or a
+    concurrent one, is not added again.
     A job not recorded before whose claim holds no request any more (it was
     settled meanwhile, e.g. put back to pending and submitted again) is not
     recorded but canceled at the provider, so it is not paid for.
@@ -672,8 +675,9 @@ def _record_job(
             logger.exception("%s batch %s could not be canceled", provider, batch_id)
         return 0
     if not recorded_before:
-        db.add(
-            ProviderBatch(
+        db.execute(
+            pg_insert(ProviderBatch)
+            .values(
                 id=batch_id,
                 provider=provider,
                 endpoint=endpoint,
@@ -685,8 +689,8 @@ def _record_job(
                 input_file_id=input_file_id,
                 submitted_at=_now(),
             )
+            .on_conflict_do_nothing(index_elements=[ProviderBatch.id])
         )
-        db.flush()
     marked = (
         db.query(R)
         .filter(R.submission_key == submission_key, R.status == "submitted", R.batch_id.is_(None))
@@ -694,6 +698,24 @@ def _record_job(
     )
     db.commit()
     return marked
+
+
+def _fail_claim(db, submission_key: str, message: str) -> None:
+    """End the unrecorded requests of the claim ``submission_key`` without
+    an answer (committed)."""
+    from models import ProviderBatchRequest as R
+
+    db.query(R).filter(R.submission_key == submission_key, R.batch_id.is_(None)).update(
+        {
+            R.status: "errored",
+            R.error: message,
+            R.completed_at: _now(),
+            R.credential: None,
+            R.body: None,
+        },
+        synchronize_session=False,
+    )
+    db.commit()
 
 
 #: What :func:`_find_job` answers when the provider shows more than one job
@@ -744,9 +766,11 @@ def reconcile_claimed(db) -> int:
     (:func:`_find_job`, with no transaction open): a job found is recorded,
     so its requests are read like any other job's and never submitted a
     second time; a claim the provider holds no job of goes back to
-    ``pending``; one the provider cannot tell apart stays claimed and fails
-    after :data:`SUBMISSION_GIVE_UP`. Returns how many requests it recorded
-    as submitted."""
+    ``pending``; one the provider cannot tell apart, or a lookup the
+    provider fails, stays claimed and fails after :data:`SUBMISSION_GIVE_UP`,
+    and a lookup it refuses for good (:func:`_is_terminal`) fails the claim
+    at once. One claim's failure does not stop the others. Returns how many
+    requests it recorded as submitted."""
     from models import ProviderBatch, ProviderBatchRequest as R
 
     now = _now()
@@ -789,68 +813,67 @@ def reconcile_claimed(db) -> int:
 
     recorded = 0
     for key, claim in claims.items():
-        api_key = _decrypt(claim["credential"])
-        if not api_key:
-            db.query(R).filter(R.submission_key == key, R.batch_id.is_(None)).update(
-                {
-                    R.status: "errored",
-                    R.error: "the stored API key could not be read",
-                    R.completed_at: _now(),
-                    R.credential: None,
-                    R.body: None,
-                },
-                synchronize_session=False,
-            )
-            db.commit()
-            continue
         try:
-            found = _find_job(
-                _client(claim["provider"], api_key),
-                claim["provider"],
-                key,
-                claim["count"],
-                claim["claimed_at"],
-                known,
-            )
-        except Exception as exc:  # noqa: BLE001 - looked up again on the next sweep
-            logger.warning("%s claim %s could not be looked up: %s", claim["provider"], key, exc)
-            continue
-        if found is None:
-            logger.warning("%s claim %s has no job at the provider; resubmitting", claim["provider"], key)
-            _unclaim(db, key)
-        elif found is _AMBIGUOUS:
-            if claim["claimed_at"] < now - SUBMISSION_GIVE_UP:
-                db.query(R).filter(R.submission_key == key, R.batch_id.is_(None)).update(
-                    {
-                        R.status: "errored",
-                        R.error: "could not tell which batch job the provider accepted for "
-                        "the request",
-                        R.completed_at: _now(),
-                        R.credential: None,
-                        R.body: None,
-                    },
-                    synchronize_session=False,
-                )
-                db.commit()
-        else:
-            batch_id, input_file_id = found
-            known.add(batch_id)
-            marked = _record_job(
-                db,
-                submission_key=key,
-                batch_id=batch_id,
-                input_file_id=input_file_id,
-                provider=claim["provider"],
-                endpoint=claim["endpoint"],
-                model=claim["model"],
-                credential=claim["credential"],
-                fingerprint=claim["fingerprint"],
-                api_key=api_key,
-            )
-            recorded += marked
-            if marked:
-                logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
+            recorded += _reconcile_claim(db, key, claim, known, now)
+        except Exception:  # noqa: BLE001 - the other claims still settle
+            db.rollback()
+            logger.exception("%s claim %s could not be reconciled", claim["provider"], key)
     return recorded
+
+
+def _reconcile_claim(db, key: str, claim: Dict[str, Any], known: set, now) -> int:
+    """Settle one claim for :func:`reconcile_claimed`. Returns how many
+    requests it recorded as submitted."""
+    api_key = _decrypt(claim["credential"])
+    if not api_key:
+        _fail_claim(db, key, "the stored API key could not be read")
+        return 0
+    given_up = claim["claimed_at"] < now - SUBMISSION_GIVE_UP
+    try:
+        found = _find_job(
+            _client(claim["provider"], api_key),
+            claim["provider"],
+            key,
+            claim["count"],
+            claim["claimed_at"],
+            known,
+        )
+    except Exception as exc:  # noqa: BLE001 - classified below
+        if _is_terminal(exc) or given_up:
+            logger.error(
+                "%s claim %s could not be looked up; failing it: %s", claim["provider"], key, exc
+            )
+            _fail_claim(db, key, f"the batch job could not be looked up at the provider: {exc}")
+        else:
+            logger.warning("%s claim %s could not be looked up: %s", claim["provider"], key, exc)
+        return 0
+    if found is None:
+        logger.warning("%s claim %s has no job at the provider; resubmitting", claim["provider"], key)
+        _unclaim(db, key)
+        return 0
+    if found is _AMBIGUOUS:
+        if given_up:
+            _fail_claim(
+                db, key, "could not tell which batch job the provider accepted for the request"
+            )
+        return 0
+    batch_id, input_file_id = found
+    known.add(batch_id)
+    marked = _record_job(
+        db,
+        submission_key=key,
+        batch_id=batch_id,
+        input_file_id=input_file_id,
+        provider=claim["provider"],
+        endpoint=claim["endpoint"],
+        model=claim["model"],
+        credential=claim["credential"],
+        fingerprint=claim["fingerprint"],
+        api_key=api_key,
+    )
+    if marked:
+        logger.info("Recorded %s batch %s of claim %s", claim["provider"], batch_id, key)
+    return marked
 
 
 def submit_pending(db) -> int:

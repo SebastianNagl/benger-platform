@@ -1259,3 +1259,114 @@ def test_a_job_accepted_for_a_claim_settled_meanwhile_is_canceled(
     assert db_conn.query(ProviderBatch).filter(ProviderBatch.id == fake.jobs[0].id).count() == 0
     [row] = _rows(db_conn, running_run.id)
     assert (row.status, row.batch_id) == ("pending", None)
+
+
+def _failing_lookup(fake, exc):
+    """Make the provider's job listing (the claim lookup) raise ``exc``."""
+
+    def _raise(limit=20):
+        raise exc
+
+    batches = fake.messages.batches if fake.provider == "anthropic" else fake.batches
+    batches.list = _raise
+
+
+def _lost_claim(db, db_conn, running_run, monkeypatch, provider):
+    """A claim whose creation call got no answer, past SUBMISSION_GRACE."""
+    fake = _ListingFake(provider, drop_after_create=True)
+    monkeypatch.setattr(pb, "_client", lambda p, key: fake)
+    _pending_call(running_run.id, provider)
+    assert pb.submit_pending(db) == 0
+    fake.drop_after_create = False
+    _age_claims(db_conn, running_run.id, fake)
+    return fake
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_claim_whose_lookup_is_refused_for_good_fails_its_calls(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    """The key was revoked after the creation call got no answer: the
+    provider answers the lookup with 401, which no later sweep changes, so
+    the claimed call fails at once instead of waiting for ever."""
+    import tasks
+
+    db = tasks.SessionLocal()
+    try:
+        fake = _lost_claim(db, db_conn, running_run, monkeypatch, provider)
+        _failing_lookup(fake, _http_error(_sdk(provider), "AuthenticationError", 401))
+        assert pb.submit_pending(db) == 0
+    finally:
+        db.close()
+    assert fake.creates == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("errored", None)
+    assert "could not be looked up" in row.error
+    assert row.credential is None and row.body is None
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_claim_whose_lookup_fails_for_now_waits_then_fails(
+    db_conn, running_run, monkeypatch, short_idle_timeout, provider
+):
+    """A lookup the provider fails for now (a server error) keeps the claim
+    for the next sweep, with no second job, until SUBMISSION_GIVE_UP; then
+    the claimed call fails."""
+    import tasks
+
+    db = tasks.SessionLocal()
+    try:
+        fake = _lost_claim(db, db_conn, running_run, monkeypatch, provider)
+        _failing_lookup(fake, _http_error(_sdk(provider), "InternalServerError", 500))
+        assert pb.submit_pending(db) == 0
+        [row] = _rows(db_conn, running_run.id)
+        assert (row.status, row.batch_id) == ("submitted", None) and row.submission_key
+        _age_claims(db_conn, running_run.id, fake, by=pb.SUBMISSION_GIVE_UP)
+        assert pb.submit_pending(db) == 0
+    finally:
+        db.close()
+    assert fake.creates == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("errored", None)
+    assert "could not be looked up" in row.error
+
+
+def test_a_job_another_sweep_records_meanwhile_is_recorded_once(
+    db_conn, running_run, monkeypatch, short_idle_timeout
+):
+    """Two sweeps reconcile the same claim at once: the other one records
+    the job between this sweep's check and its insert. This sweep neither
+    raises nor adds the job a second time, and the call is the job's."""
+    import tasks
+    from sqlalchemy import event
+
+    db = tasks.SessionLocal()
+    try:
+        fake = _lost_claim(db, db_conn, running_run, monkeypatch, "openai")
+        [job] = fake.jobs
+        [row] = _rows(db_conn, running_run.id)
+        raced = []
+
+        def _other_sweep_records(conn, cursor, statement, params, context, executemany):
+            if statement.startswith("INSERT INTO provider_batches") and not raced:
+                raced.append(True)
+                db_conn.add(ProviderBatch(
+                    id=job.id, provider="openai", endpoint=row.endpoint, model=row.model,
+                    status="submitted", credential_fingerprint=row.credential_fingerprint,
+                    request_count=1,
+                ))
+                db_conn.commit()
+
+        engine = db.get_bind()
+        event.listen(engine, "before_cursor_execute", _other_sweep_records)
+        try:
+            assert pb.submit_pending(db) == 1
+        finally:
+            event.remove(engine, "before_cursor_execute", _other_sweep_records)
+    finally:
+        db.close()
+    assert raced
+    assert fake.creates == 1
+    assert db_conn.query(ProviderBatch).filter(ProviderBatch.id == job.id).count() == 1
+    [row] = _rows(db_conn, running_run.id)
+    assert (row.status, row.batch_id) == ("submitted", job.id)
