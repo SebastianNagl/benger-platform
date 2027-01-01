@@ -1983,6 +1983,310 @@ class TestRubricReviewRoundtrip:
         assert "task_rubric_review_event" not in types
 
 
+_GRAPH_SCALE = {
+    "unit": "BE",
+    "thresholds": [8, 15, 22, 29, 32, 35, 38, 41, 44, 47, 50, 53, 56, 59, 62, 65, 68, 71],
+    "rounding": "floor",
+    "pass_grade": 4,
+}
+
+
+def _graph_row(sheet, document, *, version, change="recorded", grade_scale=None,
+               actor_id=None, created_at=None):
+    """A ``task_rubric_graphs`` row of ``sheet`` as the platform writes it."""
+    from project_models import TaskRubricGraph
+    from task_rubric_graphs import sha256_of
+
+    revision = document["revision"]
+    return TaskRubricGraph(
+        rubric_id=sheet.id, task_id=sheet.task_id, project_id=sheet.project_id,
+        version=version, change=change, contract=document["contract"],
+        scoring_version=document["scoring_version"], revision_id=revision["revision_id"],
+        parent_revision=revision.get("parent_revision"), document_sha256=sha256_of(document),
+        document=document, grade_scale=grade_scale, actor_id=actor_id, created_at=created_at,
+    )
+
+
+class TestRubricGraphRoundtrip:
+    """The solution graph revisions of the sheets (``task_rubric_graphs``)
+    travel with a full project export (format 1.1.0), in the comprehensive
+    JSON and the NDJSON format: every row in the order written, each sheet
+    naming its current revision (``graph_revision_id``). The import stores
+    the rows under the imported sheets, so each sheet grades on the graph it
+    was exported with; it rechecks every document and leaves out what does
+    not hold. A merge adds the graph of a sheet it adds, never rows to a
+    sheet it matched."""
+
+    def _seed(self, db, project, admin, author):
+        """An archived sheet with the base graph and the sheet an edit
+        cloned from it, which carries the revised graph under its own key
+        and then the same revision with an approval (a new row, same
+        revision id)."""
+        from project_models import TaskRubric
+        from tests.fixtures.solution_graphs import graph_document
+
+        task = db.query(Task).filter(Task.project_id == project.id).order_by(Task.inner_id).first()
+        base = graph_document()
+        revised = graph_document(
+            text="Klagebefugnis (§ 42 II VwGO)", parent=base["revision"]["revision_id"]
+        )
+        approved = graph_document(
+            text="Klagebefugnis (§ 42 II VwGO)", parent=base["revision"]["revision_id"],
+            approvals=[{"role": "pruefer", "actor": "p1", "at": "2026-12-30T10:00:00Z"}],
+        )
+        assert approved["revision"]["revision_id"] == revised["revision"]["revision_id"]
+        criteria = {"s1_zulaessigkeit": {"name": "Zulässigkeit", "rubric": "r", "max_score": 100}}
+        old = TaskRubric(
+            id=_uid(), task_id=task.id, project_id=project.id, title="Bogen",
+            criteria=criteria, total_points=100, source="llm", status="archived",
+            created_by=admin.id,
+        )
+        # The projection of the revised graph: another outline than the old one.
+        revised_criteria = {
+            "s1_zulaessigkeit": {"name": "Zulässigkeit", "rubric": "r2", "max_score": 100}
+        }
+        new = TaskRubric(
+            id=_uid(), task_id=task.id, project_id=project.id, title="Bogen",
+            criteria=revised_criteria, total_points=100, source="llm_edited", status="active",
+            grade_scale=_GRAPH_SCALE, generation_metadata={"cloned_from": old.id},
+            created_by=admin.id,
+        )
+        old.generation_metadata = {"superseded_by": new.id}
+        db.add_all([old, new])
+        db.flush()
+        rows = [
+            _graph_row(old, base, version=1, actor_id=author.id,
+                       created_at=datetime(2026, 12, 29, 9, 0, tzinfo=timezone.utc)),
+            _graph_row(new, revised, version=1, grade_scale=_GRAPH_SCALE, actor_id=author.id,
+                       created_at=datetime(2026, 12, 30, 9, 0, tzinfo=timezone.utc)),
+            _graph_row(new, approved, version=2, grade_scale=_GRAPH_SCALE, actor_id=author.id,
+                       created_at=datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)),
+        ]
+        for row in rows:  # one INSERT each: the trigger takes the last as current
+            db.add(row)
+            db.flush()
+        db.commit()
+        return task, old, new, (base, revised, approved)
+
+    def _imported(self, db, project_id):
+        """``{title and status: (sheet, its graph rows by version)}``."""
+        from project_models import TaskRubric, TaskRubricGraph
+
+        out = {}
+        for sheet in db.query(TaskRubric).filter(TaskRubric.project_id == project_id):
+            db.refresh(sheet)
+            rows = (
+                db.query(TaskRubricGraph)
+                .filter(TaskRubricGraph.rubric_id == sheet.id)
+                .order_by(TaskRubricGraph.version)
+                .all()
+            )
+            out[sheet.status] = (sheet, rows)
+        return out
+
+    def _assert_imported(self, db, project_id, docs, author_id, *, actor_id="same"):
+        base, revised, approved = docs
+        actor_id = author_id if actor_id == "same" else actor_id
+        sheets = self._imported(db, project_id)
+        old, old_rows = sheets["archived"]
+        new, new_rows = sheets["active"]
+        assert old.graph_revision_id == base["revision"]["revision_id"]
+        assert new.graph_revision_id == revised["revision"]["revision_id"]
+        assert new.generation_metadata["cloned_from"] == old.id
+        assert old.generation_metadata["superseded_by"] == new.id
+        assert [(r.version, r.document) for r in old_rows] == [(1, base)]
+        assert [(r.version, r.document) for r in new_rows] == [(1, revised), (2, approved)]
+        for row in old_rows + new_rows:
+            assert row.project_id == project_id and row.change == "recorded"
+            assert row.contract == "routes-v1" and row.scoring_version == 1
+            assert row.actor_id == actor_id
+        assert {r.task_id for r in old_rows + new_rows} == {old.task_id} == {new.task_id}
+        assert old_rows[0].grade_scale is None
+        assert [r.grade_scale for r in new_rows] == [_GRAPH_SCALE, _GRAPH_SCALE]
+        assert new_rows[0].parent_revision == base["revision"]["revision_id"]
+        assert new_rows[0].document_sha256 != new_rows[1].document_sha256
+        assert new_rows[1].created_at.isoformat() == "2026-12-30T10:00:00+00:00"
+        return sheets
+
+    def test_ndjson_roundtrip(self, test_db, full_project, test_users):
+        project, admin = full_project
+        author = test_users[1]
+        _, old, new, docs = self._seed(test_db, project, admin, author)
+        lines = [json.loads(ln) for ln in _export_ndjson(test_db, project).splitlines()]
+        types = [r["_type"] for r in lines]
+        assert lines[0]["format_version"] == "1.1.0"
+        assert types.count("task_rubric_graph") == 3
+        assert types.index("task_rubric") < types.index("task_rubric_graph")
+        assert types.index("task_rubric_graph") < types.index("annotation")
+        assert lines[-1]["statistics"]["total_task_rubric_graphs"] == 3
+        sheets = {r["id"]: r for r in lines if r["_type"] == "task_rubric"}
+        assert sheets[new.id]["graph_revision_id"] == docs[1]["revision"]["revision_id"]
+        graphs = [r for r in lines if r["_type"] == "task_rubric_graph"]
+        assert [(g["rubric_id"], g["version"]) for g in graphs] == [
+            (old.id, 1), (new.id, 1), (new.id, 2)
+        ]
+        assert author.id in {r["id"] for r in lines if r["_type"] == "user"}
+
+        result = run_ndjson_import(test_db, io.BytesIO(_export_ndjson(test_db, project).encode()), admin.id)
+        assert result["statistics"]["imported_counts"]["task_rubric_graphs"] == 3
+        sheets = self._assert_imported(test_db, result["project_id"], docs, author.id)
+        assert {s.id for s, _ in sheets.values()}.isdisjoint({old.id, new.id})
+
+    def test_comprehensive_roundtrip(self, test_db, full_project, test_users):
+        project, admin = full_project
+        author = test_users[1]
+        _, old, new, docs = self._seed(test_db, project, admin, author)
+        payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
+        assert payload["format_version"] == "1.1.0"
+        assert [(g["rubric_id"], g["version"]) for g in payload["task_rubric_graphs"]] == [
+            (old.id, 1), (new.id, 1), (new.id, 2)
+        ]
+        assert payload["task_rubric_graphs"][2]["document"] == docs[2]
+        assert payload["statistics"]["total_task_rubric_graphs"] == 3
+        assert author.id in {u["id"] for u in payload["users"]}
+
+        result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
+        stats = result.get("statistics") or result
+        assert stats["imported_counts"]["task_rubric_graphs"] == 3
+        self._assert_imported(test_db, result["project_id"], docs, author.id)
+
+    def test_import_leaves_out_rows_that_do_not_hold(self, test_db, full_project, test_users, caplog):
+        project, admin = full_project
+        author = test_users[1]
+        _, old, new, docs = self._seed(test_db, project, admin, author)
+        payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
+        rows = payload["task_rubric_graphs"]
+        # A graph edited by hand under its old revision id, a row that does
+        # not follow its sheet's previous one, a row of a sheet that did not
+        # come along and a person this deployment does not know.
+        tampered = json.loads(json.dumps(rows[2]))
+        tampered["document"]["nodes"][3]["text"] = "von Hand geändert"
+        tampered["version"] = 3
+        repeated = {**rows[1]}
+        orphan = {**rows[0], "rubric_id": _uid()}
+        rows[0]["actor_id"] = _uid()
+        payload["task_rubric_graphs"] = [rows[0], rows[1], repeated, orphan, tampered, rows[2]]
+        caplog.set_level("WARNING")
+
+        result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
+        stats = result.get("statistics") or result
+        assert stats["imported_counts"]["task_rubric_graphs"] == 3
+        sheets = self._imported(test_db, result["project_id"])
+        assert sheets["archived"][1][0].actor_id is None
+        assert [r.version for r in sheets["active"][1]] == [1, 2]
+        assert sheets["active"][0].graph_revision_id == docs[1]["revision"]["revision_id"]
+        messages = " ".join(r.getMessage() for r in caplog.records)
+        assert "version 1 does not follow version 1" in messages
+        assert "stimmt nicht mit dem Inhalt überein" in messages
+
+        # Without its rows the sheet carries no graph, and the import says so.
+        payload["task_rubric_graphs"] = [rows[0]]
+        caplog.clear()
+        result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
+        sheets = self._imported(test_db, result["project_id"])
+        assert sheets["active"][0].graph_revision_id is None
+        assert "import stored no graph as its current revision" in " ".join(
+            r.getMessage() for r in caplog.records
+        )
+
+    def test_export_before_the_graphs_imports_sheets_without_one(self, test_db, full_project, test_users):
+        project, admin = full_project
+        self._seed(test_db, project, admin, test_users[1])
+        payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
+        payload["format_version"] = "1.0.0"
+        del payload["task_rubric_graphs"]
+        for sheet in payload["task_rubrics"]:
+            del sheet["graph_revision_id"]
+        result = run_full_project_import(test_db, io.BytesIO(json.dumps(payload).encode()), admin.id)
+        sheets = self._imported(test_db, result["project_id"])
+        assert {s.graph_revision_id for s, _ in sheets.values()} == {None}
+        assert [rows for _, rows in sheets.values()] == [[], []]
+
+    def test_projects_without_graphs_export_an_empty_array(self, test_db, full_project):
+        project, _ = full_project
+        payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
+        assert payload["task_rubric_graphs"] == []
+        assert payload["format_version"] == "1.1.0"
+        types = [json.loads(ln)["_type"] for ln in _export_ndjson(test_db, project).splitlines()]
+        assert "task_rubric_graph" not in types
+
+    def _copy_without_active_sheet(self, db, project, admin):
+        """An imported copy of ``project`` whose active sheet (and its graph)
+        is gone, so a merge of the original adds it again."""
+        from project_models import TaskRubric, TaskRubricGraph
+
+        copy_id = run_ndjson_import(
+            db, io.BytesIO(_export_ndjson(db, project).encode()), admin.id
+        )["project_id"]
+        active = db.query(TaskRubric).filter(
+            TaskRubric.project_id == copy_id, TaskRubric.status == "active"
+        ).one()
+        db.query(TaskRubricGraph).filter(TaskRubricGraph.rubric_id == active.id).delete()
+        db.delete(active)
+        db.commit()
+        return copy_id
+
+    def test_merge_adds_the_graph_of_an_added_sheet_only(self, test_db, full_project, test_users):
+        from routers.projects._import_stream import run_merge_import
+
+        project, admin = full_project
+        author = test_users[1]
+        _, old, new, docs = self._seed(test_db, project, admin, author)
+        copy_id = self._copy_without_active_sheet(test_db, project, admin)
+
+        result = run_merge_import(
+            test_db, copy_id, io.BytesIO(_export_ndjson(test_db, project).encode()), admin.id
+        )
+        added = result["statistics"]["added_counts"]
+        assert added["task_rubrics"] == 1 and added["task_rubric_graphs"] == 2
+        sheets = self._imported(test_db, copy_id)
+        assert [r.version for r in sheets["archived"][1]] == [1]  # matched: untouched
+        assert sheets["active"][0].graph_revision_id == docs[1]["revision"]["revision_id"]
+        assert [r.document for r in sheets["active"][1]] == [docs[1], docs[2]]
+
+        # A second merge finds both sheets and adds nothing.
+        result = run_merge_import(
+            test_db, copy_id, io.BytesIO(_export_ndjson(test_db, project).encode()), admin.id
+        )
+        assert result["statistics"]["added_counts"]["task_rubric_graphs"] == 0
+
+    def test_merge_adds_a_sheet_archived_when_its_revision_has_another_key(
+        self, test_db, full_project, test_users
+    ):
+        from project_models import TaskRubric
+        from routers.projects._import_stream import run_merge_import
+
+        project, admin = full_project
+        _, old, new, docs = self._seed(test_db, project, admin, test_users[1])
+        copy_id = self._copy_without_active_sheet(test_db, project, admin)
+        # The copy got another live sheet on the same revision without a key.
+        archived = test_db.query(TaskRubric).filter(TaskRubric.project_id == copy_id).one()
+        other = TaskRubric(
+            id=_uid(), task_id=archived.task_id, project_id=copy_id, title="Zweitbogen",
+            criteria=archived.criteria, total_points=100, source="llm", status="candidate",
+            created_by=admin.id,
+        )
+        test_db.add(other)
+        test_db.flush()
+        test_db.add(_graph_row(other, docs[1], version=1))
+        test_db.commit()
+
+        result = run_merge_import(
+            test_db, copy_id, io.BytesIO(_export_ndjson(test_db, project).encode()), admin.id
+        )
+        assert result["statistics"]["added_counts"]["task_rubric_graphs"] == 2
+        added = (
+            test_db.query(TaskRubric)
+            .filter(TaskRubric.project_id == copy_id, TaskRubric.title == "Bogen")
+            .order_by(TaskRubric.created_at)
+            .all()
+        )
+        assert [s.status for s in added] == ["archived", "archived"]
+        assert {s.graph_revision_id for s in added} == {
+            docs[0]["revision"]["revision_id"], docs[1]["revision"]["revision_id"]
+        }
+
+
 class TestGradingReviewRoundtrip:
     """The review history of the gradings (``grading_review_events``, core
     2.92) travels with a full project export, in the comprehensive JSON and

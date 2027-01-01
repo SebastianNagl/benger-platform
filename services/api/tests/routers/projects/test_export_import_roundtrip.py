@@ -2694,6 +2694,7 @@ class TestMergeImport:
         assert stats["matched_tasks"] == 2
         assert stats["added_counts"] == {
             "task_rubrics": 0,
+            "task_rubric_graphs": 0,
             "response_generations": 2,
             "generations": 2,
             "evaluations": 1,
