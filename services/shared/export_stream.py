@@ -372,17 +372,6 @@ def _rubric_graphs_query(db: Session, project_id: str):
     )
 
 
-def _has_rubric_graphs(db: Session, project_id: str) -> bool:
-    """Whether the project has ``task_rubric_graphs`` rows (reads no
-    document)."""
-    return (
-        db.query(TaskRubricGraph.id)
-        .filter(TaskRubricGraph.project_id == project_id)
-        .first()
-        is not None
-    )
-
-
 _GRADING_REVIEW_PERSON_COLUMNS = tuple(
     getattr(GradingReviewEvent, field)
     for field in ("actor_id", *GRADING_REVIEW_PERSON_FIELDS)
@@ -1226,21 +1215,18 @@ def stream_comprehensive_project_data_json(
 
     # --- task_rubric_graphs (medium: a graph document per row) ---
     # The solution graph revisions of the sheets above, after them (the
-    # importer remaps rubric_id through their mapping). The key only appears
-    # when the project has rows, so exports of every other project stay
-    # byte-stable.
-    if _has_rubric_graphs(db, project_id):
-        yield '"task_rubric_graphs": ['
-        first = True
-        for graph_row in _drain(_rubric_graphs_query(db, project_id), GRAPH_BATCH_SIZE):
-            if graph_row.actor_id:
-                user_ids.add(graph_row.actor_id)
-            yield ("" if first else ",") + json.dumps(
-                serialize_task_rubric_graph(graph_row), ensure_ascii=False
-            )
-            first = False
-            stats["total_task_rubric_graphs"] = stats.get("total_task_rubric_graphs", 0) + 1
-        yield "],"
+    # importer remaps rubric_id through their mapping).
+    yield '"task_rubric_graphs": ['
+    first = True
+    for graph_row in _drain(_rubric_graphs_query(db, project_id), GRAPH_BATCH_SIZE):
+        if graph_row.actor_id:
+            user_ids.add(graph_row.actor_id)
+        yield ("" if first else ",") + json.dumps(
+            serialize_task_rubric_graph(graph_row), ensure_ascii=False
+        )
+        first = False
+        stats["total_task_rubric_graphs"] = stats.get("total_task_rubric_graphs", 0) + 1
+    yield "],"
 
     # --- annotations (heavy) ---
     yield '"annotations": ['

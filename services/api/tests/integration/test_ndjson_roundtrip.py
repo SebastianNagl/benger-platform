@@ -2202,10 +2202,10 @@ class TestRubricGraphRoundtrip:
         assert {s.graph_revision_id for s, _ in sheets.values()} == {None}
         assert [rows for _, rows in sheets.values()] == [[], []]
 
-    def test_projects_without_graphs_export_no_key(self, test_db, full_project):
+    def test_projects_without_graphs_export_an_empty_array(self, test_db, full_project):
         project, _ = full_project
         payload = json.loads("".join(stream_comprehensive_project_data_json(test_db, project.id)))
-        assert "task_rubric_graphs" not in payload
+        assert payload["task_rubric_graphs"] == []
         assert payload["format_version"] == "1.1.0"
         types = [json.loads(ln)["_type"] for ln in _export_ndjson(test_db, project).splitlines()]
         assert "task_rubric_graph" not in types

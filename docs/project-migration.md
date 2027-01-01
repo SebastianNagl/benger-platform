@@ -518,8 +518,8 @@ last row is its current graph. A row carries `id`, `rubric_id` and
 `task_id` (the source ids), `version`, `change`, `contract`,
 `scoring_version`, `revision_id`, `parent_revision`, `document_sha256`,
 `document` (the graph), `grade_scale` (the sheet's key with that row),
-`actor_id` and `created_at`; that key only appears when the project has
-graph revisions. In NDJSON the rows are `task_rubric_graph` records after
+`actor_id` and `created_at`. A `1.1.0` comprehensive export always has
+the key, an empty array when the project has no graph revisions. In NDJSON the rows are `task_rubric_graph` records after
 the sheets and their log. The per-task data export carries
 `graph_revision_id` on each sheet but not the revisions.
 
