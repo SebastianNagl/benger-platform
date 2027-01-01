@@ -652,7 +652,8 @@ class TestDistributionBranches:
     @pytest.mark.asyncio
     async def test_distribution_reads_no_text(self, async_test_client, async_test_db):
         """A score-only view: the rows are loaded without their reference
-        and answer texts (content_blobs), so no blob is read."""
+        and answer texts (content_blobs), so neither is looked up. (The judge
+        prompts load with the entity, as their inline column did.)"""
         owner = await _make_owner(async_test_db)
         org = await _make_org(async_test_db)
         p, tasks = await _setup_project(async_test_db, owner, org, num_tasks=3)
@@ -667,7 +668,7 @@ class TestDistributionBranches:
         assert resp.status_code == 200, resp.text
         assert resp.json()["mean"] == pytest.approx(0.4)
         assert any("FROM task_evaluations" in s for s in seen)
-        assert not [s for s in seen if content_blobs.TABLE in s]
+        assert not [s for s in seen if "ground_truth_sha256 =" in s or "prediction_sha256 =" in s]
 
     @pytest.mark.asyncio
     async def test_samples_page_reads_the_texts_with_the_rows(

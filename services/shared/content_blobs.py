@@ -8,7 +8,10 @@ stored once per metric, judge, run and model: about 5.5 GB of a 10 GB
 production database. Each text is now stored once, in ``content_blobs``,
 under the SHA-256 of its exact body, and the rows reference it
 (``ground_truth_sha256``, ``prediction_sha256``, ``case_data_sha256``;
-migrations 209-211).
+migrations 209-211). The prompt provenance of the judge rows
+(``task_evaluations.judge_prompts_used``: the rendered prompts and the judge
+settings, equal for every row one judge call wrote, about 1 GB) followed
+with migration 213 (``judge_prompts_used_sha256``).
 
 Academic provenance is unchanged: a row still names the exact text it was
 evaluated or generated with, byte for byte, and that text can never change
@@ -16,8 +19,9 @@ under it. A blob is never updated; a row that is given another text points
 to another blob. Rows whose texts were equal before share one blob.
 
 For the code the move is invisible. ``TaskEvaluation.ground_truth``,
-``TaskEvaluation.prediction`` and ``Generation.case_data`` stay attributes
-of the same name and type (:func:`content_attribute`):
+``TaskEvaluation.prediction``, ``TaskEvaluation.judge_prompts_used`` and
+``Generation.case_data`` stay attributes of the same name and type
+(:func:`content_attribute`):
 
 * The text is read by a correlated primary-key lookup of the blob, a
   deferred column of the entity (:func:`text_property`): loading entities
@@ -30,7 +34,9 @@ of the same name and type (:func:`content_attribute`):
   attribute reports every such load (:data:`lazy_text_load_handler`: a
   warning, an error in the tests). In a query the attribute is the lookup
   expression, so ``select(TaskEvaluation.prediction)`` still returns the
-  value.
+  value. The judge prompts are the exception: they load with the entity,
+  as their inline column did, since the platform's and the overlays'
+  readers of ``judge_prompts_used`` load plain entities.
 * Setting the attribute (constructor keyword, assignment) hashes the value
   and sets the reference; the blob is written right before the row, by the
   ``before_flush`` hook of :func:`_store_pending_blobs`.
@@ -54,9 +60,14 @@ the attribute logs it (once per instance and field) and the background move
 reports the count and sample ids per table (:func:`report_missing_texts`).
 Raw SQL can read the texts with the functions of the same name in
 functional notation (``ground_truth(te)``, ``prediction(te)``,
-``case_data(g)``), which read the blob or the inline value. Once the columns
-are dropped, attribute notation (``te.ground_truth``) resolves to these
-functions as well.
+``judge_prompts_used(te)``, ``case_data(g)``), which read the blob or the
+inline value. Once the columns are dropped, attribute notation
+(``te.ground_truth``) resolves to these functions as well. For the judge
+prompts that is already so: migration 213 renamed their inline column to
+``judge_prompts_used_inline``, because an overlay reads
+``te.judge_prompts_used`` in raw SQL, which now calls the function. A
+previous release's writer of that column fails instead of writing a value
+no reader would find, so migration 213 ships in the downtime window too.
 
 Deletion: a blob only lives while a row references it (foreign keys with no
 cascade guard every reference). :func:`sweep_orphans` deletes the blobs no
@@ -112,12 +123,22 @@ def digest(body: str) -> str:
 class ContentField:
     """One text kept in ``content_blobs``: the attribute ``name`` of the
     model, its reference column ``<name>_sha256`` and its old inline column
-    (named ``name`` in the database). ``json_value``: the value is JSON (the
-    body is its JSON text, serialized like the ``JSON`` column type did, so
-    the bodies of old and new rows match); otherwise it is the text itself."""
+    (named ``name`` in the database, or ``column`` where that differs).
+    ``json_value``: the value is JSON (the body is its JSON text, serialized
+    like the ``JSON`` column type did, so the bodies of old and new rows
+    match); otherwise it is the text itself. ``optional``: a row may have no
+    value; ``None`` (and an inline JSON ``null``) then stores no blob and
+    reads back as ``None``, so a row without either is not a lost text."""
 
     name: str
     json_value: bool
+    optional: bool = False
+    column: Optional[str] = None
+
+    @property
+    def inline_column(self) -> str:
+        """The inline column's name in the database."""
+        return self.column or self.name
 
     @property
     def sha_attr(self) -> str:
@@ -132,12 +153,13 @@ class ContentField:
         return f"_{self.name}_text"
 
     def body(self, value: Any) -> Optional[str]:
-        """The stored body of ``value``. A JSON field stores ``None`` as JSON
-        ``null``, as the JSON column did; a text field stores no blob."""
+        """The stored body of ``value``. A required JSON field stores
+        ``None`` as JSON ``null``, as the JSON column did; an optional or text
+        field stores no blob."""
+        if value is None and (self.optional or not self.json_value):
+            return None
         if self.json_value:
             return json.dumps(value)
-        if value is None:
-            return None
         return value if isinstance(value, str) else str(value)
 
     def parse(self, text: Optional[str]) -> Any:
@@ -146,28 +168,65 @@ class ContentField:
         return json.loads(text) if self.json_value else text
 
 
+#: The prompt provenance of a judge row (``judge_prompts_used``, migration
+#: 213): the rendered prompts and the judge settings, the same for every row
+#: one judge call wrote. Its inline column was renamed
+#: ``judge_prompts_used_inline``, so raw SQL naming ``te.judge_prompts_used``
+#: reads the function of that name, which finds the value wherever it is.
+JUDGE_PROMPTS_FIELD = ContentField(
+    "judge_prompts_used", json_value=True, optional=True, column="judge_prompts_used_inline"
+)
+
 TASK_EVALUATION_FIELDS: Tuple[ContentField, ...] = (
     ContentField("ground_truth", json_value=True),
     ContentField("prediction", json_value=True),
+    JUDGE_PROMPTS_FIELD,
 )
 GENERATION_FIELDS: Tuple[ContentField, ...] = (ContentField("case_data", json_value=False),)
 
 
+#: ``judge_prompts_used(task_evaluations)`` (migration 213): the row's
+#: judge prompts from its blob, else from the inline column. Raw SQL reads it
+#: as ``judge_prompts_used(te)``, and ``te.judge_prompts_used`` resolves to it
+#: as well, the table having no column of that name any more.
+JUDGE_PROMPTS_READ_FUNCTION = (
+    "CREATE OR REPLACE FUNCTION judge_prompts_used(task_evaluations) RETURNS json "
+    "LANGUAGE sql STABLE AS $fn$ SELECT COALESCE((SELECT CAST(b.body AS json) "
+    "FROM content_blobs b WHERE b.sha256 = $1.judge_prompts_used_sha256), "
+    "CAST($1.judge_prompts_used_inline AS json)) $fn$"
+)
+
 #: The key of a blob is the SHA-256 of its body (migration 209's check).
 SHA_OF_BODY_CHECK = "sha256 = encode(sha256(convert_to(body, 'UTF8')), 'hex')"
 
-#: Database objects of migrations 209 and 210 beside the tables (the partial
-#: indexes are declared on the models), for a database built
+#: Database objects of migrations 209, 210 and 213 beside the tables (the
+#: partial indexes are declared on the models), for a database built
 #: from the models (``models`` runs them after ``create_all``). A long-lived
 #: test database whose tables ``create_all`` skipped also gets the reference
-#: columns and loses the NOT NULL of the inline ones.
+#: columns, loses the NOT NULL of the inline ones and gets the judge prompts
+#: column renamed.
 DDL: Tuple[str, ...] = (
     "ALTER TABLE task_evaluations ADD COLUMN IF NOT EXISTS ground_truth_sha256 varchar(64)",
     "ALTER TABLE task_evaluations ADD COLUMN IF NOT EXISTS prediction_sha256 varchar(64)",
+    "ALTER TABLE task_evaluations ADD COLUMN IF NOT EXISTS judge_prompts_used_sha256 varchar(64)",
     "ALTER TABLE generations ADD COLUMN IF NOT EXISTS case_data_sha256 varchar(64)",
     "ALTER TABLE task_evaluations ALTER COLUMN ground_truth DROP NOT NULL, "
     "ALTER COLUMN prediction DROP NOT NULL",
     "ALTER TABLE generations ALTER COLUMN case_data DROP NOT NULL",
+    # Migration 213: before the read function below, which names the new column.
+    """
+DO $do$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'task_evaluations'
+           AND column_name = 'judge_prompts_used'
+    ) THEN
+        ALTER TABLE task_evaluations RENAME COLUMN judge_prompts_used TO judge_prompts_used_inline;
+    END IF;
+END
+$do$
+""",
     """
 CREATE OR REPLACE FUNCTION content_blobs_immutable() RETURNS trigger AS $fn$
 BEGIN
@@ -187,8 +246,7 @@ FOR EACH ROW EXECUTE FUNCTION content_blobs_immutable()
     "CREATE OR REPLACE FUNCTION prediction(task_evaluations) RETURNS json "
     "LANGUAGE sql STABLE AS $fn$ SELECT COALESCE((SELECT CAST(b.body AS json) "
     "FROM content_blobs b WHERE b.sha256 = $1.prediction_sha256), CAST($1.prediction AS json)) $fn$",
-    "CREATE OR REPLACE FUNCTION judge_prompts_used(task_evaluations) RETURNS json "
-    "LANGUAGE sql STABLE AS $fn$ SELECT CAST($1.judge_prompts_used AS json) $fn$",
+    JUDGE_PROMPTS_READ_FUNCTION,
     "CREATE OR REPLACE FUNCTION case_data(generations) RETURNS text "
     "LANGUAGE sql STABLE AS $fn$ SELECT COALESCE((SELECT b.body "
     "FROM content_blobs b WHERE b.sha256 = $1.case_data_sha256), $1.case_data) $fn$",
@@ -251,9 +309,9 @@ EXECUTE FUNCTION generations_move_texts()
 """,
 )
 
-#: Partial indexes of the rows that still hold an inline value (migration
-#: 210): the background move finds its work through them, and they are empty
-#: once it is done. ``(name, table, predicate)``.
+#: Partial indexes of the rows that still hold an inline value (migrations
+#: 210 and 213): the background move finds its work through them, and they
+#: are empty once it is done. ``(name, table, predicate)``.
 INLINE_INDEXES: Tuple[Tuple[str, str, str], ...] = (
     (
         "ix_task_evaluations_inline_texts",
@@ -261,20 +319,36 @@ INLINE_INDEXES: Tuple[Tuple[str, str, str], ...] = (
         "ground_truth IS NOT NULL OR prediction IS NOT NULL",
     ),
     ("ix_generations_inline_texts", "generations", "case_data IS NOT NULL"),
+    (
+        "ix_task_evaluations_inline_judge_prompts",
+        "task_evaluations",
+        "judge_prompts_used_inline IS NOT NULL",
+    ),
 )
 
 #: Rows moved per statement by :func:`move_inline_texts`.
 MOVE_BATCH = 500
 
 
+def _has_inline_value(field: ContentField, row: str) -> str:
+    """SQL condition: ``row`` holds an inline value of ``field`` that
+    belongs in a blob. An optional JSON field's JSON ``null`` (what the JSON
+    column stored for ``None``) is no value: it reads as ``None`` without a
+    blob."""
+    inline = f"{row}.{field.inline_column}"
+    if field.optional and field.json_value:
+        return f"{inline} IS NOT NULL AND json_typeof(CAST({inline} AS json)) <> 'null'"
+    return f"{inline} IS NOT NULL"
+
+
 def _move_sql(table: str, predicate: str, fields: Sequence[ContentField]) -> str:
     sets = ",\n    ".join(
         [
-            f"{f.sha_attr} = CASE WHEN t.{f.name} IS NOT NULL THEN "
-            f"content_blobs_put(CAST(t.{f.name} AS text)) ELSE t.{f.sha_attr} END"
+            f"{f.sha_attr} = CASE WHEN {_has_inline_value(f, 't')} THEN "
+            f"content_blobs_put(CAST(t.{f.inline_column} AS text)) ELSE t.{f.sha_attr} END"
             for f in fields
         ]
-        + [f"{f.name} = NULL" for f in fields]
+        + [f"{f.inline_column} = NULL" for f in fields]
     )
     return f"""
 WITH s AS (
@@ -289,14 +363,20 @@ WHERE t.id = s.id
 """
 
 
+#: ``(table, predicate of the rows to move, fields)``, in the order the move
+#: runs them. The judge prompts have a partial index of their own (migration
+#: 213), so migration 210's index and work list stay as they were.
 _MOVES = (
-    ("task_evaluations", INLINE_INDEXES[0][2], TASK_EVALUATION_FIELDS),
+    ("task_evaluations", INLINE_INDEXES[0][2], TASK_EVALUATION_FIELDS[:2]),
     ("generations", INLINE_INDEXES[1][2], GENERATION_FIELDS),
+    ("task_evaluations", INLINE_INDEXES[2][2], (JUDGE_PROMPTS_FIELD,)),
 )
 
 
 def _missing_predicate(fields: Sequence[ContentField]) -> str:
-    return " OR ".join(f"({f.sha_attr} IS NULL AND {f.name} IS NULL)" for f in fields)
+    return " OR ".join(
+        f"({f.sha_attr} IS NULL AND {f.inline_column} IS NULL)" for f in fields if not f.optional
+    )
 
 
 #: Ids of rows with a missing text listed per table by :func:`report_missing_texts`.
@@ -306,10 +386,10 @@ MISSING_SAMPLE = 10
 def report_missing_texts(session: Session, table_name: str, fields: Sequence[ContentField]) -> int:
     """Log (error) the rows of ``table_name`` that hold neither an inline
     value nor a reference for one of ``fields``, with their count and a
-    sample of ids, and return the count. Every field is required (a JSON
-    null has the blob ``null``), so such a row lost its text: a writer of
-    the previous release that ran after migration 210 (see the module
-    docstring)."""
+    sample of ids, and return the count. Only the required fields count (a
+    JSON null has the blob ``null``), so such a row lost its text: a writer
+    of the previous release that ran after migration 210 (see the module
+    docstring). An optional field (the judge prompts) can have neither."""
     from sqlalchemy import text
 
     count, sample = session.execute(
@@ -335,13 +415,14 @@ def move_inline_texts(
     """Move the texts rows still hold inline (written before migration 210,
     or by a writer that bypassed the move trigger's columns) into blobs,
     ``batch`` rows per transaction, until none is left or ``budget_seconds``
-    have passed. Returns the rows moved per table.
+    have passed. Returns the rows moved per table (a row whose judge prompts
+    move in a later pass than its other texts counts once per pass).
 
     A row another transaction holds is skipped (``SKIP LOCKED``) and moved by
     a later run. The update touches neither ``updated_at`` nor a column of
-    the metric-keys mirror: the row's content does not change. Once a table
-    run moved rows of a table and has nothing left to move there, the
-    table's rows without any text are reported (:func:`report_missing_texts`);
+    the metric-keys mirror: the row's content does not change. Once a pass
+    moved rows and has nothing left to move, the table's rows without a
+    required text are reported (:func:`report_missing_texts`);
     the move never selects them. A run that moves nothing only looks at the
     empty partial indexes: rows can only lose their text while old texts
     are still being moved, and a later read logs them anyway."""
@@ -353,15 +434,17 @@ def move_inline_texts(
     moved: Dict[str, int] = {}
     for table_name, predicate, fields in _MOVES:
         statement = text(_move_sql(table_name, predicate, fields))
-        moved[table_name] = 0
+        moved.setdefault(table_name, 0)
+        passed = 0
         while time.monotonic() < deadline:
             count = session.execute(statement, {"limit": batch}).rowcount or 0
             session.commit()
-            moved[table_name] += count
+            passed += count
             if count < batch:
-                if moved[table_name]:
+                if passed and not all(f.optional for f in fields):
                     report_missing_texts(session, table_name, fields)
                 break
+        moved[table_name] += passed
     return moved
 
 
@@ -372,11 +455,12 @@ def text_expression(inline_column, sha_column):
     return func.coalesce(body, cast(inline_column, Text))
 
 
-def text_property(inline_column, sha_column):
+def text_property(inline_column, sha_column, deferred: bool = True):
     """The model's ``_<name>_text`` column: :func:`text_expression`,
     deferred, so an entity load reads no blob unless the query asks for
-    the text (:func:`undefer_texts`)."""
-    return column_property(text_expression(inline_column, sha_column), deferred=True)
+    the text (:func:`undefer_texts`). ``deferred=False`` loads it with the
+    entity (the judge prompts, whose readers load plain entities)."""
+    return column_property(text_expression(inline_column, sha_column), deferred=deferred)
 
 
 #: The content fields of each mapped table.
@@ -469,7 +553,7 @@ def content_attribute(field: ContentField) -> hybrid_property:
         _check_text_loaded(instance, field)
         text = getattr(instance, field.text_attr)
         sha = getattr(instance, field.sha_attr)
-        if text is None and sha is None and _is_persisted(instance):
+        if text is None and sha is None and not field.optional and _is_persisted(instance):
             _report_missing(instance, field)
         value = field.parse(text)
         _values(instance)[field.name] = (sha, text, value)

@@ -220,13 +220,16 @@ def _seed_orphan_run_with_eval(
     db.flush()
 
     eval_id = str(uuid.uuid4())
+    # The grader id inline, where a row from before the move into
+    # content_blobs (migration 213) keeps its judge prompts on the current
+    # schema; the migration body reads it through judge_prompts_used(te).
     db.execute(
         text(
             """
             INSERT INTO task_evaluations
               (id, evaluation_id, judge_run_id, task_id, annotation_id,
                field_name, answer_type, ground_truth, prediction, metrics,
-               passed, judge_prompts_used, created_at)
+               passed, judge_prompts_used_inline, created_at)
             VALUES
               (:id, :rid, :jrid, :tid, :aid, 'loesung', 'long_text',
                '""'::json, '""'::json,

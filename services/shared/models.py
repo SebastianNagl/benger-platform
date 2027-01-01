@@ -2632,6 +2632,12 @@ class TaskEvaluation(Base):
             "id",
             postgresql_where=text(content_blobs.INLINE_INDEXES[0][2]),
         ),
+        # The same for the judge prompts (migration 213).
+        Index(
+            content_blobs.INLINE_INDEXES[2][0],
+            "id",
+            postgresql_where=text(content_blobs.INLINE_INDEXES[2][2]),
+        ),
     )
 
     id = Column(String, primary_key=True)
@@ -2708,8 +2714,30 @@ class TaskEvaluation(Base):
     # Metadata
     error_message = Column(Text, nullable=True)
     processing_time_ms = Column(Integer, nullable=True)
-    # Prompt provenance for LLM judge evaluations
-    judge_prompts_used = Column(JSON, nullable=True)
+    # Prompt provenance for LLM judge evaluations: a JSON value or None,
+    # stored once in content_blobs (migration 213) and referenced here;
+    # ``judge_prompts_used`` reads and sets it. The inline column, renamed
+    # ``judge_prompts_used_inline`` so that raw SQL naming
+    # ``te.judge_prompts_used`` reads the function of that name, only holds
+    # values of rows the background move has not reached yet. Unlike the
+    # other texts it is not deferred: it loads with the entity, as the
+    # inline column did, because platform and overlay readers (the Korrektur
+    # grader lookups) read it from entities their plain queries load.
+    judge_prompts_used_sha256 = Column(
+        String(64),
+        ForeignKey(
+            "content_blobs.sha256", name="fk_task_evaluations_judge_prompts_used_sha256"
+        ),
+        nullable=True,
+        index=True,
+    )
+    _judge_prompts_used_inline = Column(
+        "judge_prompts_used_inline", JSON(none_as_null=True), nullable=True
+    )
+    _judge_prompts_used_text = content_blobs.text_property(
+        _judge_prompts_used_inline, judge_prompts_used_sha256, deferred=False
+    )
+    judge_prompts_used = content_blobs.content_attribute(content_blobs.JUDGE_PROMPTS_FIELD)
     # Phase 6.6: academic-rigor metadata for the per-call judge invocation,
     # promoted to discrete columns for SQL slicing (migration 040). These
     # columns and raw_output are the only copy (migration 203): the call
