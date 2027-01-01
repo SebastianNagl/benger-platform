@@ -1,5 +1,5 @@
 {
-  "generated_from": "e26da83d2a39b6028e294dd8f8f5587ea027e5bb",
+  "generated_from": "1baf7735d57b587e17c9dced5b259dbad0e359d6",
   "api_shared": [
     {
       "module": "ai_services.provider_capabilities",
@@ -168,9 +168,23 @@
     },
     {
       "module": "extension_activation",
+      "name": null,
+      "importers": [
+        "benger_rubric/workers/graph_judge.py"
+      ]
+    },
+    {
+      "module": "extension_activation",
       "name": "GATED",
       "importers": [
         "benger_rubric/ports.py"
+      ]
+    },
+    {
+      "module": "extension_activation",
+      "name": "flag_active",
+      "importers": [
+        "benger_rubric/workers/graph_judge.py"
       ]
     },
     {
@@ -629,6 +643,13 @@
       ]
     },
     {
+      "module": "task_rubric_graphs",
+      "name": "current_graph_sync",
+      "importers": [
+        "benger_rubric/workers/graph_judge.py"
+      ]
+    },
+    {
       "module": "task_rubric_resolution",
       "name": "is_rubric_judge",
       "importers": [
@@ -648,6 +669,13 @@
       "importers": [
         "benger_rubric/api/routers/rubric_review.py",
         "benger_rubric/rubric_print.py"
+      ]
+    },
+    {
+      "module": "task_rubric_resolution",
+      "name": "register_sheet_judge_metric",
+      "importers": [
+        "benger_rubric/__init__.py"
       ]
     },
     {
@@ -753,7 +781,22 @@
       "name": "SessionLocal",
       "importers": [
         "benger_rubric/workers/__init__.py",
-        "benger_rubric/workers/bewertungsbogen_tasks.py"
+        "benger_rubric/workers/bewertungsbogen_tasks.py",
+        "benger_rubric/workers/graph_judge.py"
+      ]
+    },
+    {
+      "module": "ml_evaluation",
+      "name": "judge_calls",
+      "importers": [
+        "benger_rubric/workers/graph_judge.py"
+      ]
+    },
+    {
+      "module": "ml_evaluation.handlers",
+      "name": "MetricHandler",
+      "importers": [
+        "benger_rubric/workers/__init__.py"
       ]
     },
     {
