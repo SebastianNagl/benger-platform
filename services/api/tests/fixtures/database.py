@@ -653,6 +653,10 @@ def _create_tables():
             _run_migration(conn, "188_drop_project_questionnaire_columns")
             # Migration 202: bug_reports.delivery_claimed_at; guarded.
             _run_migration(conn, "202_bug_report_delivery_claim")
+    except pytest.exit.Exception:
+        # _recreate_database ends the session with its own message (a shared
+        # database lacking columns); it is not a connection failure.
+        raise
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "
