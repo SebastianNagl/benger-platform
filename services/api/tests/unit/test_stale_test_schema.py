@@ -9,8 +9,9 @@ that ``_recreate_database`` only ever drops a per-worker database.
 from unittest.mock import MagicMock, patch
 
 import pytest
-from database import Base
 from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine
+
+from database import Base
 from tests.fixtures.database import _missing_columns, _recreate_database
 
 
@@ -57,7 +58,9 @@ def test_a_stale_test_database_is_dropped_and_created_again(test_db):
         _recreate_database(engine, ["users.new_column"])
 
     assert connect.call_args.kwargs["dbname"] == "postgres"
-    statements = [call.args[0].as_string(quoting) for call in cursor.execute.call_args_list]
+    statements = [
+        call.args[0].as_string(quoting) for call in cursor.execute.call_args_list
+    ]
     assert statements == [
         'DROP DATABASE IF EXISTS "test_benger_gw3" WITH (FORCE)',
         'CREATE DATABASE "test_benger_gw3"',
