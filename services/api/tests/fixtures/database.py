@@ -51,11 +51,70 @@ def _run_migration(conn, name: str) -> None:
         module.upgrade()
 
 
+def _missing_columns(conn, metadata) -> List[str]:
+    """``table.column`` of every column ``metadata`` declares on a table the
+    database already has, but which that table lacks."""
+    from sqlalchemy import text
+
+    existing: dict = {}
+    for table, column in conn.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema()"
+        )
+    ):
+        existing.setdefault(table, set()).add(column)
+    return [
+        f"{table.name}.{column.name}"
+        for table in metadata.sorted_tables
+        if table.name in existing
+        for column in table.columns
+        if column.name not in existing[table.name]
+    ]
+
+
+def _recreate_database(engine) -> None:
+    """Drop and recreate the database ``engine`` points at, empty.
+
+    Dropping the database rather than its schema: ``DROP SCHEMA ... CASCADE``
+    locks every object in one transaction, and a few xdist workers doing it
+    at once run the server out of lock table space."""
+    import psycopg2
+    from psycopg2 import sql
+
+    engine.dispose()
+    url = engine.url
+    admin = psycopg2.connect(
+        host=url.host,
+        port=url.port or 5432,
+        user=url.username,
+        password=url.password,
+        dbname="postgres",
+    )
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            name = sql.Identifier(url.database)
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
+            cur.execute(sql.SQL("CREATE DATABASE {}").format(name))
+    finally:
+        admin.close()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _create_tables():
     """Create all tables once at session start."""
     engine, _ = _get_engine()
     try:
+        # The test databases outlive a run (one per xdist worker on the
+        # long-lived test Postgres), and create_all never adds a column to a
+        # table that already exists. A database built before a model gained a
+        # column would fail every test that touches it, so recreate the database
+        # empty when any declared column is missing.
+        with engine.connect() as conn:
+            stale = bool(_missing_columns(conn, Base.metadata))
+        if stale:
+            _recreate_database(engine)
         Base.metadata.create_all(bind=engine)
         # `create_all` skips tables that already exist, which means partial
         # indexes added to existing tables (e.g. the singleton-human-run
