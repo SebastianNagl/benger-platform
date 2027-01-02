@@ -25,9 +25,11 @@ describe('DEFAULT_MODEL_ID', () => {
   })
 
   it('is the fallback of every worker path that grades with a judge', () => {
+    const workersDir = path.join(servicesDir, 'workers')
     const read = (file: string) =>
-      fs.readFileSync(path.join(servicesDir, 'workers', file), 'utf8')
-    const tasks = read('tasks.py')
+      fs.readFileSync(path.join(workersDir, file), 'utf8')
+    // The evaluation run creates one judge run per judge the config lists.
+    const evaluationRun = read('worker_tasks/evaluation_run.py')
     const judgeEvaluator = read('evaluation/judge_evaluator.py')
     // The config's judge list is read by the shared planner, which the
     // worker and the cost estimate both use.
@@ -38,15 +40,28 @@ describe('DEFAULT_MODEL_ID', () => {
     expect(planner).toContain(
       'params.get("judge_model") or DEFAULT_JUDGE_MODEL_ID',
     )
-    expect(tasks).toContain('import resolve_judges as _resolve_judges')
-    expect(tasks).toContain(
+    expect(evaluationRun).toContain(
+      'from evaluation_planning import resolve_judges as _resolve_judges',
+    )
+    expect(evaluationRun).toContain(
       'judge_entry.get("judge_model_id") or DEFAULT_JUDGE_MODEL_ID',
     )
     expect(judgeEvaluator).toContain(
       'params.get("judge_model") or DEFAULT_JUDGE_MODEL_ID',
     )
-    // A literal fallback next to the key is how the two drifted.
-    for (const source of [tasks, judgeEvaluator, planner]) {
+    // A literal fallback next to the key is how the two drifted. tasks.py is
+    // the Celery entry point; the task bodies live in worker_tasks/.
+    const taskModules = fs
+      .readdirSync(path.join(workersDir, 'worker_tasks'))
+      .filter((file) => file.endsWith('.py'))
+      .map((file) => `worker_tasks/${file}`)
+    expect(taskModules).toContain('worker_tasks/evaluation_run.py')
+    const sources = [
+      ...['tasks.py', ...taskModules].map(read),
+      judgeEvaluator,
+      planner,
+    ]
+    for (const source of sources) {
       expect(source).not.toMatch(/get\("judge_model(_id)?",\s*"/)
     }
   })
