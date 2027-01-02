@@ -14,8 +14,10 @@ src/components/projects/__tests__/ImportDataModal.test.tsx
 src/components/projects/__tests__/ProjectCreationWizard.test.tsx
 src/contexts/__tests__/ApiClientContext.test.tsx
 src/contexts/__tests__/AuthContext.test.tsx
+src/lib/__tests__/modelDefaults.drift.test.ts
 src/lib/api/__tests__/dashboard-stats-no-retry.test.ts
 src/lib/api/__tests__/evaluations.test.ts
+src/lib/api/__tests__/judgePrompts.drift.test.ts
 src/lib/import/__tests__/parseImportData.test.ts
 src/lib/utils/__tests__/proxyAuthHeaders.test.ts
 src/stores/__tests__/projectStore.test.ts

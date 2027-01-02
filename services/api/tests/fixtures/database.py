@@ -9,6 +9,7 @@ Requires: `make test-start` to have the test PostgreSQL container running.
 """
 
 import os
+import re
 from typing import AsyncGenerator, Generator, List
 
 import pytest
@@ -51,11 +52,85 @@ def _run_migration(conn, name: str) -> None:
         module.upgrade()
 
 
+def _missing_columns(conn, metadata) -> List[str]:
+    """``table.column`` of every column ``metadata`` declares on a table the
+    database already has, but which that table lacks."""
+    from sqlalchemy import text
+
+    existing: dict = {}
+    for table, column in conn.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema()"
+        )
+    ):
+        existing.setdefault(table, set()).add(column)
+    return [
+        f"{table.name}.{column.name}"
+        for table in metadata.sorted_tables
+        if table.name in existing
+        for column in table.columns
+        if column.name not in existing[table.name]
+    ]
+
+
+def _recreate_database(engine, missing: List[str]) -> None:
+    """Drop and recreate the database ``engine`` points at, empty, because it
+    lacks the ``missing`` columns.
+
+    Only a per-worker ``<name>_gwN`` database, which conftest.py creates for
+    one pytest-xdist worker and nothing else uses, is dropped. Any other
+    database, such as the shared ``test_benger`` the local test stack
+    migrates and runs on, or the dev database a bare ``pytest`` in the API
+    container points at, ends the session with the missing columns and is
+    left as it is.
+
+    Dropping the database rather than its schema: ``DROP SCHEMA ... CASCADE``
+    locks every object in one transaction, and a few xdist workers doing it
+    at once run the server out of lock table space."""
+    import psycopg2
+    from psycopg2 import sql
+
+    url = engine.url
+    if not re.search(r"_gw\d+$", url.database or ""):
+        pytest.exit(
+            f"Database {url.database!r} lacks the columns {', '.join(missing)}. "
+            "Only a per-worker <name>_gwN database is recreated; restart the local "
+            "test stack (make test-stop && make test-start) so its migrations run.",
+            returncode=1,
+        )
+    engine.dispose()
+    admin = psycopg2.connect(
+        host=url.host,
+        port=url.port or 5432,
+        user=url.username,
+        password=url.password,
+        dbname="postgres",
+    )
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            name = sql.Identifier(url.database)
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(name))
+            cur.execute(sql.SQL("CREATE DATABASE {}").format(name))
+    finally:
+        admin.close()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _create_tables():
     """Create all tables once at session start."""
     engine, _ = _get_engine()
     try:
+        # The test databases outlive a run (one per xdist worker on the
+        # long-lived test Postgres), and create_all never adds a column to a
+        # table that already exists. A database built before a model gained a
+        # column would fail every test that touches it, so recreate the database
+        # empty when any declared column is missing.
+        with engine.connect() as conn:
+            missing = _missing_columns(conn, Base.metadata)
+        if missing:
+            _recreate_database(engine, missing)
         Base.metadata.create_all(bind=engine)
         # `create_all` skips tables that already exist, which means partial
         # indexes added to existing tables (e.g. the singleton-human-run
@@ -578,6 +653,10 @@ def _create_tables():
             _run_migration(conn, "188_drop_project_questionnaire_columns")
             # Migration 202: bug_reports.delivery_claimed_at; guarded.
             _run_migration(conn, "202_bug_report_delivery_claim")
+    except pytest.exit.Exception:
+        # _recreate_database ends the session with its own message (a shared
+        # database lacking columns); it is not a connection failure.
+        raise
     except Exception as e:
         pytest.exit(
             f"Cannot connect to test PostgreSQL ({os.environ.get('DATABASE_URL')}). "

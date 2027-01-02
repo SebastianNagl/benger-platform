@@ -1239,12 +1239,22 @@ def test_llm_judge_generation_path_end_to_end(
     assert meta["judges_by_config"]["jcfg"][0]["status"] == "completed"
 
 
+@pytest.mark.parametrize(
+    "judge_params",
+    [
+        {"judge_model": None},
+        {"judges": [{"runs": 1}]},
+        {"judges": [{"judge_model_id": None, "runs": 1}]},
+    ],
+    ids=["null-legacy-key", "judge-without-model", "judge-with-null-model"],
+)
 def test_llm_judge_config_without_a_model_grades_with_the_shared_default(
     db_conn, make_user, make_llm_model, make_project, make_task,
-    make_generation, make_evaluation_run, mock_judge_mode,
+    make_generation, make_evaluation_run, mock_judge_mode, judge_params,
 ):
-    """A judge config stored with ``judge_model`` null and no ``judges`` list
-    is graded by the shared default, the model every picker shows. The worker
+    """A judge config that names no model, through a null legacy
+    ``judge_model`` or a ``judges`` entry without ``judge_model_id``, is
+    graded by the shared default, the model every picker shows. The worker
     used to fall back to gpt-4o while the UI showed gpt-5.4-mini."""
     from model_defaults import DEFAULT_JUDGE_MODEL_ID
 
@@ -1258,7 +1268,7 @@ def test_llm_judge_config_without_a_model_grades_with_the_shared_default(
     db_conn.commit()
 
     config = _llm_judge_config()
-    config["metric_parameters"] = {"judge_model": None, "score_scale": "0-1"}
+    config["metric_parameters"] = {**judge_params, "score_scale": "0-1"}
     result = _run(db_conn, run, project, [config])
     assert result["status"] == "dispatched"
     assert result["gen_cells"] == 1

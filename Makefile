@@ -581,6 +581,9 @@ ifdef GREP
 else ifdef FILE
 	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner \
 		"pip install -q -r requirements-test.txt && pytest -n $(PYTEST_WORKERS) $(FILE) -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS)"
+else ifdef COVERAGE
+	@$(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner \
+		"pip install -q -r requirements-test.txt && pytest -n $(PYTEST_WORKERS) tests/ -v --tb=short --maxfail=10 --ignore=tests/e2e $(API_COV_FLAGS)"
 else
 	@$(API_RUNNER_ENV) $(DOCKER_COMPOSE_TEST) --profile test run --rm test-api-runner
 endif

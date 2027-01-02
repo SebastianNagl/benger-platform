@@ -5,7 +5,9 @@
  * grades with DEFAULT_JUDGE_MODEL_ID from services/shared/model_defaults.py.
  * The two drifted once: every picker showed gpt-5.4-mini while the worker
  * graded with gpt-4o, and nothing noticed. This reads the Python constant and
- * the model catalog straight from the repo.
+ * the model catalog straight from the repo. That the worker grades with the
+ * constant is tested on the worker side
+ * (test_orchestration_branches_e2e.py, in the workers smoke suite).
  */
 import * as fs from 'fs'
 import * as path from 'path'
@@ -22,33 +24,6 @@ describe('DEFAULT_MODEL_ID', () => {
     )
     const match = python.match(/^DEFAULT_JUDGE_MODEL_ID\s*=\s*"([^"]+)"/m)
     expect(match?.[1]).toBe(DEFAULT_MODEL_ID)
-  })
-
-  it('is the fallback of every worker path that grades with a judge', () => {
-    const read = (file: string) =>
-      fs.readFileSync(path.join(servicesDir, 'workers', file), 'utf8')
-    const tasks = read('tasks.py')
-    const judgeEvaluator = read('evaluation/judge_evaluator.py')
-    // The config's judge list is read by the shared planner, which the
-    // worker and the cost estimate both use.
-    const planner = fs.readFileSync(
-      path.join(servicesDir, 'shared', 'evaluation_planning.py'),
-      'utf8',
-    )
-    expect(planner).toContain(
-      'params.get("judge_model") or DEFAULT_JUDGE_MODEL_ID',
-    )
-    expect(tasks).toContain('import resolve_judges as _resolve_judges')
-    expect(tasks).toContain(
-      'judge_entry.get("judge_model_id") or DEFAULT_JUDGE_MODEL_ID',
-    )
-    expect(judgeEvaluator).toContain(
-      'params.get("judge_model") or DEFAULT_JUDGE_MODEL_ID',
-    )
-    // A literal fallback next to the key is how the two drifted.
-    for (const source of [tasks, judgeEvaluator, planner]) {
-      expect(source).not.toMatch(/get\("judge_model(_id)?",\s*"/)
-    }
   })
 
   it('is an active row of the model catalog', () => {
