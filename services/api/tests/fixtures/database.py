@@ -73,8 +73,14 @@ def _missing_columns(conn, metadata) -> List[str]:
     ]
 
 
-def _recreate_database(engine) -> None:
-    """Drop and recreate the database ``engine`` points at, empty.
+def _recreate_database(engine, missing: List[str]) -> None:
+    """Drop and recreate the database ``engine`` points at, empty, because it
+    lacks the ``missing`` columns.
+
+    Only a test database (its name starts with ``test``: ``test_benger`` and
+    the per-worker ``test_benger_gwN``) is dropped. Any other database, such
+    as the dev database a bare ``pytest`` in the API container points at,
+    ends the session with the missing columns and is left as it is.
 
     Dropping the database rather than its schema: ``DROP SCHEMA ... CASCADE``
     locks every object in one transaction, and a few xdist workers doing it
@@ -82,8 +88,15 @@ def _recreate_database(engine) -> None:
     import psycopg2
     from psycopg2 import sql
 
-    engine.dispose()
     url = engine.url
+    if not (url.database or "").startswith("test"):
+        pytest.exit(
+            f"Database {url.database!r} lacks the columns {', '.join(missing)}. "
+            "Only a test database (named test...) is recreated; migrate this one "
+            "or point DATABASE_URL at a test database.",
+            returncode=1,
+        )
+    engine.dispose()
     admin = psycopg2.connect(
         host=url.host,
         port=url.port or 5432,
@@ -112,9 +125,9 @@ def _create_tables():
         # column would fail every test that touches it, so recreate the database
         # empty when any declared column is missing.
         with engine.connect() as conn:
-            stale = bool(_missing_columns(conn, Base.metadata))
-        if stale:
-            _recreate_database(engine)
+            missing = _missing_columns(conn, Base.metadata)
+        if missing:
+            _recreate_database(engine, missing)
         Base.metadata.create_all(bind=engine)
         # `create_all` skips tables that already exist, which means partial
         # indexes added to existing tables (e.g. the singleton-human-run
