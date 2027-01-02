@@ -9,6 +9,7 @@ Requires: `make test-start` to have the test PostgreSQL container running.
 """
 
 import os
+import re
 from typing import AsyncGenerator, Generator, List
 
 import pytest
@@ -77,10 +78,12 @@ def _recreate_database(engine, missing: List[str]) -> None:
     """Drop and recreate the database ``engine`` points at, empty, because it
     lacks the ``missing`` columns.
 
-    Only a test database (its name starts with ``test``: ``test_benger`` and
-    the per-worker ``test_benger_gwN``) is dropped. Any other database, such
-    as the dev database a bare ``pytest`` in the API container points at,
-    ends the session with the missing columns and is left as it is.
+    Only a per-worker ``<name>_gwN`` database, which conftest.py creates for
+    one pytest-xdist worker and nothing else uses, is dropped. Any other
+    database, such as the shared ``test_benger`` the local test stack
+    migrates and runs on, or the dev database a bare ``pytest`` in the API
+    container points at, ends the session with the missing columns and is
+    left as it is.
 
     Dropping the database rather than its schema: ``DROP SCHEMA ... CASCADE``
     locks every object in one transaction, and a few xdist workers doing it
@@ -89,11 +92,11 @@ def _recreate_database(engine, missing: List[str]) -> None:
     from psycopg2 import sql
 
     url = engine.url
-    if not (url.database or "").startswith("test"):
+    if not re.search(r"_gw\d+$", url.database or ""):
         pytest.exit(
             f"Database {url.database!r} lacks the columns {', '.join(missing)}. "
-            "Only a test database (named test...) is recreated; migrate this one "
-            "or point DATABASE_URL at a test database.",
+            "Only a per-worker <name>_gwN database is recreated; restart the local "
+            "test stack (make test-stop && make test-start) so its migrations run.",
             returncode=1,
         )
     engine.dispose()
